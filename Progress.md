@@ -176,3 +176,15 @@
 - Created dedicated `.screenshots/` folder for internal QA visual verification and testing captures.
 - Updated `.gitignore` to explicitly ignore both `.screenshots/` and `screenshots/` folders alongside temporary capture patterns.
 - Verified with `git status` that files inside `.screenshots/` remain untracked.
+
+#### Iteration 16 (Full Monorepo Architecture Scaffolding & GitHub Push)
+- Restructured repository layout at `L:\Clashroom\Lok-Sahay\Code` to accommodate full-stack development (`Frontend/` + `Backend/`).
+- Removed redundant subfolders and nested `.git` inside `Frontend/` to allow unified root tracking.
+- Scaffolded `Backend/` directory with comprehensive architecture documentation (`Backend/README.md`) covering:
+  - Multi-channel intake ingestion (REST, Whisper voice transcription, WhatsApp).
+  - Indic multilingual translation (Marathi / Hindi normalisation to administrative English).
+  - Semantic department routing via ChromaDB / pgvector and SLA timers.
+- Created top-level `README.md` with HackFusion 4.0 badges, architecture diagrams, and monorepo quickstart commands.
+- Configured root `.gitignore` and `.gitattributes` protecting against node_modules, Python venvs, build outputs, and QA screenshots.
+- Initialized root Git repository on branch `main`, linked remote `https://github.com/Clashroom/Lok-Sahay.git`, and successfully pushed initial commit `07e4d25`.
+- Verified production build in `Frontend/` (`npm run build` in 219ms).
