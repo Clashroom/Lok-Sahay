@@ -48,7 +48,7 @@ export default function TopGovBar() {
       {/* Accessible Skip Link available at all breakpoints */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#0B2545] focus:text-white focus:font-semibold focus:shadow-lg focus:ring-2 focus:ring-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#0B2545] focus:text-white focus:font-semibold focus:shadow-lg focus:outline-2 focus:outline-offset-2 focus:outline-orange-300 focus:ring-2 focus:ring-orange-300"
       >
         {t.topBar.skipToContent}
       </a>
@@ -73,7 +73,7 @@ export default function TopGovBar() {
             <button
               type="button"
               onClick={() => setIsLangOpen((prev) => !prev)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center space-x-1.5 text-slate-100 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-md px-2.5 py-1.5 cursor-pointer"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center space-x-1.5 text-slate-100 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300 focus-visible:ring-2 focus-visible:ring-orange-300 rounded-md px-2.5 py-1.5 cursor-pointer"
               aria-expanded={isLangOpen}
               aria-haspopup="menu"
               aria-label={t.topBar.languageLabel}
@@ -106,7 +106,7 @@ export default function TopGovBar() {
                         setLanguage(opt.code);
                         setIsLangOpen(false);
                       }}
-                      className={`w-full min-h-[44px] text-left px-3 py-2 hover:bg-slate-100 transition-colors flex items-center justify-between cursor-pointer ${
+                      className={`w-full min-h-[44px] text-left px-3 py-2 hover:bg-slate-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B2545] flex items-center justify-between cursor-pointer ${
                         isSelected ? 'font-bold text-[#0B2545] bg-blue-50/80' : 'font-medium'
                       }`}
                     >
@@ -139,7 +139,7 @@ export default function TopGovBar() {
                   aria-pressed={isActive}
                   aria-label={btn.ariaLabel}
                   title={btn.ariaLabel}
-                  className={`min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 cursor-pointer ${
+                  className={`min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300 focus-visible:ring-2 focus-visible:ring-orange-300 cursor-pointer ${
                     isActive
                       ? 'bg-white text-[#0B2545] shadow-xs font-bold'
                       : 'text-slate-200 hover:text-white hover:bg-white/10'

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Squares2X2Icon,
@@ -13,6 +13,7 @@ import {
   Bars3Icon,
   XMarkIcon,
   UserCircleIcon,
+  ChevronDownIcon,
 } from '@heroicons/react/24/outline';
 import TopGovBar from '../common/TopGovBar';
 import GlobalModals from '../common/GlobalModals';
@@ -58,10 +59,32 @@ export default function OfficerLayout({
   const navigate = useNavigate();
   const [session, setSession] = useState<UserSession | null>(() => getSession());
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [demoMenuOpen, setDemoMenuOpen] = useState(false);
   const [clockOffset, setClockOffset] = useState<number>(() => getDemoOffsetDays());
   const [clockNotice, setClockNotice] = useState<string | null>(null);
+  const demoMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => subscribeSession((next) => setSession(next)), []);
+
+  useEffect(() => {
+    if (!demoMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (demoMenuRef.current && !demoMenuRef.current.contains(e.target as Node)) {
+        setDemoMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDemoMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [demoMenuOpen]);
 
   const isActivePath = (item: NavItem) => {
     if (item.exact) {
@@ -78,6 +101,7 @@ export default function OfficerLayout({
   const handleResetDemoClock = () => {
     const nextOffset = resetDemoClock();
     setClockOffset(nextOffset);
+    setDemoMenuOpen(false);
     setClockNotice(`Demo clock synced to ${getTodayIso()}`);
     window.setTimeout(() => setClockNotice(null), 3500);
   };
@@ -138,7 +162,7 @@ export default function OfficerLayout({
 
             <Link
               to="/officer"
-              className="min-h-[44px] flex items-center gap-2.5 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2545]/40 rounded-lg"
+              className="min-h-[44px] flex items-center gap-2.5 min-w-0 rounded-lg"
             >
               <img
                 src={lokSahayIcon}
@@ -156,24 +180,56 @@ export default function OfficerLayout({
             </Link>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={handleResetDemoClock}
-              title={`Demo clock offset: ${clockOffset} days`}
-              className="hidden sm:inline-flex min-h-[44px] items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
-            >
-              <ClockIcon className="w-4 h-4 text-[#C2410C] shrink-0" aria-hidden="true" />
-              <span>Reset Demo Clock</span>
-            </button>
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {/* Compact Demo Controls Popover */}
+            <div className="relative hidden sm:block" ref={demoMenuRef}>
+              <button
+                type="button"
+                onClick={() => setDemoMenuOpen((prev) => !prev)}
+                aria-expanded={demoMenuOpen}
+                aria-haspopup="true"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
+              >
+                <ClockIcon className="w-4 h-4 text-[#C2410C] shrink-0" aria-hidden="true" />
+                <span>Demo Controls</span>
+                <ChevronDownIcon
+                  className={`w-3.5 h-3.5 text-slate-600 transition-transform ${
+                    demoMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {demoMenuOpen && (
+                <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5 z-50 text-xs">
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-[#0B2545]">Synthetic Demo Clock</p>
+                    <p className="text-slate-600 tabular-nums">
+                      Active date: {getTodayIso()} ({clockOffset >= 0 ? `+${clockOffset}` : clockOffset}d)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResetDemoClock}
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B2545] hover:bg-[#16355C] text-white font-semibold transition-colors cursor-pointer"
+                  >
+                    <ClockIcon className="w-4 h-4 text-orange-300 shrink-0" aria-hidden="true" />
+                    <span>Reset Demo Clock</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             {session && (
-              <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs">
+              <div
+                title={session.display_name}
+                className="hidden md:flex items-center gap-2 px-3 py-1.5 min-h-[44px] rounded-xl bg-slate-100 border border-slate-200 text-xs"
+              >
                 <UserCircleIcon className="w-4 h-4 text-[#0B2545] shrink-0" aria-hidden="true" />
-                <span className="font-bold text-[#0B2545] max-w-[180px] truncate">
-                  {session.display_name}
+                <span className="font-mono font-bold text-[#0B2545] whitespace-nowrap">
+                  {session.user_id}
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-[#0B2545] text-white font-semibold uppercase text-xs">
+                <span className="px-2 py-0.5 rounded-full bg-[#0B2545] text-white font-semibold uppercase text-xs whitespace-nowrap">
                   {session.role}
                 </span>
               </div>

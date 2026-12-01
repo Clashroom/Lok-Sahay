@@ -11,6 +11,14 @@ export interface SlaProgressProps {
   className?: string;
 }
 
+function formatDurationHours(hours: number): string {
+  const absH = Math.abs(hours);
+  if (absH > 48) {
+    return `${Math.round(absH / 24)}d`;
+  }
+  return `${Math.round(absH * 10) / 10}h`;
+}
+
 export default function SlaProgress({
   slaHours,
   elapsedHours,
@@ -91,11 +99,12 @@ export default function SlaProgress({
     };
   }
 
+  const slaLabel = safeSla > 48 && safeSla % 24 === 0 ? `${safeSla / 24}d` : `${safeSla}h`;
   const remainingText = isFinalized
-    ? `${safeSla}h SLA`
+    ? `${slaLabel} SLA`
     : remainingHours >= 0
-      ? `${remainingHours}h left / ${safeSla}h`
-      : `${Math.abs(remainingHours)}h overdue`;
+      ? `${formatDurationHours(remainingHours)} left / ${slaLabel}`
+      : `${formatDurationHours(remainingHours)} overdue`;
 
   return (
     <div className={`space-y-1.5 ${className}`}>

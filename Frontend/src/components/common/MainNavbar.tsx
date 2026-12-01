@@ -172,7 +172,7 @@ export default function MainNavbar() {
                 key={link.to}
                 to={link.to}
                 aria-current={link.isActive ? 'page' : undefined}
-                className={`relative min-h-[44px] inline-flex items-center py-2 text-sm xl:text-[15px] font-medium transition-colors whitespace-nowrap ${
+                className={`relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-1 py-2 text-sm xl:text-[15px] font-medium transition-colors whitespace-nowrap ${
                   link.isActive
                     ? 'text-[#0B2545] font-semibold'
                     : 'text-slate-700 hover:text-[#C2410C]'
@@ -190,7 +190,7 @@ export default function MainNavbar() {
                 key={item.key}
                 type="button"
                 onClick={item.onClick}
-                className="relative min-h-[44px] inline-flex items-center py-2 text-sm xl:text-[15px] font-medium text-slate-700 hover:text-[#C2410C] transition-colors whitespace-nowrap cursor-pointer"
+                className="relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-1.5 py-2 text-sm xl:text-[15px] font-medium text-slate-700 hover:text-[#C2410C] transition-colors whitespace-nowrap cursor-pointer"
               >
                 {item.label}
               </button>

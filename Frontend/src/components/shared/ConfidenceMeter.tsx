@@ -20,8 +20,10 @@ export default function ConfidenceMeter({
   const pct = Math.max(0, Math.min(100, Math.round(rawPct)));
   const thresholdPct =
     threshold === undefined
-      ? undefined
+      ? 75
       : Math.max(0, Math.min(100, Math.round(threshold <= 1 ? threshold * 100 : threshold)));
+
+  const hintText = `Confidence <${thresholdPct}% routes to Human Review`;
 
   const tone =
     pct >= 80
@@ -35,6 +37,7 @@ export default function ConfidenceMeter({
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className="font-medium text-slate-600">{label}</span>
         <span
+          title={hintText}
           className={`inline-flex items-center px-2 py-0.5 rounded-md border font-bold tabular-nums ${tone.text} ${tone.badge}`}
         >
           {pct}%
@@ -44,10 +47,11 @@ export default function ConfidenceMeter({
       {showBar && (
         <div
           role="progressbar"
-          aria-label={label}
+          aria-label={`${label}. ${hintText}`}
           aria-valuenow={pct}
           aria-valuemin={0}
           aria-valuemax={100}
+          title={hintText}
           className={`relative w-full rounded-full bg-slate-200 overflow-hidden ${
             compact ? 'h-1.5' : 'h-2'
           }`}
@@ -56,15 +60,15 @@ export default function ConfidenceMeter({
             className={`h-full rounded-full transition-all duration-300 ${tone.bar}`}
             style={{ width: `${pct}%` }}
           />
-          {thresholdPct !== undefined && (
-            <div
-              className="absolute top-0 bottom-0 w-0.5 bg-[#0B2545]/70"
-              style={{ left: `${thresholdPct}%` }}
-              title={`Auto-route threshold: ${thresholdPct}%`}
-            />
-          )}
+          <div
+            className="absolute top-0 bottom-0 w-0.5 bg-[#0B2545]/70"
+            style={{ left: `${thresholdPct}%` }}
+            title={hintText}
+          />
         </div>
       )}
+
+      {!compact && <p className="text-xs text-slate-600">{hintText}</p>}
     </div>
   );
 }
