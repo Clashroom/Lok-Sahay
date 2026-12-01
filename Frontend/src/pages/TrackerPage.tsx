@@ -50,6 +50,7 @@ interface TrackerI18nExtras {
   submittedStatus: string;
   dueDateLabel: string;
   demoSlaTag: string;
+  demoSlaHint: string;
   daysTotalUnit: string;
   daysLeftSuffix: string;
   overduePrefix: string;
@@ -83,6 +84,8 @@ const TRACKER_EXTRAS: Record<Language, TrackerI18nExtras> = {
     submittedStatus: 'Submitted',
     dueDateLabel: 'Target Due Date',
     demoSlaTag: 'Demo SLA',
+    demoSlaHint:
+      'Demo SLA shows an estimated resolution window using simulated local portal dates.',
     daysTotalUnit: 'd target',
     daysLeftSuffix: 'd remaining',
     overduePrefix: 'Overdue by',
@@ -120,6 +123,8 @@ const TRACKER_EXTRAS: Record<Language, TrackerI18nExtras> = {
     submittedStatus: 'दर्ज',
     dueDateLabel: 'लक्ष्य नियत तिथि',
     demoSlaTag: 'डेमो SLA',
+    demoSlaHint:
+      'डेमो SLA सिम्युलेटेड पोर्टल तिथियों के आधार पर अनुमानित समाधान समयसीमा दर्शाता है।',
     daysTotalUnit: 'दिन लक्ष्य',
     daysLeftSuffix: 'दिन शेष',
     overduePrefix: 'समयसीमा से अधिक:',
@@ -154,6 +159,8 @@ const TRACKER_EXTRAS: Record<Language, TrackerI18nExtras> = {
     submittedStatus: 'दाखल',
     dueDateLabel: 'नियोजित अंतिम दिनांक',
     demoSlaTag: 'डेमो SLA',
+    demoSlaHint:
+      'डेमो SLA सिम्युलेटेड पोर्टल दिनांकावर आधारित अंदाजे निवारण मुदत दर्शवतो.',
     daysTotalUnit: 'दिवस लक्ष्य',
     daysLeftSuffix: 'दिवस शिल्लक',
     overduePrefix: 'मुदतीपेक्षा जास्त:',
@@ -598,7 +605,7 @@ function TrackerContent({
               <ArrowLeftGovIcon className="w-4 h-4 shrink-0" />
               <span>{t.common.home}</span>
             </Link>
-            <span className="text-slate-400" aria-hidden="true">/</span>
+            <span className="text-slate-600" aria-hidden="true">/</span>
             <span className="font-semibold text-[#C2410C]">{tracker.badge}</span>
           </nav>
 
@@ -821,6 +828,7 @@ function TrackerContent({
               </span>
 
               <span
+                title={extra.demoSlaHint}
                 className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold tabular-nums border ${
                   daysRemaining < 0 &&
                   activeRecord.status !== 'Resolved' &&
@@ -877,6 +885,9 @@ function TrackerContent({
               )}
               <p className="text-xs font-mono tabular-nums text-slate-600 pt-0.5">
                 {tracker.slaLabel}: {slaSummaryText} ({extra.demoSlaTag})
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {extra.demoSlaHint}
               </p>
             </div>
 

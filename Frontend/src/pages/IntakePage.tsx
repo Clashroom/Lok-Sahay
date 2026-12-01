@@ -214,6 +214,9 @@ export default function IntakePage() {
   const typeTabRef = useRef<HTMLButtonElement | null>(null);
   const voiceTabRef = useRef<HTMLButtonElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const draftCardRef = useRef<HTMLElement | null>(null);
+  const hasAutoScrolledDraftRef = useRef(false);
+  const sawThinkingRef = useRef(false);
   const successModalRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -246,6 +249,23 @@ export default function IntakePage() {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [state.mode, state.chatMessages.length, chatThinking]);
+
+  // Smoothly scroll the AI-Suggested Draft Card into view once when initial triage completes
+  useEffect(() => {
+    if (chatThinking) {
+      sawThinkingRef.current = true;
+      return;
+    }
+    if (
+      sawThinkingRef.current &&
+      state.mode === 'chat' &&
+      !hasAutoScrolledDraftRef.current &&
+      state.chatMessages.some((m) => m.sender === 'assistant')
+    ) {
+      hasAutoScrolledDraftRef.current = true;
+      draftCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [chatThinking, state.mode, state.chatMessages]);
 
   // Live recording timer (only runs when MediaRecorder is genuinely active)
   useEffect(() => {
@@ -313,6 +333,8 @@ export default function IntakePage() {
     setOtpInput('');
     setOtpError(null);
     setCopiedTicket(false);
+    hasAutoScrolledDraftRef.current = false;
+    sawThinkingRef.current = false;
     clearAudioRecording();
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -416,6 +438,16 @@ export default function IntakePage() {
     if (!activeCategoryGroup) return filteredCategoryRows;
     return filteredCategoryRows.filter((row) => row.category === activeCategoryGroup);
   }, [filteredCategoryRows, activeCategoryGroup]);
+
+  const groupedSubcategories = useMemo(() => {
+    const groups = new Map<string, CategoryMasterRow[]>();
+    for (const row of subcategoriesForGroup) {
+      const list = groups.get(row.category) ?? [];
+      list.push(row);
+      groups.set(row.category, list);
+    }
+    return Array.from(groups.entries());
+  }, [subcategoriesForGroup]);
 
   // Honest Voice Recording Flow
   const stopRecordingFlow = () => {
@@ -1190,7 +1222,7 @@ export default function IntakePage() {
                       setCategorySearch('');
                       setStepErrors((errs) => ({ ...errs, category: undefined }));
                     }}
-                    className={`min-h-[36px] px-3 py-1 rounded-lg border text-xs font-semibold transition-colors ${
+                    className={`min-h-[44px] px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
                       state.categoryId === row.category_id
                         ? 'bg-[#0B2545] text-white border-[#0B2545]'
                         : 'bg-white text-slate-800 border-slate-300 hover:border-[#C2410C]'
@@ -1271,10 +1303,14 @@ export default function IntakePage() {
               }`}
             >
               <option value="">{p2.subcategoryDefault}</option>
-              {subcategoriesForGroup.map((row) => (
-                <option key={row.category_id} value={row.category_id}>
-                  {row.subcategory} ({row.category_id})
-                </option>
+              {groupedSubcategories.map(([groupName, rows]) => (
+                <optgroup key={groupName} label={groupName}>
+                  {rows.map((row) => (
+                    <option key={row.category_id} value={row.category_id}>
+                      {row.subcategory} ({row.category_id})
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
             {stepErrors.category && (
@@ -1633,7 +1669,7 @@ export default function IntakePage() {
                         id="chat-detected-lang"
                         value={state.detectedLanguage}
                         onChange={(e) => setDetectedLanguage(e.target.value as Language)}
-                        className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-[#0B2545] focus:outline-none focus:border-[#0B2545]"
+                        className="min-h-[44px] min-w-[104px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-[#0B2545] focus:outline-none focus:border-[#0B2545]"
                       >
                         <option value="en">English</option>
                         <option value="hi">हिन्दी</option>
@@ -1704,9 +1740,9 @@ export default function IntakePage() {
                       </div>
                     )}
 
-                    {/* Quick-reply chips for missing locality / urgency / protected filing */}
+                    {/* Quick-reply chips for missing locality / urgency / jump to draft */}
                     {!chatThinking && (
-                      <div className="flex flex-wrap gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
                         {!state.locality &&
                           quickChatLocalities.map((loc) => (
                             <button
@@ -1717,7 +1753,7 @@ export default function IntakePage() {
                                 setStepErrors((errs) => ({ ...errs, locality: undefined }));
                                 sendChatTurn(`${state.taluka} — ${loc}`);
                               }}
-                              className="min-h-[36px] px-3 py-1.5 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors"
+                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors"
                             >
                               {loc}
                             </button>
@@ -1734,11 +1770,28 @@ export default function IntakePage() {
                                 setPriority(chip.priority);
                                 sendChatTurn(chip.text);
                               }}
-                              className="min-h-[36px] px-3 py-1.5 rounded-full bg-white border border-slate-300 hover:border-[#C2410C] text-xs font-semibold text-slate-800 transition-colors"
+                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#C2410C] text-xs font-semibold text-slate-800 transition-colors"
                             >
                               {chip.label}
                             </button>
                           ))}
+
+                        {(state.chatMessages.length > 0 ||
+                          state.description.trim().length > 0 ||
+                          Boolean(state.categoryId)) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              draftCardRef.current?.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'start',
+                              });
+                            }}
+                            className="min-h-[44px] px-4 py-2 rounded-full bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold shadow-2xs transition-colors"
+                          >
+                            {p2.viewSuggestedDraftBtn}
+                          </button>
+                        )}
                       </div>
                     )}
                     <div ref={chatEndRef} />
@@ -1789,41 +1842,9 @@ export default function IntakePage() {
                         e.preventDefault();
                         sendChatTurn(chatInput);
                       }}
-                      className="flex flex-col sm:flex-row gap-2.5"
+                      className="space-y-2.5"
                     >
-                      <div className="flex-1 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setChatVoiceOpen((v) => !v)}
-                          aria-label={t.intake.section1.voiceTab}
-                          aria-expanded={chatVoiceOpen}
-                          className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
-                            chatVoiceOpen
-                              ? 'bg-[#C2410C] text-white border-[#C2410C]'
-                              : 'bg-slate-50 text-[#0B2545] border-slate-300 hover:bg-slate-100'
-                          }`}
-                        >
-                          <MicrophoneGovIcon className="w-5 h-5" />
-                        </button>
-
-                        <label
-                          htmlFor="chat-attachments-input"
-                          className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B2545] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                          title={t.intake.attachments.chooseBtn}
-                        >
-                          <PaperClipIcon className="w-5 h-5" aria-hidden="true" />
-                          <span className="sr-only">{t.intake.attachments.chooseBtn}</span>
-                          <input
-                            id="chat-attachments-input"
-                            ref={fileInputRef}
-                            type="file"
-                            multiple
-                            accept="image/*,.pdf,.doc,.docx"
-                            onChange={handleFilesSelected}
-                            className="sr-only"
-                          />
-                        </label>
-
+                      <div>
                         <label htmlFor="chat-composer-input" className="sr-only">
                           {p2.chatPlaceholder}
                         </label>
@@ -1837,14 +1858,52 @@ export default function IntakePage() {
                         />
                       </div>
 
-                      <button
-                        type="submit"
-                        disabled={!chatInput.trim() || chatThinking}
-                        className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] disabled:bg-slate-300 text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
-                      >
-                        <span>{p2.chatSendBtn}</span>
-                        <PaperAirplaneGovIcon className="w-4 h-4 shrink-0" />
-                      </button>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setChatVoiceOpen((v) => !v)}
+                            aria-label={t.intake.section1.voiceTab}
+                            aria-expanded={chatVoiceOpen}
+                            className={`min-w-[44px] min-h-[44px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-bold shrink-0 transition-colors ${
+                              chatVoiceOpen
+                                ? 'bg-[#C2410C] text-white border-[#C2410C]'
+                                : 'bg-slate-50 text-[#0B2545] border-slate-300 hover:bg-slate-100'
+                            }`}
+                          >
+                            <MicrophoneGovIcon className="w-5 h-5 shrink-0" />
+                            <span className="hidden sm:inline">{t.intake.voice.title}</span>
+                          </button>
+
+                          <label
+                            htmlFor="chat-attachments-input"
+                            className="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B2545] inline-flex items-center justify-center gap-1.5 text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                            title={t.intake.attachments.chooseBtn}
+                          >
+                            <PaperClipIcon className="w-5 h-5 shrink-0" aria-hidden="true" />
+                            <span className="hidden sm:inline">{t.intake.attachments.chooseBtn}</span>
+                            <span className="sr-only sm:hidden">{t.intake.attachments.chooseBtn}</span>
+                            <input
+                              id="chat-attachments-input"
+                              ref={fileInputRef}
+                              type="file"
+                              multiple
+                              accept="image/*,.pdf,.doc,.docx"
+                              onChange={handleFilesSelected}
+                              className="sr-only"
+                            />
+                          </label>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={!chatInput.trim() || chatThinking}
+                          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
+                        >
+                          <span>{p2.chatSendBtn}</span>
+                          <PaperAirplaneGovIcon className="w-4 h-4 shrink-0" />
+                        </button>
+                      </div>
                     </form>
                   </div>
                 </section>
@@ -1853,6 +1912,7 @@ export default function IntakePage() {
                     AI-SUGGESTED DRAFT CARD (EDITABLE IN CHAT MODE)
                    ===================================================== */}
                 <section
+                  ref={draftCardRef}
                   aria-labelledby="chat-draft-card-title"
                   className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-7 space-y-6"
                 >
@@ -1928,21 +1988,23 @@ export default function IntakePage() {
                   <div className="border-t border-slate-200 pt-5 space-y-4">
                     <label
                       htmlFor="chat-declaration-confirm"
-                      className="min-h-[44px] flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-slate-300 cursor-pointer select-none"
+                      className="min-h-[44px] flex items-center gap-2 p-2.5 sm:p-3 rounded-xl border border-slate-200 bg-slate-50 hover:border-slate-300 cursor-pointer select-none"
                     >
-                      <input
-                        id="chat-declaration-confirm"
-                        type="checkbox"
-                        checked={state.isConfirmed}
-                        onChange={(e) => {
-                          setIsConfirmed(e.target.checked);
-                          if (e.target.checked && stepErrors.confirm) {
-                            setStepErrors((errs) => ({ ...errs, confirm: undefined }));
-                          }
-                        }}
-                        className="w-5 h-5 rounded accent-[#0B2545] border-slate-400 cursor-pointer shrink-0"
-                      />
-                      <span className="text-xs sm:text-sm text-slate-800 font-medium leading-relaxed">
+                      <span className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0">
+                        <input
+                          id="chat-declaration-confirm"
+                          type="checkbox"
+                          checked={state.isConfirmed}
+                          onChange={(e) => {
+                            setIsConfirmed(e.target.checked);
+                            if (e.target.checked && stepErrors.confirm) {
+                              setStepErrors((errs) => ({ ...errs, confirm: undefined }));
+                            }
+                          }}
+                          className="w-6 h-6 rounded accent-[#0B2545] border-slate-400 cursor-pointer"
+                        />
+                      </span>
+                      <span className="text-xs sm:text-sm text-slate-800 font-medium leading-relaxed pr-2">
                         {t.intake.declaration.confirmText}
                       </span>
                     </label>
@@ -2418,7 +2480,7 @@ export default function IntakePage() {
                               <button
                                 type="button"
                                 onClick={() => setCurrentStep(1)}
-                                className="min-h-[36px] text-xs font-bold text-[#0B2545] hover:text-[#C2410C] underline underline-offset-2"
+                                className="min-h-[44px] px-2 text-xs font-bold text-[#0B2545] hover:text-[#C2410C] underline underline-offset-2"
                               >
                                 {t.intake.reviewModal.editBtn}
                               </button>
@@ -2444,7 +2506,7 @@ export default function IntakePage() {
                               <button
                                 type="button"
                                 onClick={() => setCurrentStep(2)}
-                                className="min-h-[36px] text-xs font-bold text-[#0B2545] hover:text-[#C2410C] underline underline-offset-2"
+                                className="min-h-[44px] px-2 text-xs font-bold text-[#0B2545] hover:text-[#C2410C] underline underline-offset-2"
                               >
                                 {t.intake.reviewModal.editBtn}
                               </button>
@@ -2526,25 +2588,27 @@ export default function IntakePage() {
                         <div className="space-y-2">
                           <label
                             htmlFor="declaration-confirm"
-                            className="min-h-[44px] flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 cursor-pointer select-none"
+                            className="min-h-[44px] flex items-center gap-2 p-2.5 sm:p-3 rounded-xl border border-slate-200 bg-white hover:border-slate-300 cursor-pointer select-none"
                           >
-                            <input
-                              ref={confirmRef}
-                              id="declaration-confirm"
-                              type="checkbox"
-                              checked={state.isConfirmed}
-                              aria-invalid={Boolean(stepErrors.confirm)}
-                              aria-describedby={stepErrors.confirm ? 'confirm-error' : undefined}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                setIsConfirmed(checked);
-                                if (checked && stepErrors.confirm) {
-                                  setStepErrors((errs) => ({ ...errs, confirm: undefined }));
-                                }
-                              }}
-                              className="w-5 h-5 rounded accent-[#0B2545] border-slate-400 cursor-pointer shrink-0"
-                            />
-                            <span className="text-xs sm:text-sm text-slate-700 leading-relaxed font-medium">
+                            <span className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0">
+                              <input
+                                ref={confirmRef}
+                                id="declaration-confirm"
+                                type="checkbox"
+                                checked={state.isConfirmed}
+                                aria-invalid={Boolean(stepErrors.confirm)}
+                                aria-describedby={stepErrors.confirm ? 'confirm-error' : undefined}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setIsConfirmed(checked);
+                                  if (checked && stepErrors.confirm) {
+                                    setStepErrors((errs) => ({ ...errs, confirm: undefined }));
+                                  }
+                                }}
+                                className="w-6 h-6 rounded accent-[#0B2545] border-slate-400 cursor-pointer"
+                              />
+                            </span>
+                            <span className="text-xs sm:text-sm text-slate-700 leading-relaxed font-medium pr-2">
                               {t.intake.declaration.confirmText}
                             </span>
                           </label>

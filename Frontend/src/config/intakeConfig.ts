@@ -152,6 +152,7 @@ export interface IntakePhase2Copy {
   otpDemoHint: string;
   switchToFormBtn: string;
   switchToChatBtn: string;
+  viewSuggestedDraftBtn: string;
 }
 
 export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
@@ -219,6 +220,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     otpDemoHint: 'Preview mode only — no real SMS is sent.',
     switchToFormBtn: 'Edit in 3-Step Form',
     switchToChatBtn: 'Switch to Chat Assistant',
+    viewSuggestedDraftBtn: 'View Suggested Draft ↓',
   },
   hi: {
     modeLabel: 'शिकायत दर्ज करने का तरीका चुनें',
@@ -284,6 +286,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     otpDemoHint: 'केवल पूर्वावलोकन — कोई वास्तविक एसएमएस नहीं भेजा जाता।',
     switchToFormBtn: '3-चरणीय फ़ॉर्म में बदलें',
     switchToChatBtn: 'चैट सहायक पर जाएं',
+    viewSuggestedDraftBtn: 'सुझावित ड्राफ्ट देखें ↓',
   },
   mr: {
     modeLabel: 'तक्रार नोंदवण्याची पद्धत निवडा',
@@ -349,6 +352,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     otpDemoHint: 'फक्त पूर्वावलोकन — कोणताही प्रत्यक्ष एसएमएस पाठवला जात नाही.',
     switchToFormBtn: '३-टप्प्यांच्या फॉर्ममध्ये बदला',
     switchToChatBtn: 'चॅट सहाय्यकावर जा',
+    viewSuggestedDraftBtn: 'सुचवलेला मसुदा पहा ↓',
   },
 };
 
