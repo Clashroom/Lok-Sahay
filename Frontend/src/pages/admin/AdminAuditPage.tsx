@@ -69,7 +69,7 @@ export default function AdminAuditPage() {
       return (
         <Link
           to={`/officer/cases/${encodeURIComponent(entry.target_id)}`}
-          className="font-mono text-xs font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+          className="min-h-[44px] inline-flex items-center px-1.5 -mx-1.5 rounded-md font-mono text-xs font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
         >
           {entry.target_id}
         </Link>
@@ -79,7 +79,7 @@ export default function AdminAuditPage() {
       return (
         <Link
           to={`/officer/incidents/${encodeURIComponent(entry.target_id)}`}
-          className="font-mono text-xs font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+          className="min-h-[44px] inline-flex items-center px-1.5 -mx-1.5 rounded-md font-mono text-xs font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
         >
           {entry.target_id}
         </Link>
@@ -98,7 +98,7 @@ export default function AdminAuditPage() {
           <p className="text-xs font-semibold text-slate-900 tabular-nums">
             {formatTimestamp(entry.timestamp)}
           </p>
-          <p className="font-mono text-[11px] text-slate-600">{entry.audit_id}</p>
+          <p className="font-mono text-xs text-slate-600">{entry.audit_id}</p>
         </div>
       ),
     },
@@ -108,7 +108,7 @@ export default function AdminAuditPage() {
       render: (entry) => (
         <div className="space-y-0.5">
           <p className="font-mono text-xs font-bold text-slate-900">{entry.actor_id}</p>
-          <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold uppercase">
+          <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-semibold uppercase">
             {entry.actor_role}
           </span>
         </div>
@@ -129,7 +129,7 @@ export default function AdminAuditPage() {
       render: (entry) => (
         <div className="space-y-0.5">
           {renderTargetLink(entry)}
-          <p className="text-[11px] text-slate-600 uppercase font-semibold">{entry.target_type}</p>
+          <p className="text-xs text-slate-600 uppercase font-semibold">{entry.target_type}</p>
         </div>
       ),
     },
@@ -221,7 +221,7 @@ export default function AdminAuditPage() {
           </div>
 
           <div className="flex items-center justify-between sm:justify-end gap-4">
-            <label className="min-h-[44px] inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
+            <label className="min-h-[44px] inline-flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-slate-50 text-sm font-semibold text-slate-800 cursor-pointer">
               <input
                 type="checkbox"
                 checked={sensitiveOnly}

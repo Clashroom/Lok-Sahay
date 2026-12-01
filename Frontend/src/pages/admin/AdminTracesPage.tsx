@@ -155,27 +155,35 @@ export default function AdminTracesPage() {
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-600 mr-1">
-                Sample Scenarios:
-              </span>
-              {scenarioButtons.map((btn) => (
-                <button
-                  key={btn.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedId(btn.id);
-                    setSearchInput(btn.id);
-                  }}
-                  aria-pressed={selectedId === btn.id}
-                  className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                    selectedId === btn.id
-                      ? 'bg-[#0B2545] text-white border-[#0B2545]'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  {btn.label}
-                </button>
-              ))}
+              <label
+                htmlFor="sample-scenario-select"
+                className="text-xs font-bold uppercase tracking-wide text-slate-600 mr-1"
+              >
+                Sample Scenario:
+              </label>
+              <select
+                id="sample-scenario-select"
+                value={
+                  scenarioButtons.some((btn) => btn.id === selectedId) ? selectedId : ''
+                }
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  if (nextId) {
+                    setSelectedId(nextId);
+                    setSearchInput(nextId);
+                  }
+                }}
+                className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold text-slate-800 bg-white focus:border-[#0B2545]"
+              >
+                {!scenarioButtons.some((btn) => btn.id === selectedId) && (
+                  <option value="">Custom Case ({selectedId})</option>
+                )}
+                {scenarioButtons.map((btn) => (
+                  <option key={btn.id} value={btn.id}>
+                    {btn.label} ({btn.id})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">

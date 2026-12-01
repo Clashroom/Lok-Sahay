@@ -193,7 +193,11 @@ export default function IncidentsPage() {
                         {inc.locality}, {inc.taluka} • {dept?.department_name ?? inc.department_id}
                       </p>
                       <div className="flex items-center justify-between text-xs font-semibold text-[#C2410C]">
-                        <span>{inc.member_ids.length} linked reports</span>
+                        <span>
+                          {inc.member_ids.length === 1
+                            ? '1 linked report'
+                            : `${inc.member_ids.length} linked reports`}
+                        </span>
                         <span>Priority: {inc.priority}</span>
                       </div>
                     </button>
@@ -289,7 +293,7 @@ export default function IncidentsPage() {
                                 <div className="flex flex-wrap items-center gap-2">
                                   <Link
                                     to={`/officer/cases/${encodeURIComponent(memberId)}`}
-                                    className="font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+                                    className="min-h-[44px] inline-flex items-center px-1.5 -mx-1.5 rounded-md font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
                                   >
                                     {memberId}
                                   </Link>

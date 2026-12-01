@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ChevronDownIcon,
   ExclamationTriangleIcon,
   FunnelIcon,
   MagnifyingGlassIcon,
@@ -40,6 +41,8 @@ const PRIORITY_BADGE_MAP: Record<PriorityLevel, string> = {
 
 export default function OfficerDashboardPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [demoOpen, setDemoOpen] = useState(() => searchParams.get('demo') === '1');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [selectedPriority, setSelectedPriority] = useState<'ALL' | PriorityLevel>('ALL');
@@ -120,7 +123,7 @@ export default function OfficerDashboardPage() {
           <Link
             to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
             onClick={(e) => e.stopPropagation()}
-            className="font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] underline-offset-2 hover:underline"
+            className="min-h-[44px] inline-flex items-center px-1.5 -mx-1.5 rounded-md font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] underline-offset-2 hover:underline"
           >
             {row.grievance_id}
           </Link>
@@ -265,7 +268,7 @@ export default function OfficerDashboardPage() {
               <p className="mt-2 text-3xl font-extrabold text-[#0B2545]">{activeIncidentCount}</p>
               <Link
                 to="/officer/incidents"
-                className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] hover:underline"
+                className="mt-1 min-h-[44px] inline-flex items-center gap-1.5 px-1.5 -mx-1.5 rounded-md text-xs font-semibold text-[#C2410C] hover:underline"
               >
                 <RectangleGroupIcon className="w-3.5 h-3.5" aria-hidden="true" />
                 Manage duplicate clusters
@@ -273,54 +276,63 @@ export default function OfficerDashboardPage() {
             </div>
           </section>
 
-          {/* Demo Scenario Quick-Jump Strip */}
+          {/* Demo Scenario Quick-Jump Strip (Collapsible) */}
           <section
             aria-label="Demo scenario shortcuts"
-            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+            className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-expanded={demoOpen}
+                onClick={() => setDemoOpen((prev) => !prev)}
+                className="min-h-[44px] inline-flex items-center gap-2 px-2 -mx-2 rounded-xl text-sm font-bold text-[#0B2545] hover:bg-slate-50 transition-colors"
+              >
                 <SparklesIcon className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-[#0B2545]">
-                  Featured Demo Scenarios (Quick Inspection)
-                </h2>
-              </div>
+                <span>Demo Scenarios</span>
+                <ChevronDownIcon
+                  className={`w-4 h-4 text-slate-600 transition-transform ${demoOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
               <span className="text-xs font-medium text-slate-600">
-                Synthetic demo records • Click to inspect workflow
+                Synthetic demo records • Toggle to inspect 5 workflow presets
               </span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Link
-                to={`/officer/cases/${scenarioIds.routine}`}
-                className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#0B2545]"
-              >
-                Routine: {scenarioIds.routine}
-              </Link>
-              <Link
-                to={`/officer/cases/${scenarioIds.sensitive}`}
-                className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-[#9A3412]"
-              >
-                Sensitive + Protected: {scenarioIds.sensitive}
-              </Link>
-              <Link
-                to={`/officer/cases/${scenarioIds.duplicateCluster}`}
-                className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-[#0B2545]"
-              >
-                Clustered Duplicate: {scenarioIds.duplicateCluster}
-              </Link>
-              <Link
-                to={`/officer/cases/${scenarioIds.slaBreach}`}
-                className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-900"
-              >
-                SLA Breach: {scenarioIds.slaBreach}
-              </Link>
-              <Link
-                to={`/officer/cases/${scenarioIds.resolved}`}
-                className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900"
-              >
-                Citizen-Confirmable Resolved: {scenarioIds.resolved}
-              </Link>
-            </div>
+            {demoOpen && (
+              <div className="flex flex-wrap gap-2 pt-2 pb-1.5 border-t border-slate-100 mt-1">
+                <Link
+                  to={`/officer/cases/${scenarioIds.routine}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#0B2545]"
+                >
+                  Routine: {scenarioIds.routine}
+                </Link>
+                <Link
+                  to={`/officer/cases/${scenarioIds.sensitive}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-[#9A3412]"
+                >
+                  Sensitive + Protected: {scenarioIds.sensitive}
+                </Link>
+                <Link
+                  to={`/officer/cases/${scenarioIds.duplicateCluster}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-[#0B2545]"
+                >
+                  Clustered Duplicate: {scenarioIds.duplicateCluster}
+                </Link>
+                <Link
+                  to={`/officer/cases/${scenarioIds.slaBreach}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-900"
+                >
+                  SLA Breach: {scenarioIds.slaBreach}
+                </Link>
+                <Link
+                  to={`/officer/cases/${scenarioIds.resolved}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900"
+                >
+                  Citizen-Confirmable Resolved: {scenarioIds.resolved}
+                </Link>
+              </div>
+            )}
           </section>
 
           {/* Filter Bar */}
@@ -379,7 +391,7 @@ export default function OfficerDashboardPage() {
                   }}
                   className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
                 >
-                  <option value="ALL">All Departments (20)</option>
+                  <option value="ALL">All Depts (20)</option>
                   {departments.map((d) => (
                     <option key={d.department_id} value={d.department_id}>
                       {d.department_id} — {d.department_name}
@@ -435,7 +447,7 @@ export default function OfficerDashboardPage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="inline-flex items-center gap-2 min-h-[44px] cursor-pointer text-sm font-semibold text-slate-800">
+              <label className="inline-flex items-center gap-2.5 min-h-[44px] px-2 py-2 -mx-2 rounded-xl hover:bg-slate-50 cursor-pointer text-sm font-semibold text-slate-800">
                 <input
                   type="checkbox"
                   checked={sensitiveOnly}

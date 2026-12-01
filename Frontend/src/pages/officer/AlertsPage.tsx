@@ -40,7 +40,7 @@ export default function AlertsPage() {
         <div className="space-y-1">
           <Link
             to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
-            className="font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+            className="min-h-[44px] inline-flex items-center px-1.5 -mx-1.5 rounded-md font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
           >
             {row.grievance_id}
           </Link>

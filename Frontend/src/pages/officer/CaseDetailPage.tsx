@@ -59,6 +59,15 @@ export default function CaseDetailPage() {
   }, [decodedId, refreshTick]);
 
   const categories = useMemo(() => getCategories(), []);
+  const groupedCategories = useMemo(() => {
+    const groups = new Map<string, typeof categories>();
+    for (const c of categories) {
+      const list = groups.get(c.category) ?? [];
+      list.push(c);
+      groups.set(c.category, list);
+    }
+    return Array.from(groups.entries());
+  }, [categories]);
   const departments = useMemo(() => getDepartments(), []);
 
   // Form states (null = inherit current caseRow value)
@@ -306,7 +315,7 @@ export default function CaseDetailPage() {
                 </div>
                 <Link
                   to={`/officer/incidents/${encodeURIComponent(caseRow.incident_id)}`}
-                  className="text-xs font-bold text-[#C2410C] hover:underline"
+                  className="min-h-[44px] inline-flex items-center px-2 -mx-2 rounded-lg text-xs font-bold text-[#C2410C] hover:underline"
                 >
                   Inspect Incident Cluster →
                 </Link>
@@ -478,7 +487,7 @@ export default function CaseDetailPage() {
                           <span className="text-xs font-mono text-slate-600">{ev.timestamp}</span>
                         </div>
                         <p className="text-xs text-slate-700">{ev.detail}</p>
-                        <p className="text-[11px] font-medium text-slate-600">Actor: {ev.actor}</p>
+                        <p className="text-xs font-medium text-slate-600">Actor: {ev.actor}</p>
                       </li>
                     ))}
                   </ol>
@@ -504,124 +513,146 @@ export default function CaseDetailPage() {
                 </button>
               </div>
 
-              {/* 2. Override Classification / Priority */}
-              <form
-                onSubmit={handleOverride}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
-              >
-                <h2 className="text-sm font-extrabold text-[#0B2545]">2. Officer Override</h2>
-
-                <div>
-                  <label htmlFor="override-category" className="block text-xs font-bold text-slate-700 mb-1">
-                    Category
-                  </label>
-                  <select
-                    id="override-category"
-                    value={effectiveCatId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      setOverrideCatId(nextId);
-                      const matched = categories.find((c) => c.category_id === nextId);
-                      if (matched) {
-                        setOverrideDeptId(matched.responsible_department_id);
-                        setOverridePriority(matched.default_priority);
-                      }
-                    }}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.category_id} value={c.category_id}>
-                        {c.category} — {c.subcategory}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="override-priority" className="block text-xs font-bold text-slate-700 mb-1">
-                    Priority
-                  </label>
-                  <select
-                    id="override-priority"
-                    value={effectivePriority}
-                    onChange={(e) => setOverridePriority(e.target.value as PriorityLevel)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
-                  >
-                    <option value="CRITICAL">CRITICAL</option>
-                    <option value="HIGH">HIGH</option>
-                    <option value="MEDIUM">MEDIUM</option>
-                    <option value="LOW">LOW</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="override-reason" className="block text-xs font-bold text-slate-700 mb-1">
-                    Override Reason (Required for Audit)
-                  </label>
-                  <textarea
-                    id="override-reason"
-                    rows={2}
-                    value={overrideReason}
-                    onChange={(e) => setOverrideReason(e.target.value)}
-                    placeholder="Why are you overriding the AI suggestion?"
-                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full min-h-[44px] px-4 rounded-xl border border-[#C2410C] text-[#C2410C] hover:bg-orange-50 text-sm font-semibold transition-colors"
+              {/* 2. Override Classification / Priority (Disclosure Accordion) */}
+              <details className="rounded-2xl border border-slate-200 bg-white shadow-xs group">
+                <summary className="min-h-[44px] px-5 py-3.5 cursor-pointer list-none flex items-center justify-between gap-2 text-sm font-extrabold text-[#0B2545] hover:bg-slate-50 rounded-2xl">
+                  <span>2. Officer Override (Category / Priority)</span>
+                  <span className="text-xs font-semibold text-[#C2410C] group-open:hidden">
+                    Expand
+                  </span>
+                  <span className="text-xs font-semibold text-slate-600 hidden group-open:inline">
+                    Collapse
+                  </span>
+                </summary>
+                <form
+                  onSubmit={handleOverride}
+                  className="px-5 pb-5 pt-2 border-t border-slate-100 space-y-3"
                 >
-                  Save Officer Override
-                </button>
-              </form>
+                  <div>
+                    <label htmlFor="override-category" className="block text-xs font-bold text-slate-700 mb-1">
+                      Category
+                    </label>
+                    <select
+                      id="override-category"
+                      value={effectiveCatId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setOverrideCatId(nextId);
+                        const matched = categories.find((c) => c.category_id === nextId);
+                        if (matched) {
+                          setOverrideDeptId(matched.responsible_department_id);
+                          setOverridePriority(matched.default_priority);
+                        }
+                      }}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                    >
+                      {groupedCategories.map(([parentCategory, items]) => (
+                        <optgroup key={parentCategory} label={parentCategory}>
+                          {items.map((c) => (
+                            <option key={c.category_id} value={c.category_id}>
+                              {c.subcategory}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
 
-              {/* 3. Reassign Department */}
-              <form
-                onSubmit={handleReassign}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
-              >
-                <h2 className="text-sm font-extrabold text-[#0B2545]">3. Reassign Department</h2>
+                  <div>
+                    <label htmlFor="override-priority" className="block text-xs font-bold text-slate-700 mb-1">
+                      Priority
+                    </label>
+                    <select
+                      id="override-priority"
+                      value={effectivePriority}
+                      onChange={(e) => setOverridePriority(e.target.value as PriorityLevel)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                    >
+                      <option value="CRITICAL">CRITICAL</option>
+                      <option value="HIGH">HIGH</option>
+                      <option value="MEDIUM">MEDIUM</option>
+                      <option value="LOW">LOW</option>
+                    </select>
+                  </div>
 
-                <div>
-                  <label htmlFor="reassign-dept" className="block text-xs font-bold text-slate-700 mb-1">
-                    Target Department
-                  </label>
-                  <select
-                    id="reassign-dept"
-                    value={effectiveReassignDeptId}
-                    onChange={(e) => setReassignDeptId(e.target.value)}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                  <div>
+                    <label htmlFor="override-reason" className="block text-xs font-bold text-slate-700 mb-1">
+                      Override Reason (Required for Audit)
+                    </label>
+                    <textarea
+                      id="override-reason"
+                      rows={2}
+                      value={overrideReason}
+                      onChange={(e) => setOverrideReason(e.target.value)}
+                      placeholder="Why are you overriding the AI suggestion?"
+                      className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-600"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full min-h-[44px] px-4 rounded-xl border border-[#C2410C] text-[#C2410C] hover:bg-orange-50 text-sm font-semibold transition-colors"
                   >
-                    {departments.map((d) => (
-                      <option key={d.department_id} value={d.department_id}>
-                        {d.department_id} — {d.department_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    Save Officer Override
+                  </button>
+                </form>
+              </details>
 
-                <div>
-                  <label htmlFor="reassign-officer" className="block text-xs font-bold text-slate-700 mb-1">
-                    Assignee Role / Officer (Optional)
-                  </label>
-                  <input
-                    id="reassign-officer"
-                    type="text"
-                    value={effectiveReassignAssignee}
-                    onChange={(e) => setReassignAssignee(e.target.value)}
-                    placeholder="e.g. Junior Engineer (Water Supply)"
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-sm font-semibold transition-colors"
+              {/* 3. Reassign Department (Disclosure Accordion) */}
+              <details className="rounded-2xl border border-slate-200 bg-white shadow-xs group">
+                <summary className="min-h-[44px] px-5 py-3.5 cursor-pointer list-none flex items-center justify-between gap-2 text-sm font-extrabold text-[#0B2545] hover:bg-slate-50 rounded-2xl">
+                  <span>3. Reassign Department</span>
+                  <span className="text-xs font-semibold text-[#C2410C] group-open:hidden">
+                    Expand
+                  </span>
+                  <span className="text-xs font-semibold text-slate-600 hidden group-open:inline">
+                    Collapse
+                  </span>
+                </summary>
+                <form
+                  onSubmit={handleReassign}
+                  className="px-5 pb-5 pt-2 border-t border-slate-100 space-y-3"
                 >
-                  Reassign Case
-                </button>
-              </form>
+                  <div>
+                    <label htmlFor="reassign-dept" className="block text-xs font-bold text-slate-700 mb-1">
+                      Target Department
+                    </label>
+                    <select
+                      id="reassign-dept"
+                      value={effectiveReassignDeptId}
+                      onChange={(e) => setReassignDeptId(e.target.value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                    >
+                      {departments.map((d) => (
+                        <option key={d.department_id} value={d.department_id}>
+                          {d.department_id} — {d.department_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="reassign-officer" className="block text-xs font-bold text-slate-700 mb-1">
+                      Assignee Role / Officer (Optional)
+                    </label>
+                    <input
+                      id="reassign-officer"
+                      type="text"
+                      value={effectiveReassignAssignee}
+                      onChange={(e) => setReassignAssignee(e.target.value)}
+                      placeholder="e.g. Junior Engineer (Water Supply)"
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-600"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-sm font-semibold transition-colors"
+                  >
+                    Reassign Case
+                  </button>
+                </form>
+              </details>
 
               {/* 4. Human Officer Resolution (Never AI Auto-Close) */}
               <form
@@ -652,7 +683,7 @@ export default function CaseDetailPage() {
                     value={resolutionText}
                     onChange={(e) => setResolutionText(e.target.value)}
                     placeholder="Describe the field inspection or corrective action completed..."
-                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-600"
                   />
                 </div>
 

@@ -18,11 +18,13 @@ import type { CategoryMasterRow, DepartmentDirectoryRow } from '../../types/doma
 
 type PolicyTab = 'categories' | 'departments';
 type CategoryFilter = 'all' | 'sensitive' | 'identity_hiding' | 'no_auto';
+const CATEGORY_PAGE_SIZE = 10;
 
 export default function AdminPolicyPage() {
   const [activeTab, setActiveTab] = useState<PolicyTab>('categories');
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<CategoryFilter>('all');
+  const [catPage, setCatPage] = useState(1);
 
   const categories = useMemo(() => getCategories(), []);
   const departments = useMemo(() => getDepartments(), []);
@@ -58,6 +60,13 @@ export default function AdminPolicyPage() {
       );
     });
   }, [categories, search, catFilter]);
+
+  const totalCatPages = Math.max(1, Math.ceil(filteredCategories.length / CATEGORY_PAGE_SIZE));
+  const safeCatPage = Math.min(catPage, totalCatPages);
+  const paginatedCategories = useMemo(() => {
+    const start = (safeCatPage - 1) * CATEGORY_PAGE_SIZE;
+    return filteredCategories.slice(start, start + CATEGORY_PAGE_SIZE);
+  }, [filteredCategories, safeCatPage]);
 
   const filteredDepartments = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -180,7 +189,7 @@ export default function AdminPolicyPage() {
           <span className="block font-mono text-xs text-slate-800 break-all">
             {row.contact_email_demo}
           </span>
-          <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">
+          <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-semibold">
             {row.contact_channel} • Synthetic placeholder
           </span>
         </div>
@@ -192,7 +201,7 @@ export default function AdminPolicyPage() {
       render: (row) => (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-mono text-xs text-slate-800">{row.mock_webhook_id}</span>
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold uppercase tracking-wide">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold uppercase tracking-wide">
             mock
           </span>
         </div>
@@ -299,7 +308,10 @@ export default function AdminPolicyPage() {
               <input
                 type="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setCatPage(1);
+                }}
                 placeholder={
                   activeTab === 'categories'
                     ? 'Filter by ID, category, dept, assignee...'
@@ -324,7 +336,10 @@ export default function AdminPolicyPage() {
                 <button
                   key={chip.id}
                   type="button"
-                  onClick={() => setCatFilter(chip.id)}
+                  onClick={() => {
+                    setCatFilter(chip.id);
+                    setCatPage(1);
+                  }}
                   aria-pressed={catFilter === chip.id}
                   className={`min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                     catFilter === chip.id
@@ -341,24 +356,61 @@ export default function AdminPolicyPage() {
 
         {/* Table */}
         {activeTab === 'categories' ? (
-          <AccessibleDataTable<CategoryMasterRow>
-            columns={categoryColumns}
-            data={filteredCategories}
-            rowKey={(row) => row.category_id}
-            caption="Category Master Policy Table"
-            mobileTitle={(row) => `${row.category_id} — ${row.subcategory}`}
-            emptyState={
-              <EmptyState
-                title="No matching category rules"
-                description="Try clearing your search term or switching the policy filter."
-                actionLabel="Reset Filters"
-                onAction={() => {
-                  setSearch('');
-                  setCatFilter('all');
-                }}
-              />
-            }
-          />
+          <div className="space-y-4">
+            <AccessibleDataTable<CategoryMasterRow>
+              columns={categoryColumns}
+              data={paginatedCategories}
+              rowKey={(row) => row.category_id}
+              caption="Category Master Policy Table"
+              mobileTitle={(row) => `${row.category_id} — ${row.subcategory}`}
+              emptyState={
+                <EmptyState
+                  title="No matching category rules"
+                  description="Try clearing your search term or switching the policy filter."
+                  actionLabel="Reset Filters"
+                  onAction={() => {
+                    setSearch('');
+                    setCatFilter('all');
+                    setCatPage(1);
+                  }}
+                />
+              }
+            />
+
+            {filteredCategories.length > CATEGORY_PAGE_SIZE && (
+              <nav
+                aria-label="Category Master pagination"
+                className="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+              >
+                <p className="text-xs font-semibold text-slate-700 tabular-nums">
+                  Showing {(safeCatPage - 1) * CATEGORY_PAGE_SIZE + 1}–
+                  {Math.min(safeCatPage * CATEGORY_PAGE_SIZE, filteredCategories.length)} of{' '}
+                  {filteredCategories.length} categories
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safeCatPage <= 1}
+                    onClick={() => setCatPage((p) => Math.max(1, p - 1))}
+                    className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0B2545] hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    Previous
+                  </button>
+                  <span className="px-2 text-xs font-bold text-slate-700 tabular-nums">
+                    Page {safeCatPage} of {totalCatPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeCatPage >= totalCatPages}
+                    onClick={() => setCatPage((p) => Math.min(totalCatPages, p + 1))}
+                    className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0B2545] hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              </nav>
+            )}
+          </div>
         ) : (
           <AccessibleDataTable<DepartmentDirectoryRow>
             columns={departmentColumns}

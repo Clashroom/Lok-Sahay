@@ -30,7 +30,8 @@ type ReviewTab = 'all' | 'sensitive' | 'low_confidence' | 'reopened';
 export default function ReviewQueuePage() {
   const [activeTab, setActiveTab] = useState<ReviewTab>('all');
   const [refreshTick, setRefreshTick] = useState(0);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{ text: string; viewId?: string } | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [reassignTargetId, setReassignTargetId] = useState<string | null>(null);
   const [reassignDeptId, setReassignDeptId] = useState<string>('D001');
 
@@ -93,10 +94,54 @@ export default function ReviewQueuePage() {
       'AI routing suggestion verified and approved by officer from Review Queue.'
     );
     if (updated) {
+      setSelectedIds((prev) => {
+        if (!prev.has(row.grievance_id)) return prev;
+        const next = new Set(prev);
+        next.delete(row.grievance_id);
+        return next;
+      });
       setRefreshTick((t) => t + 1);
-      setStatusMessage(
-        `Approved routing for ${row.grievance_id} (${row.subcategory}). Status updated to ${updated.status}.`
+      setStatusMessage({
+        text: `Approved routing for ${row.grievance_id} (${row.subcategory}). Status updated to ${updated.status}.`,
+        viewId: row.grievance_id,
+      });
+    }
+  };
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleBatchApprove = () => {
+    if (selectedIds.size === 0) return;
+    let approvedCount = 0;
+    let lastId: string | undefined;
+    for (const id of selectedIds) {
+      const updated = approveCase(
+        id,
+        actorId,
+        'Batch-approved AI routing from Officer Review Queue.'
       );
+      if (updated) {
+        approvedCount += 1;
+        lastId = id;
+      }
+    }
+    setSelectedIds(new Set());
+    setRefreshTick((t) => t + 1);
+    if (approvedCount > 0) {
+      setStatusMessage({
+        text: `Batch approved ${approvedCount} ${approvedCount === 1 ? 'case' : 'cases'} in Review Queue.`,
+        viewId: approvedCount === 1 ? lastId : undefined,
+      });
     }
   };
 
@@ -106,9 +151,10 @@ export default function ReviewQueuePage() {
       setReassignTargetId(null);
       setRefreshTick((t) => t + 1);
       const dept = getDepartmentById(reassignDeptId);
-      setStatusMessage(
-        `Reassigned ${row.grievance_id} to ${dept?.department_name ?? reassignDeptId}.`
-      );
+      setStatusMessage({
+        text: `Reassigned ${row.grievance_id} to ${dept?.department_name ?? reassignDeptId}.`,
+        viewId: row.grievance_id,
+      });
     }
   };
 
@@ -155,16 +201,56 @@ export default function ReviewQueuePage() {
             <div
               role="status"
               aria-live="polite"
-              className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 flex items-center justify-between gap-3"
+              className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 flex flex-wrap items-center justify-between gap-3"
             >
-              <span>{statusMessage}</span>
-              <button
-                type="button"
-                onClick={() => setStatusMessage(null)}
-                className="min-h-[44px] px-2 text-xs font-bold text-emerald-800 hover:underline"
-              >
-                Dismiss
-              </button>
+              <span>{statusMessage.text}</span>
+              <div className="flex items-center gap-2">
+                {statusMessage.viewId && (
+                  <Link
+                    to={`/officer/cases/${encodeURIComponent(statusMessage.viewId)}`}
+                    className="min-h-[44px] inline-flex items-center px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+                  >
+                    View Case
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setStatusMessage(null)}
+                  className="min-h-[44px] px-2 text-xs font-bold text-emerald-800 hover:underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Batch Approve Bar */}
+          {selectedIds.size > 0 && (
+            <div
+              role="region"
+              aria-label="Batch triage actions"
+              className="rounded-xl border border-[#0B2545]/20 bg-[#0B2545] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+            >
+              <span className="text-sm font-semibold">
+                {selectedIds.size} non-sensitive {selectedIds.size === 1 ? 'case' : 'cases'} selected
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleBatchApprove}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+                >
+                  <CheckCircleIcon className="w-4 h-4" aria-hidden="true" />
+                  Approve Selected ({selectedIds.size})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set())}
+                  className="min-h-[44px] px-3 rounded-xl border border-white/30 hover:bg-white/10 text-xs font-semibold text-white"
+                >
+                  Clear
+                </button>
+              </div>
             </div>
           )}
 
@@ -217,9 +303,24 @@ export default function ReviewQueuePage() {
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                       <div className="space-y-2 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
+                          {!isProtected && (
+                            <label
+                              className="min-h-[44px] inline-flex items-center gap-1.5 px-2 -ml-2 rounded-lg hover:bg-slate-50 cursor-pointer"
+                              title={`Select ${row.grievance_id} for batch approval`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.has(row.grievance_id)}
+                                onChange={() => toggleSelectRow(row.grievance_id)}
+                                aria-label={`Select ${row.grievance_id} for batch approval`}
+                                className="w-4 h-4 rounded border-slate-300 text-[#0B2545] focus:ring-[#C2410C]"
+                              />
+                              <span className="sr-only">Select {row.grievance_id}</span>
+                            </label>
+                          )}
                           <Link
                             to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
-                            className="font-mono text-base font-extrabold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+                            className="min-h-[44px] inline-flex items-center px-1.5 -mx-1.5 rounded-md font-mono text-base font-extrabold text-[#0B2545] hover:text-[#C2410C] hover:underline"
                           >
                             {row.grievance_id}
                           </Link>
