@@ -215,13 +215,13 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
     {
       grievance_id: 'GRV-DEMO-CLUSTER-01',
       complaint_text:
-        'Major drinking water pipeline leakage flooding Cidco Sector 4 lane 2 since morning; entire block has no water supply.',
+        'Major drinking water pipeline leakage flooding CIDCO Sector 4 lane 2 since morning; entire block has no water supply.',
       category_id: 'C003',
       category: 'Water Supply',
       subcategory: 'Pipeline leakage',
       department_id: 'D002',
       broad_location_taluka: 'Nanded',
-      broad_location_locality: 'Cidco',
+      broad_location_locality: 'CIDCO',
       submission_date: dMinus1,
       resolution_date: null,
       status: 'Assigned',
@@ -235,23 +235,23 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       ai_auto_closed: false,
       data_origin: 'SYNTHETIC_DEMO_SCENARIO',
       incident_id: 'INC-DEMO-01',
-      landmark: 'Cidco Sector 4, Lane 2',
+      landmark: 'CIDCO Sector 4, Lane 2',
       language: 'en',
       ai_confidence: 0.95,
       ai_rationale:
-        'Detected spatial + semantic cluster in Nanded / Cidco (3 linked reports under INC-DEMO-01).',
+        'Detected spatial + semantic cluster in Nanded / CIDCO (3 linked reports under INC-DEMO-01).',
       assigned_officer: 'Water Supply Department - Duty Officer (Demo)',
     },
     {
       grievance_id: 'GRV-DEMO-CLUSTER-02',
       complaint_text:
-        'Broken water supply valve near Cidco Sector 4 community park causing heavy street flooding and zero tap water.',
+        'Broken water supply valve near CIDCO Sector 4 community park causing heavy street flooding and zero tap water.',
       category_id: 'C003',
       category: 'Water Supply',
       subcategory: 'Pipeline leakage',
       department_id: 'D002',
       broad_location_taluka: 'Nanded',
-      broad_location_locality: 'Cidco',
+      broad_location_locality: 'CIDCO',
       submission_date: dMinus1,
       resolution_date: null,
       status: 'Assigned',
@@ -265,7 +265,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       ai_auto_closed: false,
       data_origin: 'SYNTHETIC_DEMO_SCENARIO',
       incident_id: 'INC-DEMO-01',
-      landmark: 'Cidco Sector 4 Park',
+      landmark: 'CIDCO Sector 4 Park',
       language: 'mr',
       ai_confidence: 0.93,
       assigned_officer: 'Water Supply Department - Duty Officer (Demo)',
@@ -273,13 +273,13 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
     {
       grievance_id: 'GRV-DEMO-CLUSTER-03',
       complaint_text:
-        'Drinking water main pipe leak outside Cidco Sector 4 primary school; water is pooling on the road.',
+        'Drinking water main pipe leak outside CIDCO Sector 4 primary school; water is pooling on the road.',
       category_id: 'C003',
       category: 'Water Supply',
       subcategory: 'Pipeline leakage',
       department_id: 'D002',
       broad_location_taluka: 'Nanded',
-      broad_location_locality: 'Cidco',
+      broad_location_locality: 'CIDCO',
       submission_date: today,
       resolution_date: null,
       status: 'Submitted',
@@ -293,7 +293,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       ai_auto_closed: false,
       data_origin: 'SYNTHETIC_DEMO_SCENARIO',
       incident_id: 'INC-DEMO-01',
-      landmark: 'Cidco Sector 4 Primary School',
+      landmark: 'CIDCO Sector 4 Primary School',
       language: 'hi',
       ai_confidence: 0.91,
       assigned_officer: 'Water Supply Department - Duty Officer (Demo)',
@@ -335,20 +335,20 @@ function createDefaultIncidents(): IncidentGroup[] {
   return [
     {
       incident_id: 'INC-DEMO-01',
-      title: 'Cidco Sector 4 Water Pipeline Leakage Cluster',
+      title: 'CIDCO Sector 4 Water Pipeline Leakage Cluster',
       category_id: 'C003',
       category: 'Water Supply',
       subcategory: 'Pipeline leakage',
       department_id: 'D002',
       taluka: 'Nanded',
-      locality: 'Cidco',
+      locality: 'CIDCO',
       priority: 'HIGH',
       sla_days: 3,
       status: 'Unconfirmed Cluster',
       member_ids: ['GRV-DEMO-CLUSTER-01', 'GRV-DEMO-CLUSTER-02', 'GRV-DEMO-CLUSTER-03'],
       created_at: addDaysToIso(today, -1),
       summary:
-        '3 citizen reports pointing to the same main distribution line leak around Cidco Sector 4.',
+        '3 citizen reports pointing to the same main distribution line leak around CIDCO Sector 4.',
     },
     {
       incident_id: 'INC-DEMO-02',
@@ -635,26 +635,36 @@ export function getTalukas(): string[] {
 
 export function getLocalitiesByTaluka(taluka: string): string[] {
   const normalized = taluka.trim().toLowerCase();
-  const set = new Set<string>();
+  const byLower = new Map<string, string>();
+
+  const registerLocality = (loc: string) => {
+    const trimmed = loc.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    const existing = byLower.get(key);
+    if (!existing || (trimmed === trimmed.toUpperCase() && existing !== existing.toUpperCase())) {
+      byLower.set(key, trimmed);
+    }
+  };
 
   if (!normalized) {
     for (const locs of Object.values(SEED_LOCATIONS.localitiesByTaluka)) {
-      for (const loc of locs) set.add(loc);
+      for (const loc of locs) registerLocality(loc);
     }
   } else {
     for (const [tKey, locs] of Object.entries(SEED_LOCATIONS.localitiesByTaluka)) {
       if (tKey.toLowerCase() === normalized) {
-        for (const loc of locs) set.add(loc);
+        for (const loc of locs) registerLocality(loc);
       }
     }
   }
 
   for (const row of createDemoScenarioCases()) {
     if (!normalized || row.broad_location_taluka.toLowerCase() === normalized) {
-      if (row.broad_location_locality) set.add(row.broad_location_locality);
+      registerLocality(row.broad_location_locality);
     }
   }
-  return Array.from(set).sort();
+  return Array.from(byLower.values()).sort();
 }
 
 export interface HistoryCaseFilters {

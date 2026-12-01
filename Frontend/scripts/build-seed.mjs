@@ -473,10 +473,15 @@ function main() {
     if (row.broad_location_taluka) {
       talukaSet.add(row.broad_location_taluka);
       if (row.broad_location_locality) {
-        localityKeySet.add(`${row.broad_location_taluka}::${row.broad_location_locality}`);
-        const locSet = localityByTalukaMap.get(row.broad_location_taluka) ?? new Set();
-        locSet.add(row.broad_location_locality);
-        localityByTalukaMap.set(row.broad_location_taluka, locSet);
+        const locTrimmed = row.broad_location_locality.trim();
+        const locLower = locTrimmed.toLowerCase();
+        localityKeySet.add(`${row.broad_location_taluka.toLowerCase()}::${locLower}`);
+        const locMap = localityByTalukaMap.get(row.broad_location_taluka) ?? new Map();
+        const existingLoc = locMap.get(locLower);
+        if (!existingLoc || (locTrimmed === locTrimmed.toUpperCase() && existingLoc !== existingLoc.toUpperCase())) {
+          locMap.set(locLower, locTrimmed);
+        }
+        localityByTalukaMap.set(row.broad_location_taluka, locMap);
       }
     }
     if (!minSubmissionDate || row.submission_date < minSubmissionDate) {
@@ -513,7 +518,8 @@ function main() {
   const sortedTalukas = [...talukaSet].sort();
   const localitiesByTaluka = {};
   for (const t of sortedTalukas) {
-    localitiesByTaluka[t] = [...(localityByTalukaMap.get(t) ?? [])].sort();
+    const locMap = localityByTalukaMap.get(t);
+    localitiesByTaluka[t] = locMap ? [...locMap.values()].sort() : [];
   }
   const locations = {
     talukas: sortedTalukas,

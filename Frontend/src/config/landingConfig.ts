@@ -26,10 +26,11 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
     headlinePrefix: 'Your Voice, ',
     headlineHighlight: 'Our Priority',
     subtitle:
-      "File your grievances and track their status with ease. Let's build a more responsive and accountable government together.",
+      'Report Nanded District civic & municipal service issues and track resolution in real time. Together, let’s build a more responsive and accountable local administration.',
     primaryCta: 'File a Grievance',
     secondaryCta: 'Track Your Grievance',
-    trustLine: 'Replies are sent in your selected language',
+    trustLine:
+      'Nanded District municipal service desk • Replies are sent in your selected language',
     keyFeaturesTitle: 'Key Features',
     features: {
       file: {
@@ -50,10 +51,10 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
     headlinePrefix: 'आपकी आवाज़, ',
     headlineHighlight: 'हमारी प्राथमिकता',
     subtitle:
-      'अपनी शिकायतें आसानी से दर्ज करें और उनकी स्थिति ट्रैक करें। आइए मिलकर एक अधिक संवेदनशील और जवाबदेह प्रशासन का निर्माण करें।',
+      'नांदेड़ जिले की नागरिक और नगरपालिका सेवाओं से जुड़ी शिकायतें आसानी से दर्ज करें और रीयल-टाइम में उनकी स्थिति ट्रैक करें। आइए मिलकर अधिक उत्तरदायी प्रशासन बनाएं।',
     primaryCta: 'शिकायत दर्ज करें',
     secondaryCta: 'शिकायत ट्रैक करें',
-    trustLine: 'उत्तर आपकी चुनी हुई भाषा में भेजे जाते हैं',
+    trustLine: 'नांदेड़ जिला नागरिक सेवा पोर्टल • उत्तर आपकी चुनी हुई भाषा में भेजे जाते हैं',
     keyFeaturesTitle: 'प्रमुख विशेषताएँ',
     features: {
       file: {
@@ -74,10 +75,10 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
     headlinePrefix: 'तुमचा आवाज, ',
     headlineHighlight: 'आमचे प्राधान्य',
     subtitle:
-      'तुमच्या तक्रारी सहज दाखल करा आणि त्यांची सद्यस्थिती तपासा. चला एकत्र येऊन अधिक संवेदनशील आणि उत्तरदायी शासन घडवूया.',
+      'नांदेड जिल्ह्यातील नागरी व महानगरपालिका सेवांबाबतच्या तक्रारी सहज दाखल करा आणि त्यांची स्थिती थेट तपासा. चला एकत्र येऊन अधिक संवेदनशील व उत्तरदायी प्रशासन घडवूया.',
     primaryCta: 'तक्रार दाखल करा',
     secondaryCta: 'तक्रार ट्रॅक करा',
-    trustLine: 'उत्तरे तुमच्या निवडलेल्या भाषेत पाठवली जातात',
+    trustLine: 'नांदेड जिल्हा नागरी सेवा पोर्टल • उत्तरे तुमच्या निवडलेल्या भाषेत पाठवली जातात',
     keyFeaturesTitle: 'प्रमुख वैशिष्ट्ये',
     features: {
       file: {
