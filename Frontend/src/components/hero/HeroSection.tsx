@@ -1,5 +1,10 @@
 import { Link } from 'react-router-dom';
-import { PencilEditGovIcon, SearchGovIcon, ChevronRightGovIcon } from '../icons/GovIcons';
+import {
+  PencilEditGovIcon,
+  SearchGovIcon,
+  ChevronRightGovIcon,
+  GlobeGovIcon,
+} from '../icons/GovIcons';
 import { useApp } from '../../context/AppContext';
 import { LANDING_ROUTES } from '../../config/landingConfig';
 import heroBgFull from '../../assets/hero-bg-full.jpg';
@@ -54,6 +59,11 @@ export default function HeroSection() {
                 <span>{hero.secondaryCta}</span>
               </Link>
             </div>
+
+            <p className="mt-3.5 inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-700 bg-white/80 px-3 py-1 rounded-full border border-slate-200/80">
+              <GlobeGovIcon className="w-4 h-4 text-[#0B2545] shrink-0" />
+              <span>{hero.trustLine}</span>
+            </p>
           </div>
 
           {/* Right Column: Transparent placeholder reserving space for Parliament, Flag & Ribbon */}

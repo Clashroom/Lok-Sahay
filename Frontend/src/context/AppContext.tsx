@@ -123,6 +123,7 @@ export interface Translations {
     subtitle: string;
     primaryCta: string;
     secondaryCta: string;
+    trustLine: string;
     keyFeaturesTitle: string;
     features: {
       file: { title: string; description: string };

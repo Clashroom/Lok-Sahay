@@ -65,3 +65,7 @@ test_*.png
 current_render*.png
 kf_heading_ref.png
 card_crop_ref.png
+
+# Graphify local machine paths & cache
+**/graphify-out/.graphify_*
+**/graphify-out/cache/

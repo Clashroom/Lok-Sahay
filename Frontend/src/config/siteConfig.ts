@@ -169,20 +169,20 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
         subtitle: 'Quick answers about filing, routing, and tracking civic grievances.',
         items: [
           {
-            q: 'How long does it take to resolve a grievance?',
-            a: 'Target resolution SLAs range from 12 hours (Critical vigilance/safety issues) and 24 hours (Water Supply) to 48 hours (Roads & Street Lighting), depending on urgency and department.',
+            q: 'How does Protected Filing safeguard my identity?',
+            a: 'When Protected Filing (identity hiding) is enabled, your personal contact details are withheld from ward-level teams and the case opens using only your official tracking code.',
           },
           {
-            q: 'Can I file a complaint in Marathi or Hindi, or by voice?',
-            a: 'Yes. You can switch languages anytime between English, हिन्दी, and मराठी, and submit either typed complaints or voice recordings.',
-          },
-          {
-            q: 'How does Anonymous Filing protect my identity?',
-            a: 'When Anonymous Mode is enabled, your name, phone number, and Aadhaar details are encrypted and withheld from ward-level field teams.',
+            q: 'Is mobile/contact verification mandatory to submit a grievance?',
+            a: 'No. Contact verification is optional (running in local preview mode) and is automatically skipped for Protected Filing submissions, which issue a standalone tracking code.',
           },
           {
             q: 'What happens if my issue is marked Resolved without actual work?',
             a: 'Our Citizen Closure Confirmation Gate requires your confirmation on the Tracker page. Selecting "No, Reopen Grievance" immediately escalates the ticket to the Executive Engineer.',
+          },
+          {
+            q: 'How are target SLA timelines calculated?',
+            a: 'Demo SLA values follow category policy tiers—ranging from 12 hours (Critical) and 24 hours (High) to 48 hours (Medium) and 7 days (Low)—calculated from synthetic demo data.',
           },
         ],
         closeBtn: 'Close',
@@ -279,20 +279,20 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
         subtitle: 'शिकायत दर्ज करने, विभागीय आवंटन और ट्रैकिंग से जुड़े मुख्य प्रश्न।',
         items: [
           {
-            q: 'शिकायत के निवारण में कितना समय लगता है?',
-            a: 'तात्कालिकता के आधार पर लक्ष्य समयसीमा 12 घंटे (अति-संवेदनशील/सतर्कता), 24 घंटे (जल आपूर्ति) से लेकर 48 घंटे (सड़क व स्ट्रीट लाइट) तक होती है।',
+            q: 'सुरक्षित शिकायत मोड (Protected Filing) मेरी पहचान कैसे बचाता है?',
+            a: 'सुरक्षित शिकायत मोड चालू होने पर आपका नाम व संपर्क विवरण वार्ड स्तर की टीमों से गोपनीय रहता है और शिकायत केवल आपके आधिकारिक ट्रैकिंग कोड से खुलती है।',
           },
           {
-            q: 'क्या मैं मराठी या हिंदी में लिखकर या बोलकर शिकायत दर्ज कर सकता हूँ?',
-            a: 'हाँ। आप कभी भी अंग्रेजी, हिन्दी और मराठी के बीच भाषा बदल सकते हैं तथा लिखकर या आवाज रिकॉर्ड करके शिकायत दर्ज कर सकते हैं।',
-          },
-          {
-            q: 'गुमनाम शिकायत मोड मेरी पहचान कैसे सुरक्षित रखता है?',
-            a: 'गुमनाम मोड चालू करने पर आपका नाम, मोबाइल नंबर और आधार विवरण एन्क्रिप्टेड रहते हैं और क्षेत्रीय अधिकारियों को नहीं दिखाए जाते।',
+            q: 'क्या शिकायत दर्ज करने के लिए मोबाइल/संपर्क सत्यापन अनिवार्य है?',
+            a: 'नहीं। संपर्क सत्यापन वैकल्पिक है (स्थानीय प्रीव्यू मोड में) और सुरक्षित शिकायत मोड में इसे स्वतः छोड़ दिया जाता है, जहाँ आपको केवल ट्रैकिंग कोड मिलता है।',
           },
           {
             q: 'यदि काम पूरा हुए बिना शिकायत को Resolved दिखाया जाए तो क्या करें?',
             a: 'ट्रैकर पेज पर "नागरिक समापन पुष्टि गेट" मौजूद है। "नहीं, शिकायत पुनः खोलें" चुनने पर मामला तुरंत उच्च अधिकारी (कार्यपालन यंत्री) को भेज दिया जाता है।',
+          },
+          {
+            q: 'लक्ष्य समयसीमा (Demo SLA) की गणना कैसे होती है?',
+            a: 'डेमो SLA मान श्रेणी नीति के अनुसार तय होते हैं — 12 घंटे (अति-गंभीर), 24 घंटे (उच्च), 48 घंटे (मध्यम) से लेकर 7 दिन (सामान्य) तक, जो सिंथेटिक डेमो डेटा पर आधारित हैं।',
           },
         ],
         closeBtn: 'बंद करें',
@@ -389,20 +389,20 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
         subtitle: 'तक्रार नोंदणी, विभाग वाटप आणि स्थिती तपासणीबाबत महत्त्वाची माहिती.',
         items: [
           {
-            q: 'तक्रारीचे निवारण होण्यास किती वेळ लागतो?',
-            a: 'तातडीच्या पातळीनुसार १२ तास (दक्षता/अतितातडी), २४ तास (पाणी पुरवठा) ते ४८ तास (रस्ते व पथदिवे) अशी कालमर्यादा निश्चित असते.',
+            q: 'सुरक्षित तक्रार मोड (Protected Filing) माझी ओळख कशी जपतो?',
+            a: 'सुरक्षित तक्रार मोड सुरू असल्यास तुमची वैयक्तिक संपर्क माहिती प्रभाग पातळीवरील पथकांपासून गुप्त ठेवली जाते आणि प्रकरण केवळ अधिकृत ट्रॅकिंग कोडद्वारे उघडते.',
           },
           {
-            q: 'मी मराठी किंवा हिंदीत टाईप करून किंवा बोलून तक्रार नोंदवू शकतो का?',
-            a: 'होय. आपण कधीही मराठी, हिंदी आणि इंग्रजी भाषा बदलू शकता आणि लिहून किंवा आवाज रेकॉर्ड करून तक्रार दाखल करू शकता.',
-          },
-          {
-            q: 'गोपनीय तक्रार मोड माझी ओळख कशी सुरक्षित ठेवतो?',
-            a: 'गोपनीय मोड सुरू केल्यास तुमचे नाव, मोबाईल क्रमांक आणि आधार माहिती कूटबद्ध (Encrypted) राहते व क्षेत्रीय अधिकाऱ्यांना दिसत नाही.',
+            q: 'तक्रार दाखल करण्यासाठी मोबाईल/संपर्क पडताळणी आवश्यक आहे का?',
+            a: 'नाही. संपर्क पडताळणी ऐच्छिक आहे (लोकल प्रीव्ह्यू मोडमध्ये) आणि सुरक्षित तक्रार मोडमध्ये ती आपोआप वगळली जाते, जिथे स्वतंत्र ट्रॅकिंग कोड दिला जातो.',
           },
           {
             q: 'प्रत्यक्ष काम न होता तक्रार "Resolved" दाखवली गेल्यास काय करावे?',
             a: 'ट्रॅकर पृष्ठावर "नागरिक समाप्ती पुष्टी गेट" आहे. "नाही, तक्रार पुन्हा उघडा" निवडताच तक्रार थेट कार्यकारी अभियंत्यांकडे वर्ग केली जाते.',
+          },
+          {
+            q: 'अपेक्षित कालमर्यादा (Demo SLA) कशी ठरवली जाते?',
+            a: 'डेमो SLA मूल्ये विभाग व श्रेणी धोरणानुसार १२ तास (अतितातडी), २४ तास (तातडी), ४८ तास (मध्यम) ते ७ दिवस (सामान्य) अशी असतात आणि ती सिंथेटिक डेमो डेटावर आधारित आहेत.',
           },
         ],
         closeBtn: 'बंद करा',

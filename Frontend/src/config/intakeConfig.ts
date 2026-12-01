@@ -6,6 +6,14 @@ export const INTAKE_LIMITS = {
   maxDescriptionChars: 1000,
 } as const;
 
+export const INTAKE_FEATURE_FLAGS = {
+  REQUIRE_OTP: false,
+  FIXED_DISTRICT_NAME: 'Nanded',
+  DEFAULT_TALUKA: 'Nanded',
+  CHAT_THINKING_MS: 380,
+  CHAT_TIMEOUT_MS: 4500,
+} as const;
+
 export const CATEGORY_KEYS = [
   'Water Supply',
   'Roads & Potholes',
@@ -40,9 +48,9 @@ export const DISTRICTS: Array<{ value: string; labels: Record<Language, string> 
 ];
 
 export const SAMPLE_VOICE_TRANSCRIPTS: Record<Language, string> = {
-  en: 'Voice Note: Main water distribution pipeline burst on Prabhat Road causing severe water outage since morning.',
-  hi: 'वॉयस संदेश: गांधी चौक मुख्य बाजार मार्ग पर गहरे गड्ढे हैं, कृपया तुरंत मरम्मत कराएं।',
-  mr: 'ध्वनी संदेश: प्रभात रोडवर मुख्य पाण्याची पाईपलाईन फुटल्याने रस्त्यावर पाणी वाहत आहे.',
+  en: 'Voice Note: Main water distribution pipeline burst near Vazirabad Main Road causing severe water outage since morning.',
+  hi: 'वॉयस संदेश: कंधार के बहादुरपुरा मुख्य बाजार मार्ग पर गहरे गड्ढे हैं, कृपया तुरंत मरम्मत कराएं।',
+  mr: 'ध्वनी संदेश: वजीराबाद मुख्य रस्त्यावर पाण्याची पाईपलाईन फुटल्याने रस्त्यावर पाणी वाहत आहे.',
 };
 
 export interface QuickDemoScenario {
@@ -50,10 +58,10 @@ export interface QuickDemoScenario {
   titleKey: 'demoWaterTitle' | 'demoRoadTitle';
   subKey: 'demoWaterSub' | 'demoRoadSub';
   description: string;
-  district: string;
-  ward: string;
+  taluka: string;
+  locality: string;
   landmark: string;
-  category: string;
+  categoryId: string;
   urgency: UrgencyLevel;
   attachmentNames: string[];
 }
@@ -64,11 +72,11 @@ export const QUICK_DEMO_SCENARIOS: QuickDemoScenario[] = [
     titleKey: 'demoWaterTitle',
     subKey: 'demoWaterSub',
     description:
-      'Main water distribution pipeline burst on Prabhat Road Lane 4 near Hotel Vaishali causing continuous water wastage.',
-    district: 'Pune',
-    ward: 'Ward 12 - Shivaji Nagar',
-    landmark: 'Prabhat Road, Opposite Hotel Vaishali',
-    category: 'Water Supply',
+      'Main water distribution pipeline burst near Vazirabad Main Road causing continuous water wastage since morning.',
+    taluka: 'Nanded',
+    locality: 'Vazirabad',
+    landmark: 'Opposite Municipal Water Tank, Vazirabad Main Road',
+    categoryId: 'C003',
     urgency: 'High',
     attachmentNames: ['pipeline-leak-photo.jpg'],
   },
@@ -77,15 +85,272 @@ export const QUICK_DEMO_SCENARIOS: QuickDemoScenario[] = [
     titleKey: 'demoRoadTitle',
     subKey: 'demoRoadSub',
     description:
-      'Deep potholes on Gandhi Chowk main market road near Old Bus Stand causing two-wheeler accidents.',
-    district: 'Pune',
-    ward: 'Ward 4 - Gandhi Chowk',
-    landmark: 'Near Old Bus Stand',
-    category: 'Roads & Potholes',
+      'Deep potholes on Bahadarpura main market road near Old Bus Stand causing two-wheeler skids.',
+    taluka: 'Kandhar',
+    locality: 'Bahadarpura',
+    landmark: 'Near Old Bus Stand, Bahadarpura',
+    categoryId: 'C001',
     urgency: 'Medium',
     attachmentNames: [],
   },
 ];
+
+export interface IntakePhase2Copy {
+  modeLabel: string;
+  chatTabLabel: string;
+  chatRecommendedBadge: string;
+  formTabLabel: string;
+  chatGreeting: string;
+  chatPlaceholder: string;
+  chatSendBtn: string;
+  chatThinking: string;
+  chatFallbackLink: string;
+  chatDetectedLangLabel: string;
+  chatChangeLangLabel: string;
+  chatPiiNotice: string;
+  chatAskLocation: string;
+  chatAskUrgency: string;
+  chatProtectedPrompt: string;
+  chatProtectedEnableBtn: string;
+  chatDraftReadyNote: string;
+  chatQuickUrgencyChips: Array<{ id: string; label: string; priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'; text: string }>;
+  voiceConfirmTitle: string;
+  voiceEditBtn: string;
+  voiceLooksRightBtn: string;
+  voiceSaveEditBtn: string;
+  draftCardTitle: string;
+  draftCardSubtitle: string;
+  districtFixedValue: string;
+  districtReadOnlyBadge: string;
+  talukaLabel: string;
+  talukaDefault: string;
+  localityLabel: string;
+  localityDefault: string;
+  categorySearchLabel: string;
+  categorySearchPlaceholder: string;
+  categoryGroupLabel: string;
+  categoryGroupDefault: string;
+  subcategoryLabel: string;
+  subcategoryDefault: string;
+  handledByLabel: string;
+  demoSlaLabel: string;
+  slaUnitDays: string;
+  policyPriorityNote: string;
+  noMatchesFound: string;
+  otpSectionTitle: string;
+  otpLocalPreviewBadge: string;
+  otpPhoneLabel: string;
+  otpPhonePlaceholder: string;
+  otpSendBtn: string;
+  otpCodeLabel: string;
+  otpCodePlaceholder: string;
+  otpVerifyBtn: string;
+  otpVerifiedBadge: string;
+  otpSkippedProtected: string;
+  otpInvalidPhoneError: string;
+  otpRequiredError: string;
+  otpDemoHint: string;
+  switchToFormBtn: string;
+  switchToChatBtn: string;
+}
+
+export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
+  en: {
+    modeLabel: 'Choose filing experience',
+    chatTabLabel: 'Chat Assistant',
+    chatRecommendedBadge: 'Recommended',
+    formTabLabel: 'Form (3-Step Wizard)',
+    chatGreeting:
+      'Namaskar! Tell me about the civic issue you are facing in Nanded district. You can type or record a voice note — I will suggest the category, department, and draft details for you to review.',
+    chatPlaceholder: 'Describe what happened, where in Nanded, and since when...',
+    chatSendBtn: 'Send',
+    chatThinking: 'Reviewing your complaint and matching category policy...',
+    chatFallbackLink: 'Taking too long? Switch to Form',
+    chatDetectedLangLabel: 'Detected language',
+    chatChangeLangLabel: 'Change',
+    chatPiiNotice: 'Phone & Aadhaar numbers are automatically masked in chat history.',
+    chatAskLocation: 'Which Nanded taluka or locality is this happening in? Pick a locality or type it:',
+    chatAskUrgency: 'When did this start or how urgent is it?',
+    chatProtectedPrompt:
+      'This category supports Protected Filing. Your identity will stay hidden from field departments and a private tracking code will be issued.',
+    chatProtectedEnableBtn: 'Enable Protected Filing',
+    chatDraftReadyNote:
+      'I have prepared an AI-suggested Draft Card below. Review or edit any field, tick the accuracy declaration, and submit.',
+    chatQuickUrgencyChips: [
+      { id: 'today', label: 'Started today', priority: 'MEDIUM', text: 'This issue started today.' },
+      { id: 'days3', label: '3+ days ongoing', priority: 'HIGH', text: 'This has been ongoing for over 3 days.' },
+      { id: 'hazard', label: 'Safety hazard / Urgent', priority: 'CRITICAL', text: 'This is an urgent safety hazard needing immediate attention.' },
+    ],
+    voiceConfirmTitle: 'Voice transcript preview — please confirm before sending',
+    voiceEditBtn: 'Edit',
+    voiceLooksRightBtn: 'Looks right',
+    voiceSaveEditBtn: 'Use edited text',
+    draftCardTitle: 'Suggested Grievance Draft',
+    draftCardSubtitle: 'Review and edit any field below before submitting.',
+    districtFixedValue: 'Nanded',
+    districtReadOnlyBadge: 'District fixed',
+    talukaLabel: 'Taluka',
+    talukaDefault: 'Select Nanded taluka',
+    localityLabel: 'Locality / Area',
+    localityDefault: 'Select locality',
+    categorySearchLabel: 'Search Category or Subcategory (30 civic categories)',
+    categorySearchPlaceholder: 'Type keyword e.g. pipeline, pothole, streetlight, harassment...',
+    categoryGroupLabel: 'Category',
+    categoryGroupDefault: 'Select category',
+    subcategoryLabel: 'Subcategory',
+    subcategoryDefault: 'Select subcategory',
+    handledByLabel: 'Handled by',
+    demoSlaLabel: 'Demo SLA',
+    slaUnitDays: 'days',
+    policyPriorityNote: 'Official priority and Demo SLA come from the Category Master policy.',
+    noMatchesFound: 'No matching categories found. Clear search to view all 30.',
+    otpSectionTitle: 'Contact Verification (Optional)',
+    otpLocalPreviewBadge: 'Local preview',
+    otpPhoneLabel: 'Mobile Number for SMS updates',
+    otpPhonePlaceholder: '10-digit mobile number',
+    otpSendBtn: 'Send Demo OTP',
+    otpCodeLabel: 'Enter Demo OTP (any 4–6 digits, e.g. 123456)',
+    otpCodePlaceholder: '123456',
+    otpVerifyBtn: 'Verify OTP',
+    otpVerifiedBadge: 'Contact verified (Local preview)',
+    otpSkippedProtected: 'Contact verification skipped for Protected Filing. A private tracking code will be issued upon submission.',
+    otpInvalidPhoneError: 'Please enter a valid 10-digit mobile number.',
+    otpRequiredError: 'Please complete contact OTP verification before submitting.',
+    otpDemoHint: 'Preview mode only — no real SMS is sent.',
+    switchToFormBtn: 'Edit in 3-Step Form',
+    switchToChatBtn: 'Switch to Chat Assistant',
+  },
+  hi: {
+    modeLabel: 'शिकायत दर्ज करने का तरीका चुनें',
+    chatTabLabel: 'चैट सहायक',
+    chatRecommendedBadge: 'सुझावित',
+    formTabLabel: 'फ़ॉर्म (3-चरणीय विज़ार्ड)',
+    chatGreeting:
+      'नमस्कार! नांदेड़ जिले में अपनी नागरिक समस्या बताएं। आप लिख सकते हैं या आवाज रिकॉर्ड कर सकते हैं — मैं आपकी समीक्षा के लिए श्रेणी, विभाग और ड्राफ्ट विवरण सुझाऊँगा।',
+    chatPlaceholder: 'समस्या क्या है, नांदेड़ में कहाँ है और कब से है लिखें...',
+    chatSendBtn: 'भेजें',
+    chatThinking: 'आपकी शिकायत का विश्लेषण और श्रेणी नीति का मिलान हो रहा है...',
+    chatFallbackLink: 'समय लग रहा है? फ़ॉर्म पर जाएं',
+    chatDetectedLangLabel: 'पहचानी गई भाषा',
+    chatChangeLangLabel: 'बदलें',
+    chatPiiNotice: 'चैट इतिहास में फ़ोन और आधार नंबर स्वतः मास्क किए जाते हैं।',
+    chatAskLocation: 'यह समस्या नांदेड़ के किस तालुका या क्षेत्र में है? नीचे से चुनें या लिखें:',
+    chatAskUrgency: 'यह समस्या कब से है या कितनी तात्कालिक है?',
+    chatProtectedPrompt:
+      'इस श्रेणी में सुरक्षित गोपनीय शिकायत उपलब्ध है। आपकी पहचान विभागों से गुप्त रखी जाएगी और एक निजी ट्रैकिंग कोड मिलेगा।',
+    chatProtectedEnableBtn: 'गोपनीय शिकायत चालू करें',
+    chatDraftReadyNote:
+      'मैंने नीचे एआई-सुझावित ड्राफ्ट कार्ड तैयार किया है। विवरण जांचें या बदलें, घोषणा पर टिक करें और सबमिट करें।',
+    chatQuickUrgencyChips: [
+      { id: 'today', label: 'आज शुरू हुई', priority: 'MEDIUM', text: 'यह समस्या आज शुरू हुई है।' },
+      { id: 'days3', label: '3+ दिनों से जारी', priority: 'HIGH', text: 'यह समस्या 3 से अधिक दिनों से बनी हुई है।' },
+      { id: 'hazard', label: 'सुरक्षा खतरा / अत्यावश्यक', priority: 'CRITICAL', text: 'यह तत्काल ध्यान देने योग्य सुरक्षा खतरा है।' },
+    ],
+    voiceConfirmTitle: 'वॉयस ट्रांसक्रिप्ट पूर्वावलोकन — भेजने से पहले पुष्टि करें',
+    voiceEditBtn: 'संपादित करें',
+    voiceLooksRightBtn: 'सही है',
+    voiceSaveEditBtn: 'संशोधित पाठ उपयोग करें',
+    draftCardTitle: 'सुझावित शिकायत ड्राफ्ट',
+    draftCardSubtitle: 'सबमिट करने से पहले नीचे कोई भी फ़ील्ड जांचें या बदलें।',
+    districtFixedValue: 'नांदेड़ (Nanded)',
+    districtReadOnlyBadge: 'निर्धारित जिला',
+    talukaLabel: 'तालुका',
+    talukaDefault: 'नांदेड़ तालुका चुनें',
+    localityLabel: 'क्षेत्र / मोहल्ला',
+    localityDefault: 'क्षेत्र चुनें',
+    categorySearchLabel: 'श्रेणी या उपश्रेणी खोजें (30 श्रेणियाँ)',
+    categorySearchPlaceholder: 'खोजें जैसे: पाइपलाइन, गड्ढे, स्ट्रीट लाइट, सुरक्षा...',
+    categoryGroupLabel: 'श्रेणी',
+    categoryGroupDefault: 'श्रेणी चुनें',
+    subcategoryLabel: 'उपश्रेणी',
+    subcategoryDefault: 'उपश्रेणी चुनें',
+    handledByLabel: 'संबंधित विभाग',
+    demoSlaLabel: 'डेमो SLA',
+    slaUnitDays: 'दिन',
+    policyPriorityNote: 'आधिकारिक प्राथमिकता और डेमो SLA श्रेणी नीति से निर्धारित होते हैं।',
+    noMatchesFound: 'कोई मिलान श्रेणी नहीं मिली। सभी 30 देखने के लिए खोज साफ़ करें।',
+    otpSectionTitle: 'संपर्क सत्यापन (वैकल्पिक)',
+    otpLocalPreviewBadge: 'लोकल पूर्वावलोकन',
+    otpPhoneLabel: 'एसएमएस अपडेट के लिए मोबाइल नंबर',
+    otpPhonePlaceholder: '10 अंकों का मोबाइल नंबर',
+    otpSendBtn: 'डेमो OTP भेजें',
+    otpCodeLabel: 'डेमो OTP दर्ज करें (कोई भी 4–6 अंक, जैसे 123456)',
+    otpCodePlaceholder: '123456',
+    otpVerifyBtn: 'OTP सत्यापित करें',
+    otpVerifiedBadge: 'संपर्क सत्यापित (लोकल पूर्वावलोकन)',
+    otpSkippedProtected: 'गोपनीय शिकायत के लिए संपर्क सत्यापन आवश्यक नहीं है। सबमिट पर निजी ट्रैकिंग कोड मिलेगा।',
+    otpInvalidPhoneError: 'कृपया 10 अंकों का मान्य मोबाइल नंबर दर्ज करें।',
+    otpRequiredError: 'कृपया सबमिट करने से पहले संपर्क OTP सत्यापन पूरा करें।',
+    otpDemoHint: 'केवल पूर्वावलोकन — कोई वास्तविक एसएमएस नहीं भेजा जाता।',
+    switchToFormBtn: '3-चरणीय फ़ॉर्म में बदलें',
+    switchToChatBtn: 'चैट सहायक पर जाएं',
+  },
+  mr: {
+    modeLabel: 'तक्रार नोंदवण्याची पद्धत निवडा',
+    chatTabLabel: 'चॅट सहाय्यक',
+    chatRecommendedBadge: 'शिफारस केलेले',
+    formTabLabel: 'फॉर्म (३-टप्प्यांचा विझार्ड)',
+    chatGreeting:
+      'नमस्कार! नांदेड जिल्ह्यातील तुमची नागरी समस्या सांगा. तुम्ही टाईप करू शकता किंवा आवाज रेकॉर्ड करू शकता — मी तुमच्या तपासणीसाठी प्रकार, विभाग आणि मसुदा तपशील सुचवेन.',
+    chatPlaceholder: 'समस्या काय आहे, नांदेडमध्ये कुठे आहे आणि कधीपासून आहे ते लिहा...',
+    chatSendBtn: 'पाठवा',
+    chatThinking: 'तुमच्या तक्रारीचे विश्लेषण आणि श्रेणी धोरण तपासले जात आहे...',
+    chatFallbackLink: 'उशीर होत आहे? फॉर्मवर जा',
+    chatDetectedLangLabel: 'ओळखलेली भाषा',
+    chatChangeLangLabel: 'बदला',
+    chatPiiNotice: 'चॅट इतिहासामध्ये फोन व आधार क्रमांक आपोआप झाकले (मास्क) जातात.',
+    chatAskLocation: 'ही समस्या नांदेडमधील कोणत्या तालुका किंवा भागात आहे? खाली निवडा किंवा लिहा:',
+    chatAskUrgency: 'ही समस्या कधीपासून सुरू झाली किंवा किती तातडीची आहे?',
+    chatProtectedPrompt:
+      'या प्रकारामध्ये गोपनीय नोंदणी उपलब्ध आहे. तुमची ओळख विभागांपासून गुप्त ठेवली जाईल आणि खाजगी ट्रॅकिंग कोड दिला जाईल.',
+    chatProtectedEnableBtn: 'गोपनीय नोंदणी सुरू करा',
+    chatDraftReadyNote:
+      'मी खाली एआय-सुचवलेले मसुदा कार्ड तयार केले आहे. तपशील तपासा किंवा बदला, खात्री बॉक्सवर टिक करा आणि सबमिट करा.',
+    chatQuickUrgencyChips: [
+      { id: 'today', label: 'आज सुरू झाली', priority: 'MEDIUM', text: 'ही समस्या आज सुरू झाली आहे.' },
+      { id: 'days3', label: '३+ दिवसांपासून सुरू', priority: 'HIGH', text: 'ही समस्या ३ पेक्षा जास्त दिवसांपासून सुरू आहे.' },
+      { id: 'hazard', label: 'सुरक्षा धोका / तातडीचे', priority: 'CRITICAL', text: 'हा तात्काळ लक्ष देण्याजोगा सुरक्षा धोका आहे.' },
+    ],
+    voiceConfirmTitle: 'आवाज मजकूर पूर्वावलोकन — पाठवण्यापूर्वी खात्री करा',
+    voiceEditBtn: 'बदल करा',
+    voiceLooksRightBtn: 'योग्य आहे',
+    voiceSaveEditBtn: 'सुधारित मजकूर वापरा',
+    draftCardTitle: 'सुचवलेला तक्रार मसुदा',
+    draftCardSubtitle: 'सादर करण्यापूर्वी खालील कोणताही तपशील तपासा किंवा बदला.',
+    districtFixedValue: 'नांदेड (Nanded)',
+    districtReadOnlyBadge: 'निश्चित जिल्हा',
+    talukaLabel: 'तालुका',
+    talukaDefault: 'नांदेड तालुका निवडा',
+    localityLabel: 'परिसर / भाग',
+    localityDefault: 'परिसर निवडा',
+    categorySearchLabel: 'प्रकार किंवा उपप्रकार शोधा (३० नागरी प्रकार)',
+    categorySearchPlaceholder: 'उदा. पाईपलाईन, खड्डे, पथदिवे, सुरक्षा...',
+    categoryGroupLabel: 'प्रकार',
+    categoryGroupDefault: 'प्रकार निवडा',
+    subcategoryLabel: 'उपप्रकार',
+    subcategoryDefault: 'उपप्रकार निवडा',
+    handledByLabel: 'संबंधित विभाग',
+    demoSlaLabel: 'डेमो SLA',
+    slaUnitDays: 'दिवस',
+    policyPriorityNote: 'अधिकृत प्राधान्य व डेमो SLA श्रेणी धोरणानुसार निश्चित केले जातात.',
+    noMatchesFound: 'जुळणारे प्रकार आढळले नाहीत. सर्व ३० पाहण्यासाठी शोध रिकामा करा.',
+    otpSectionTitle: 'संपर्क पडताळणी (ऐच्छिक)',
+    otpLocalPreviewBadge: 'स्थानिक पूर्वावलोकन',
+    otpPhoneLabel: 'एसएमएस अपडेटसाठी मोबाईल क्रमांक',
+    otpPhonePlaceholder: '१० अंकी मोबाईल क्रमांक',
+    otpSendBtn: 'डेमो OTP पाठवा',
+    otpCodeLabel: 'डेमो OTP टाका (कोणतेही ४–६ अंक, उदा. १२३४५६)',
+    otpCodePlaceholder: '123456',
+    otpVerifyBtn: 'OTP पडताळा',
+    otpVerifiedBadge: 'संपर्क पडताळणी पूर्ण (स्थानिक पूर्वावलोकन)',
+    otpSkippedProtected: 'गोपनीय तक्रारीसाठी संपर्क पडताळणी वगळली आहे. सादर केल्यावर खाजगी ट्रॅकिंग कोड मिळेल.',
+    otpInvalidPhoneError: 'कृपया १० अंकी वैध मोबाईल क्रमांक टाका.',
+    otpRequiredError: 'सादर करण्यापूर्वी कृपया संपर्क OTP पडताळणी पूर्ण करा.',
+    otpDemoHint: 'फक्त पूर्वावलोकन — कोणताही प्रत्यक्ष एसएमएस पाठवला जात नाही.',
+    switchToFormBtn: '३-टप्प्यांच्या फॉर्ममध्ये बदला',
+    switchToChatBtn: 'चॅट सहाय्यकावर जा',
+  },
+};
 
 export const intakeTranslations: Record<Language, Translations['intake']> = {
   en: {

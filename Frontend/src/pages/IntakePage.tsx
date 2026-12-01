@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -8,53 +9,70 @@ import {
 } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  ChatBubbleLeftRightIcon,
   CheckIcon,
   ClipboardDocumentCheckIcon,
   ClipboardDocumentIcon,
+  DocumentTextIcon,
   ExclamationCircleIcon,
   ExclamationTriangleIcon,
   ListBulletIcon,
+  MagnifyingGlassIcon,
   MapPinIcon,
+  PaperClipIcon,
   TrashIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import TopGovBar from '../components/common/TopGovBar';
 import MainNavbar from '../components/common/MainNavbar';
 import BottomFooterStrip from '../components/common/BottomFooterStrip';
+import AiSuggestionLabel from '../components/shared/AiSuggestionLabel';
+import PolicyBadge from '../components/shared/PolicyBadge';
 import {
   ArrowLeftGovIcon,
   ArrowRightGovIcon,
   CheckCircleGovIcon,
   DocumentGovIcon,
   MicrophoneGovIcon,
+  PaperAirplaneGovIcon,
   PencilEditGovIcon,
   PhoneCallGovIcon,
   ShieldGovIcon,
 } from '../components/icons/GovIcons';
-import { useApp } from '../context/AppContext';
+import { useApp, type Language } from '../context/AppContext';
 import {
-  CATEGORY_KEYS,
-  DISTRICTS,
+  INTAKE_FEATURE_FLAGS,
   INTAKE_LIMITS,
   QUICK_DEMO_SCENARIOS,
   SAMPLE_VOICE_TRANSCRIPTS,
   URGENCY_KEYS,
+  intakePhase2Copy,
 } from '../config/intakeConfig';
 import {
-  clearDraft,
-  loadDraft,
-  saveDraft,
+  analyzeComplaintInput,
+  detectLanguageFromText,
+  maskPiiInText,
+  priorityToUrgency,
+  urgencyToPriority,
+  useIntakeDraft,
+  type IntakeChatMessage,
+} from '../hooks/useIntakeDraft';
+import { appendAuditLog, getLocalitiesByTaluka } from '../services/dataRepo';
+import {
+  getLocalizedDept,
   submitGrievance,
-  type GrievanceDraft,
   type GrievanceRecord,
   type UrgencyLevel,
 } from '../services/grievanceStore';
+import type { CategoryMasterRow, PriorityLevel } from '../types/domain';
 
 interface StepErrors {
   description?: string;
-  ward?: string;
+  taluka?: string;
+  locality?: string;
   category?: string;
   confirm?: string;
+  otp?: string;
 }
 
 function createSimulatedWavBlob(durationSeconds = 1.2): Blob {
@@ -99,74 +117,103 @@ function formatSeconds(totalSeconds: number): string {
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 }
 
-function readRestorableDraft(): GrievanceDraft | null {
-  const saved = loadDraft();
-  if (!saved) {
-    return null;
+function formatTimeStamp(): string {
+  try {
+    return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return 'Now';
   }
-  const hasContent =
-    Boolean(saved.description?.trim()) ||
-    Boolean(saved.ward?.trim()) ||
-    Boolean(saved.landmark?.trim()) ||
-    Boolean(saved.category) ||
-    Boolean(saved.anonymous) ||
-    Boolean(saved.attachmentNames && saved.attachmentNames.length > 0);
-  return hasContent ? saved : null;
 }
 
 export default function IntakePage() {
   const { language, openModal, t } = useApp();
+  const p2 = intakePhase2Copy[language];
   const [searchParams] = useSearchParams();
   const demoUnlockedByUrl = searchParams.get('demo') === '1';
 
-  const [initialDraft] = useState<GrievanceDraft | null>(() => readRestorableDraft());
+  const {
+    state,
+    categories,
+    talukas,
+    localities,
+    selectedCategory,
+    draftRestored,
+    showDraftSavedToast,
+    setMode,
+    setDescription,
+    setTaluka,
+    setLocality,
+    setLandmark,
+    selectCategory,
+    setPriority,
+    setAnonymous,
+    setAttachmentNames,
+    setContactPhone,
+    setOtpVerified,
+    setIsConfirmed,
+    setDetectedLanguage,
+    setChatMessages,
+    patchDraft,
+    persistDraftNow,
+    clearPersistedDraft,
+    discardDraft,
+    resetAll,
+    applySampleScenario,
+  } = useIntakeDraft(language);
 
-  // Wizard step (1: Identity & Details, 2: Location & Classification, 3: Review & Submit)
+  // Wizard step for Form Mode (1: Identity & Details, 2: Nanded Location & Category, 3: Review & Submit)
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
+  const [formInputMode, setFormInputMode] = useState<'type' | 'voice'>('type');
 
-  // Input Mode: 'type' | 'voice'
-  const [inputMode, setInputMode] = useState<'type' | 'voice'>('type');
+  // Chat Mode transient states
+  const [chatInput, setChatInput] = useState('');
+  const [chatThinking, setChatThinking] = useState(false);
+  const [chatFallbackVisible, setChatFallbackVisible] = useState(false);
+  const [chatVoiceOpen, setChatVoiceOpen] = useState(false);
 
-  // Form Fields
-  const [description, setDescription] = useState(() => initialDraft?.description ?? '');
-  const [district, setDistrict] = useState(() => initialDraft?.district || 'Pune');
-  const [ward, setWard] = useState(() => initialDraft?.ward ?? '');
-  const [landmark, setLandmark] = useState(() => initialDraft?.landmark ?? '');
-  const [category, setCategory] = useState(() => initialDraft?.category ?? '');
-  const [urgency, setUrgency] = useState<UrgencyLevel>(() => initialDraft?.urgency || 'Medium');
-  const [attachmentNames, setAttachmentNames] = useState<string[]>(() =>
-    Array.isArray(initialDraft?.attachmentNames) ? initialDraft.attachmentNames : []
-  );
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
-  const [isConfirmed, setIsConfirmed] = useState(false);
+  // Category search state (shared across Chat Draft Card & Form Step 2)
+  const [categorySearch, setCategorySearch] = useState('');
 
-  // Validation & feedback
-  const [stepErrors, setStepErrors] = useState<StepErrors>({});
-  const [showDemoPanel, setShowDemoPanel] = useState(false);
-
-  // Voice recording states (honest MediaRecorder check + explicit demo fallback)
+  // Voice recording states (honest MediaRecorder + explicit preview confirmation)
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [hasVoiceRecording, setHasVoiceRecording] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isSimulatedAudio, setIsSimulatedAudio] = useState(false);
   const [micUnavailable, setMicUnavailable] = useState(false);
+  const [voicePreviewText, setVoicePreviewText] = useState('');
+  const [isEditingVoicePreview, setIsEditingVoicePreview] = useState(false);
 
-  // Anonymous mode, draft & success modal
-  const [isAnonymousMode, setIsAnonymousMode] = useState(() => Boolean(initialDraft?.anonymous));
-  const [showDraftSavedToast, setShowDraftSavedToast] = useState(false);
-  const [draftRestored, setDraftRestored] = useState(() => Boolean(initialDraft));
+  // Mock OTP preview states
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpInput, setOtpInput] = useState('');
+  const [otpError, setOtpError] = useState<string | null>(null);
+
+  // Validation, attachments & demo panel
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [stepErrors, setStepErrors] = useState<StepErrors>({});
+  const [showDemoPanel, setShowDemoPanel] = useState(false);
+
+  // Submission Success Modal
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
   const [submittedRecord, setSubmittedRecord] = useState<GrievanceRecord | null>(null);
+  const [submittedCategoryRow, setSubmittedCategoryRow] = useState<CategoryMasterRow | undefined>(
+    undefined
+  );
   const [copiedTicket, setCopiedTicket] = useState(false);
 
+  // Refs
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const descRef = useRef<HTMLTextAreaElement | null>(null);
-  const wardRef = useRef<HTMLInputElement | null>(null);
-  const categoryRef = useRef<HTMLSelectElement | null>(null);
+  const talukaRef = useRef<HTMLSelectElement | null>(null);
+  const localityRef = useRef<HTMLSelectElement | null>(null);
+  const categorySelectRef = useRef<HTMLSelectElement | null>(null);
   const confirmRef = useRef<HTMLInputElement | null>(null);
+  const chatTabRef = useRef<HTMLButtonElement | null>(null);
+  const formTabRef = useRef<HTMLButtonElement | null>(null);
   const typeTabRef = useRef<HTMLButtonElement | null>(null);
   const voiceTabRef = useRef<HTMLButtonElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
   const successModalRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -174,12 +221,31 @@ export default function IntakePage() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const audioUrlRef = useRef<string | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatThinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatTimeoutGuardRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     document.title = `${t.intake.title} | ${t.common.portalName}`;
   }, [t.intake.title, t.common.portalName]);
+
+  // Seed initial localized assistant greeting when entering Chat Mode with empty log
+  const effectiveChatMessages: IntakeChatMessage[] = useMemo(() => {
+    const greeting: IntakeChatMessage = {
+      id: 'msg-greeting',
+      sender: 'assistant',
+      text: p2.chatGreeting,
+      timestamp: '',
+      detectedLang: language,
+    };
+    return [greeting, ...state.chatMessages];
+  }, [p2.chatGreeting, language, state.chatMessages]);
+
+  useEffect(() => {
+    if (state.mode === 'chat' && state.chatMessages.length > 0) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [state.mode, state.chatMessages.length, chatThinking]);
 
   // Live recording timer (only runs when MediaRecorder is genuinely active)
   useEffect(() => {
@@ -198,12 +264,9 @@ export default function IntakePage() {
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-      }
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (chatThinkTimerRef.current) clearTimeout(chatThinkTimerRef.current);
+      if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         try {
           mediaRecorderRef.current.stop();
@@ -229,37 +292,44 @@ export default function IntakePage() {
     setHasVoiceRecording(false);
     setIsSimulatedAudio(false);
     setRecordingSeconds(0);
+    setVoicePreviewText('');
+    setIsEditingVoicePreview(false);
   }, []);
 
-  const resetAllFields = useCallback(() => {
+  const handleFullReset = useCallback(() => {
+    resetAll(true);
     setCurrentStep(1);
-    setDescription('');
-    setDistrict('Pune');
-    setWard('');
-    setLandmark('');
-    setCategory('');
-    setUrgency('Medium');
-    setAttachmentNames([]);
-    setAttachmentError(null);
-    setIsAnonymousMode(false);
-    setIsConfirmed(false);
+    setFormInputMode('type');
+    setChatInput('');
+    setChatThinking(false);
+    setChatFallbackVisible(false);
+    setChatVoiceOpen(false);
+    setCategorySearch('');
     setStepErrors({});
-    setInputMode('type');
+    setAttachmentError(null);
     setIsRecording(false);
     setMicUnavailable(false);
+    setOtpSent(false);
+    setOtpInput('');
+    setOtpError(null);
     setCopiedTicket(false);
     clearAudioRecording();
-    setDraftRestored(false);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  }, [clearAudioRecording]);
+  }, [resetAll, clearAudioRecording]);
+
+  const handleDiscardDraft = () => {
+    discardDraft();
+    handleFullReset();
+  };
 
   const handleFileAnother = useCallback(() => {
     setSubmissionSuccess(false);
     setSubmittedRecord(null);
-    resetAllFields();
-  }, [resetAllFields]);
+    setSubmittedCategoryRow(undefined);
+    handleFullReset();
+  }, [handleFullReset]);
 
   // Focus trap, Escape dismiss, and focus restoration for Submission Success Modal
   useEffect(() => {
@@ -300,9 +370,7 @@ export default function IntakePage() {
         )
       ).filter((el) => !el.hasAttribute('disabled'));
 
-      if (focusables.length === 0) {
-        return;
-      }
+      if (focusables.length === 0) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -321,16 +389,35 @@ export default function IntakePage() {
     };
   }, [submissionSuccess, handleFileAnother]);
 
-  const applySampleTranscriptIfEmpty = () => {
-    setDescription((prev) => {
-      const next = prev.trim().length > 0 ? prev : SAMPLE_VOICE_TRANSCRIPTS[language];
-      if (next.trim().length >= 10) {
-        setStepErrors((errs) => ({ ...errs, description: undefined }));
-      }
-      return next;
-    });
-  };
+  // Category grouping & search filter for 30-row Category Master
+  const categoryGroups = useMemo(() => {
+    const unique = new Set<string>();
+    for (const row of categories) {
+      unique.add(row.category);
+    }
+    return Array.from(unique);
+  }, [categories]);
 
+  const filteredCategoryRows = useMemo(() => {
+    const q = categorySearch.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter(
+      (row) =>
+        row.category.toLowerCase().includes(q) ||
+        row.subcategory.toLowerCase().includes(q) ||
+        row.responsible_department.toLowerCase().includes(q) ||
+        row.category_id.toLowerCase().includes(q)
+    );
+  }, [categories, categorySearch]);
+
+  const activeCategoryGroup = selectedCategory?.category ?? '';
+
+  const subcategoriesForGroup = useMemo(() => {
+    if (!activeCategoryGroup) return filteredCategoryRows;
+    return filteredCategoryRows.filter((row) => row.category === activeCategoryGroup);
+  }, [filteredCategoryRows, activeCategoryGroup]);
+
+  // Honest Voice Recording Flow
   const stopRecordingFlow = () => {
     setIsRecording(false);
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -338,7 +425,7 @@ export default function IntakePage() {
         mediaRecorderRef.current.stop();
         return;
       } catch {
-        // Ignore stop errors and release stream below
+        // Ignore stop error and clean up stream
       }
     }
     if (mediaStreamRef.current) {
@@ -390,14 +477,14 @@ export default function IntakePage() {
         setAudioUrl(nextUrl);
         setIsSimulatedAudio(audioChunksRef.current.length === 0);
         setHasVoiceRecording(true);
-        applySampleTranscriptIfEmpty();
+        setVoicePreviewText(SAMPLE_VOICE_TRANSCRIPTS[state.detectedLanguage || language]);
+        setIsEditingVoicePreview(false);
       };
 
       recorder.start();
       setIsSimulatedAudio(false);
       setIsRecording(true);
     } catch {
-      // Honest handling: do NOT fake a live countdown if microphone is unavailable/denied
       setIsRecording(false);
       setMicUnavailable(true);
     }
@@ -418,14 +505,115 @@ export default function IntakePage() {
     setAudioUrl(nextUrl);
     setIsSimulatedAudio(true);
     setHasVoiceRecording(true);
-    applySampleTranscriptIfEmpty();
+    setVoicePreviewText(SAMPLE_VOICE_TRANSCRIPTS[state.detectedLanguage || language]);
+    setIsEditingVoicePreview(false);
   };
 
+  // Chat Message Submission + Assistant Triage Turn
+  const sendChatTurn = (rawText: string) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return;
+
+    const { maskedText, hadPii } = maskPiiInText(trimmed);
+    const detectedLang = detectLanguageFromText(trimmed, state.detectedLanguage || language);
+
+    const citizenMsg: IntakeChatMessage = {
+      id: `msg-u-${Date.now()}`,
+      sender: 'citizen',
+      text: maskedText,
+      hadPiiMasked: hadPii,
+      timestamp: formatTimeStamp(),
+      detectedLang,
+    };
+
+    // Merge description cleanly (masking PII if persisted)
+    const nextDesc = state.description.trim()
+      ? `${state.description.trim()}\n${maskedText}`
+      : maskedText;
+
+    const analysis = analyzeComplaintInput(nextDesc, categories, talukas, state.taluka);
+    const nextTaluka = analysis.taluka || state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA;
+    const nextLocality = analysis.locality || state.locality;
+    const nextCategoryId = analysis.categoryId || state.categoryId;
+    const matchedCat = nextCategoryId
+      ? categories.find((c) => c.category_id === nextCategoryId)
+      : undefined;
+    const nextPriority: PriorityLevel =
+      analysis.priority ||
+      (matchedCat ? matchedCat.default_priority : state.priority);
+
+    patchDraft({
+      description: nextDesc,
+      taluka: nextTaluka,
+      locality: nextLocality,
+      categoryId: nextCategoryId,
+      priority: nextPriority,
+      detectedLanguage: detectedLang,
+      chatMessages: [...state.chatMessages, citizenMsg],
+    });
+    setStepErrors((errs) => ({ ...errs, description: undefined }));
+    setChatInput('');
+    setChatThinking(true);
+    setChatFallbackVisible(false);
+
+    if (chatThinkTimerRef.current) clearTimeout(chatThinkTimerRef.current);
+    if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
+
+    chatTimeoutGuardRef.current = setTimeout(() => {
+      setChatFallbackVisible(true);
+    }, INTAKE_FEATURE_FLAGS.CHAT_TIMEOUT_MS);
+
+    chatThinkTimerRef.current = setTimeout(() => {
+      if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
+      setChatThinking(false);
+      setChatFallbackVisible(false);
+
+      let replyText = p2.chatDraftReadyNote;
+      if (!nextLocality) {
+        replyText = p2.chatAskLocation;
+      } else if (!analysis.hasUrgencyCue && !nextCategoryId) {
+        replyText = p2.chatAskUrgency;
+      } else if (matchedCat?.identity_hiding && !state.anonymous) {
+        replyText = p2.chatProtectedPrompt;
+      }
+
+      const assistantMsg: IntakeChatMessage = {
+        id: `msg-a-${Date.now()}`,
+        sender: 'assistant',
+        text: replyText,
+        timestamp: formatTimeStamp(),
+        detectedLang,
+      };
+
+      setChatMessages((prev) => [...prev, assistantMsg]);
+    }, INTAKE_FEATURE_FLAGS.CHAT_THINKING_MS);
+  };
+
+  const handleConfirmVoicePreview = () => {
+    const finalVoiceText = voicePreviewText.trim();
+    if (!finalVoiceText) return;
+
+    if (state.mode === 'chat') {
+      setChatVoiceOpen(false);
+      sendChatTurn(finalVoiceText);
+    } else {
+      const { maskedText } = maskPiiInText(finalVoiceText);
+      const nextDesc = state.description.trim()
+        ? `${state.description.trim()}\n${maskedText}`
+        : maskedText;
+      setDescription(nextDesc);
+      if (nextDesc.trim().length >= 10) {
+        setStepErrors((errs) => ({ ...errs, description: undefined }));
+      }
+    }
+    setVoicePreviewText('');
+    setIsEditingVoicePreview(false);
+  };
+
+  // Attachments (5 MB cap)
   const handleFilesSelected = (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0) {
-      return;
-    }
+    if (!files || files.length === 0) return;
 
     const validNames: string[] = [];
     let hasOversized = false;
@@ -439,7 +627,6 @@ export default function IntakePage() {
     });
 
     setAttachmentError(hasOversized ? t.intake.attachments.fileTooLargeError : null);
-
     if (validNames.length > 0) {
       setAttachmentNames((prev) => Array.from(new Set([...prev, ...validNames])));
     }
@@ -450,33 +637,30 @@ export default function IntakePage() {
     setAttachmentNames((prev) => prev.filter((name) => name !== nameToRemove));
   };
 
-  const handleSaveDraft = () => {
-    saveDraft({
-      description,
-      district,
-      ward,
-      landmark,
-      category,
-      urgency,
-      language,
-      anonymous: isAnonymousMode,
-      attachmentNames,
-    });
-    setDraftRestored(false);
-    setShowDraftSavedToast(true);
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
+  // Mock OTP Verification
+  const handleSendDemoOtp = () => {
+    const clean = state.contactPhone.replace(/\D/g, '');
+    if (clean.length !== 10) {
+      setOtpError(p2.otpInvalidPhoneError);
+      return;
     }
-    toastTimerRef.current = setTimeout(() => setShowDraftSavedToast(false), 3000);
+    setOtpError(null);
+    setOtpSent(true);
   };
 
-  const handleDiscardDraft = () => {
-    clearDraft();
-    resetAllFields();
+  const handleVerifyDemoOtp = () => {
+    const cleanOtp = otpInput.replace(/\D/g, '');
+    if (cleanOtp.length < 4 || cleanOtp.length > 6) {
+      setOtpError(p2.otpCodeLabel);
+      return;
+    }
+    setOtpError(null);
+    setOtpVerified(true);
   };
 
+  // Form Step Validation
   const validateStep1 = (): boolean => {
-    if (description.trim().length < 10) {
+    if (state.description.trim().length < 10) {
       setStepErrors({ description: t.intake.validation.descRequiredError });
       descRef.current?.focus();
       return false;
@@ -487,19 +671,20 @@ export default function IntakePage() {
 
   const validateStep2 = (): boolean => {
     const errs: StepErrors = {};
-    if (ward.trim().length === 0) {
-      errs.ward = t.intake.validation.wardRequiredError;
+    if (!state.taluka) {
+      errs.taluka = t.intake.validation.wardRequiredError;
     }
-    if (!category) {
+    if (!state.locality.trim()) {
+      errs.locality = t.intake.validation.wardRequiredError;
+    }
+    if (!state.categoryId) {
       errs.category = t.intake.validation.categoryRequiredError;
     }
-    if (errs.ward || errs.category) {
+    if (errs.taluka || errs.locality || errs.category) {
       setStepErrors(errs);
-      if (errs.ward) {
-        wardRef.current?.focus();
-      } else {
-        categoryRef.current?.focus();
-      }
+      if (errs.taluka) talukaRef.current?.focus();
+      else if (errs.locality) localityRef.current?.focus();
+      else categorySelectRef.current?.focus();
       return false;
     }
     setStepErrors({});
@@ -507,21 +692,15 @@ export default function IntakePage() {
   };
 
   const handleNextStep = () => {
-    if (currentStep === 1) {
-      if (validateStep1()) {
-        setCurrentStep(2);
-      }
-    } else if (currentStep === 2) {
-      if (validateStep2()) {
-        setCurrentStep(3);
-      }
+    if (currentStep === 1 && validateStep1()) {
+      setCurrentStep(2);
+    } else if (currentStep === 2 && validateStep2()) {
+      setCurrentStep(3);
     }
   };
 
   const handleStepClick = (targetStep: 1 | 2 | 3) => {
-    if (targetStep === currentStep) {
-      return;
-    }
+    if (targetStep === currentStep) return;
     if (targetStep < currentStep) {
       setStepErrors({});
       setCurrentStep(targetStep);
@@ -536,61 +715,117 @@ export default function IntakePage() {
     }
   };
 
+  // Final Submit (shared by Chat Draft Card & Form Step 3)
   const handleFinalSubmit = () => {
-    if (!isConfirmed) {
-      setStepErrors({ confirm: t.intake.validation.confirmRequiredError });
-      confirmRef.current?.focus();
+    const errs: StepErrors = {};
+    if (state.description.trim().length < 10) {
+      errs.description = t.intake.validation.descRequiredError;
+    }
+    if (!state.locality.trim()) {
+      errs.locality = t.intake.validation.wardRequiredError;
+    }
+    if (!state.categoryId) {
+      errs.category = t.intake.validation.categoryRequiredError;
+    }
+    if (!state.isConfirmed) {
+      errs.confirm = t.intake.validation.confirmRequiredError;
+    }
+    if (
+      INTAKE_FEATURE_FLAGS.REQUIRE_OTP &&
+      !state.anonymous &&
+      !selectedCategory?.identity_hiding &&
+      !state.otpVerified
+    ) {
+      errs.otp = p2.otpRequiredError;
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setStepErrors(errs);
+      if (errs.confirm) confirmRef.current?.focus();
       return;
     }
+
     setStepErrors({});
+    const isProtected = Boolean(state.anonymous || selectedCategory?.identity_hiding);
+    const slaDays = selectedCategory?.sla_days ?? 3;
+    const urgencyLevel: UrgencyLevel = priorityToUrgency(state.priority);
+
     const created = submitGrievance({
-      description,
-      district,
-      ward,
-      landmark,
-      category,
-      urgency,
-      language,
-      anonymous: isAnonymousMode,
-      attachmentNames,
+      description: state.description,
+      district: state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
+      ward: state.locality,
+      landmark: state.landmark,
+      category: state.categoryId,
+      urgency: urgencyLevel,
+      slaHours: slaDays * 24,
+      slaText: `${slaDays} ${p2.slaUnitDays}`,
+      language: state.detectedLanguage || language,
+      anonymous: isProtected,
+      attachmentNames: state.attachmentNames,
     });
-    clearDraft();
-    setDraftRestored(false);
+
+    appendAuditLog({
+      actor_id: isProtected ? 'PROTECTED_CITIZEN' : 'CITIZEN_PORTAL',
+      actor_role: 'citizen',
+      action: 'INTAKE_SUBMIT',
+      target_id: created.id,
+      target_type: 'case',
+      category_id: selectedCategory?.category_id,
+      department_id: selectedCategory?.responsible_department_id,
+      sensitive_flag: Boolean(selectedCategory?.sensitive) || isProtected,
+      details_summary: `Submitted ${selectedCategory?.category_id ?? state.categoryId} (${state.taluka} / ${state.locality}) via ${state.mode} mode.`,
+    });
+
+    clearPersistedDraft();
+    setSubmittedCategoryRow(selectedCategory);
     setSubmittedRecord(created);
     setSubmissionSuccess(true);
   };
 
   const handleCopyTicket = async () => {
-    if (!submittedRecord) {
-      return;
-    }
+    if (!submittedRecord) return;
     try {
       await navigator.clipboard?.writeText(submittedRecord.id);
     } catch {
-      // Clipboard API may be blocked in insecure contexts
+      // Clipboard API may be blocked in non-HTTPS contexts
     }
     setCopiedTicket(true);
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-    }
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     copyTimerRef.current = setTimeout(() => setCopiedTicket(false), 2500);
   };
 
-  const handleInputTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+  // Keyboard tablist navigation
+  const handleModeTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
-      const nextMode = inputMode === 'type' ? 'voice' : 'type';
-      setInputMode(nextMode);
-      if (nextMode === 'type') {
-        typeTabRef.current?.focus();
-      } else {
-        voiceTabRef.current?.focus();
-      }
+      const next = state.mode === 'chat' ? 'form' : 'chat';
+      setMode(next);
+      if (next === 'chat') chatTabRef.current?.focus();
+      else formTabRef.current?.focus();
     }
   };
 
-  const step1Valid = description.trim().length >= 10;
-  const step2Valid = ward.trim().length > 0 && category !== '';
+  const handleFormInputTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const next = formInputMode === 'type' ? 'voice' : 'type';
+      setFormInputMode(next);
+      if (next === 'type') typeTabRef.current?.focus();
+      else voiceTabRef.current?.focus();
+    }
+  };
+
+  // Derived UI helpers
+  const step1Valid = state.description.trim().length >= 10;
+  const step2Valid = state.locality.trim().length > 0 && state.categoryId !== '';
+  const hasValidationErrors = Boolean(
+    stepErrors.description ||
+      stepErrors.taluka ||
+      stepErrors.locality ||
+      stepErrors.category ||
+      stepErrors.confirm ||
+      stepErrors.otp
+  );
 
   const stepperItems: Array<{
     step: 1 | 2 | 3;
@@ -626,15 +861,615 @@ export default function IntakePage() {
     },
   ];
 
-  const districtDisplay =
-    DISTRICTS.find((d) => d.value === district)?.labels[language] ?? district;
-  const categoryDisplay = category ? t.intake.categories[category] ?? category : '';
-  const urgencyInfo = t.intake.urgencyOptions[urgency];
+  const urgencyInfo = t.intake.urgencyOptions[priorityToUrgency(state.priority)];
   const submittedUrgencyInfo =
-    t.intake.urgencyOptions[submittedRecord?.urgency ?? urgency] ?? urgencyInfo;
-  const hasValidationErrors = Boolean(
-    stepErrors.description || stepErrors.ward || stepErrors.category || stepErrors.confirm
+    t.intake.urgencyOptions[submittedRecord?.urgency ?? priorityToUrgency(state.priority)] ??
+    urgencyInfo;
+
+  // Quick locality chips for Chat Mode (top 5 localities in selected taluka)
+  const quickChatLocalities = useMemo(() => {
+    const locs = localities.length > 0 ? localities : getLocalitiesByTaluka('Nanded');
+    return locs.slice(0, 5);
+  }, [localities]);
+
+  const langDisplayMap: Record<Language, string> = {
+    en: 'English',
+    hi: 'हिन्दी',
+    mr: 'मराठी',
+  };
+
+  // Shared Honest Voice Recorder UI block
+  const renderVoiceRecorderPanel = () => (
+    <div className="p-4 sm:p-5 rounded-xl bg-orange-50/70 border border-orange-200 space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleToggleVoiceRecording}
+            aria-label={isRecording ? t.intake.voice.stopBtn : t.intake.voice.startBtn}
+            className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center text-white shrink-0 transition-colors ${
+              isRecording
+                ? 'bg-red-700 hover:bg-red-800 animate-pulse'
+                : 'bg-[#C2410C] hover:bg-[#9A3412]'
+            }`}
+          >
+            {isRecording ? (
+              <span className="w-3.5 h-3.5 rounded-xs bg-white" aria-hidden="true" />
+            ) : (
+              <MicrophoneGovIcon className="w-5 h-5" />
+            )}
+          </button>
+          <div>
+            <p className="text-sm font-bold text-[#0B2545]">
+              {isRecording ? t.intake.voice.recordingTitle : t.intake.voice.title}
+            </p>
+            <p className="text-xs text-slate-700 mt-0.5">
+              {isRecording
+                ? `${t.intake.voice.recordingActivePrefix} • ${formatSeconds(recordingSeconds)}`
+                : hasVoiceRecording
+                  ? t.intake.voice.transcribedNotice
+                  : `${t.intake.voice.speakPromptPrefix} ${langDisplayMap[state.detectedLanguage || language]}. ${t.intake.voice.speakHint}`}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleToggleVoiceRecording}
+          className={`min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+            isRecording
+              ? 'bg-red-700 hover:bg-red-800 text-white'
+              : 'bg-white border border-orange-300 hover:border-[#C2410C] text-[#0B2545]'
+          }`}
+        >
+          {isRecording
+            ? t.intake.voice.stopBtn
+            : hasVoiceRecording
+              ? t.intake.voice.recordAgainBtn
+              : t.intake.voice.startBtn}
+        </button>
+      </div>
+
+      {micUnavailable && !hasVoiceRecording && (
+        <div role="status" className="p-3.5 rounded-xl bg-white border border-amber-300 space-y-2.5">
+          <div className="flex items-start gap-2.5">
+            <ExclamationTriangleIcon className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-bold text-[#0B2545]">
+                {t.intake.voice.micUnavailableTitle}
+              </p>
+              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                {t.intake.voice.micUnavailableDesc}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleInsertDemoVoice}
+            className="min-h-[44px] px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold transition-colors"
+          >
+            {t.intake.voice.insertDemoVoiceBtn}
+          </button>
+        </div>
+      )}
+
+      {hasVoiceRecording && audioUrl && (
+        <div className="pt-3 border-t border-orange-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#0B2545]">
+              {t.intake.voice.playbackLabel}
+            </span>
+            {isSimulatedAudio && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-xs font-semibold">
+                <ExclamationTriangleIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.intake.voice.simulatedBadge}</span>
+              </span>
+            )}
+          </div>
+          <audio
+            controls
+            src={audioUrl}
+            aria-label={t.intake.voice.playbackLabel}
+            className="w-full h-11"
+          />
+
+          {/* Voice Transcript Confirmation Bubble (Edit / Looks right) */}
+          {voicePreviewText && (
+            <div className="p-3.5 rounded-xl bg-white border border-slate-300 space-y-2.5">
+              <p className="text-xs font-bold text-[#0B2545]">{p2.voiceConfirmTitle}</p>
+              {isEditingVoicePreview ? (
+                <textarea
+                  rows={3}
+                  value={voicePreviewText}
+                  onChange={(e) => setVoicePreviewText(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                />
+              ) : (
+                <p className="text-sm text-slate-800 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                  {voicePreviewText}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {!isEditingVoicePreview ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingVoicePreview(true)}
+                    className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800"
+                  >
+                    {p2.voiceEditBtn}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingVoicePreview(false)}
+                    className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800"
+                  >
+                    {p2.voiceSaveEditBtn}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleConfirmVoicePreview}
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <CheckIcon className="w-4 h-4 shrink-0" />
+                  <span>{p2.voiceLooksRightBtn}</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
+
+  // Shared Nanded Location Selector Block
+  const renderNandedLocationFields = (idPrefix: string) => (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="space-y-2">
+        <label
+          htmlFor={`${idPrefix}-district`}
+          className="block text-xs sm:text-sm font-bold text-slate-800"
+        >
+          {t.intake.section2.districtLabel}
+        </label>
+        <div className="relative">
+          <input
+            id={`${idPrefix}-district`}
+            type="text"
+            readOnly
+            value={p2.districtFixedValue}
+            aria-readonly="true"
+            className="w-full min-h-[44px] bg-slate-100 border border-slate-300 rounded-xl px-3.5 pr-28 text-sm font-semibold text-[#0B2545] cursor-default focus:outline-none"
+          />
+          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-600">
+            {p2.districtReadOnlyBadge}
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <label
+          htmlFor={`${idPrefix}-taluka`}
+          className="block text-xs sm:text-sm font-bold text-slate-800"
+        >
+          {p2.talukaLabel}{' '}
+          <span className="text-[#C2410C]" aria-hidden="true">
+            *
+          </span>
+        </label>
+        <select
+          ref={idPrefix === 'form' ? talukaRef : undefined}
+          id={`${idPrefix}-taluka`}
+          required
+          aria-invalid={Boolean(stepErrors.taluka)}
+          value={state.taluka}
+          onChange={(e) => {
+            setTaluka(e.target.value);
+            if (stepErrors.taluka) setStepErrors((errs) => ({ ...errs, taluka: undefined }));
+          }}
+          className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+        >
+          <option value="">{p2.talukaDefault}</option>
+          {talukas.map((tal) => (
+            <option key={tal} value={tal}>
+              {tal}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="space-y-2">
+        <label
+          htmlFor={`${idPrefix}-locality`}
+          className="block text-xs sm:text-sm font-bold text-slate-800"
+        >
+          {p2.localityLabel}{' '}
+          <span className="text-[#C2410C]" aria-hidden="true">
+            *
+          </span>
+        </label>
+        <select
+          ref={idPrefix === 'form' ? localityRef : undefined}
+          id={`${idPrefix}-locality`}
+          required
+          aria-invalid={Boolean(stepErrors.locality)}
+          aria-describedby={stepErrors.locality ? `${idPrefix}-locality-error` : undefined}
+          value={state.locality}
+          onChange={(e) => {
+            const nextLoc = e.target.value;
+            setLocality(nextLoc);
+            if (stepErrors.locality && nextLoc) {
+              setStepErrors((errs) => ({ ...errs, locality: undefined }));
+            }
+          }}
+          className={`w-full min-h-[44px] bg-white border rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-4 ${
+            stepErrors.locality
+              ? 'border-red-600 focus:border-red-700 focus:ring-red-100'
+              : 'border-slate-300 focus:border-[#0B2545] focus:ring-[#0B2545]/10'
+          }`}
+        >
+          <option value="">{p2.localityDefault}</option>
+          {localities.map((loc) => (
+            <option key={loc} value={loc}>
+              {loc}
+            </option>
+          ))}
+        </select>
+        {stepErrors.locality && (
+          <p
+            id={`${idPrefix}-locality-error`}
+            role="alert"
+            className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
+          >
+            <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+            <span>{stepErrors.locality}</span>
+          </p>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <label
+          htmlFor={`${idPrefix}-landmark`}
+          className="block text-xs sm:text-sm font-bold text-slate-800"
+        >
+          {t.intake.section2.landmarkLabel}
+        </label>
+        <input
+          id={`${idPrefix}-landmark`}
+          type="text"
+          value={state.landmark}
+          onChange={(e) => setLandmark(e.target.value)}
+          placeholder={t.intake.section2.landmarkPlaceholder}
+          className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+        />
+      </div>
+    </div>
+  );
+
+  // Shared 2-level Searchable Category Master Selector (30 rows)
+  const renderCategoryMasterFields = (idPrefix: string) => {
+    const selectedDeptDisplay = selectedCategory
+      ? getLocalizedDept(selectedCategory.responsible_department_id, language)
+      : '';
+
+    return (
+      <div className="space-y-4">
+        {/* Search across 30 categories */}
+        <div className="space-y-2">
+          <label
+            htmlFor={`${idPrefix}-cat-search`}
+            className="block text-xs sm:text-sm font-bold text-slate-800"
+          >
+            {p2.categorySearchLabel}
+          </label>
+          <div className="relative">
+            <MagnifyingGlassIcon
+              className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              id={`${idPrefix}-cat-search`}
+              type="search"
+              value={categorySearch}
+              onChange={(e) => setCategorySearch(e.target.value)}
+              placeholder={p2.categorySearchPlaceholder}
+              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl pl-10 pr-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+            />
+          </div>
+          {categorySearch.trim().length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {filteredCategoryRows.length === 0 ? (
+                <p className="text-xs text-slate-600">{p2.noMatchesFound}</p>
+              ) : (
+                filteredCategoryRows.slice(0, 6).map((row) => (
+                  <button
+                    key={row.category_id}
+                    type="button"
+                    onClick={() => {
+                      selectCategory(row.category_id);
+                      setCategorySearch('');
+                      setStepErrors((errs) => ({ ...errs, category: undefined }));
+                    }}
+                    className={`min-h-[36px] px-3 py-1 rounded-lg border text-xs font-semibold transition-colors ${
+                      state.categoryId === row.category_id
+                        ? 'bg-[#0B2545] text-white border-[#0B2545]'
+                        : 'bg-white text-slate-800 border-slate-300 hover:border-[#C2410C]'
+                    }`}
+                  >
+                    {row.category} · {row.subcategory}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Level 1: Category Group */}
+          <div className="space-y-2">
+            <label
+              htmlFor={`${idPrefix}-cat-group`}
+              className="block text-xs sm:text-sm font-bold text-slate-800"
+            >
+              {p2.categoryGroupLabel}
+            </label>
+            <select
+              id={`${idPrefix}-cat-group`}
+              value={activeCategoryGroup}
+              onChange={(e) => {
+                const groupName = e.target.value;
+                if (!groupName) {
+                  selectCategory('');
+                  return;
+                }
+                const firstInGroup = categories.find((c) => c.category === groupName);
+                if (firstInGroup) {
+                  selectCategory(firstInGroup.category_id);
+                  setStepErrors((errs) => ({ ...errs, category: undefined }));
+                }
+              }}
+              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+            >
+              <option value="">{p2.categoryGroupDefault}</option>
+              {categoryGroups.map((grp) => (
+                <option key={grp} value={grp}>
+                  {grp}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Level 2: Subcategory (category_id) */}
+          <div className="space-y-2">
+            <label
+              htmlFor={`${idPrefix}-subcategory`}
+              className="block text-xs sm:text-sm font-bold text-slate-800"
+            >
+              {p2.subcategoryLabel}{' '}
+              <span className="text-[#C2410C]" aria-hidden="true">
+                *
+              </span>
+            </label>
+            <select
+              ref={idPrefix === 'form' ? categorySelectRef : undefined}
+              id={`${idPrefix}-subcategory`}
+              required
+              aria-invalid={Boolean(stepErrors.category)}
+              aria-describedby={stepErrors.category ? `${idPrefix}-category-error` : undefined}
+              value={state.categoryId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                selectCategory(nextId);
+                if (stepErrors.category && nextId) {
+                  setStepErrors((errs) => ({ ...errs, category: undefined }));
+                }
+              }}
+              className={`w-full min-h-[44px] bg-white border rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-4 ${
+                stepErrors.category
+                  ? 'border-red-600 focus:border-red-700 focus:ring-red-100'
+                  : 'border-slate-300 focus:border-[#0B2545] focus:ring-[#0B2545]/10'
+              }`}
+            >
+              <option value="">{p2.subcategoryDefault}</option>
+              {subcategoriesForGroup.map((row) => (
+                <option key={row.category_id} value={row.category_id}>
+                  {row.subcategory} ({row.category_id})
+                </option>
+              ))}
+            </select>
+            {stepErrors.category && (
+              <p
+                id={`${idPrefix}-category-error`}
+                role="alert"
+                className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
+              >
+                <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+                <span>{stepErrors.category}</span>
+              </p>
+            )}
+          </div>
+
+          {/* Priority / Urgency Suggestion */}
+          <div className="space-y-2 sm:col-span-2">
+            <label
+              htmlFor={idPrefix === 'form' ? 'urgency-select' : `${idPrefix}-urgency`}
+              className="block text-xs sm:text-sm font-bold text-slate-800"
+            >
+              {t.intake.section3.urgencyLabel}
+            </label>
+            <select
+              id={idPrefix === 'form' ? 'urgency-select' : `${idPrefix}-urgency`}
+              value={priorityToUrgency(state.priority)}
+              onChange={(e) => setPriority(urgencyToPriority(e.target.value as UrgencyLevel))}
+              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+            >
+              {URGENCY_KEYS.map((level) => {
+                const opt = t.intake.urgencyOptions[level];
+                return (
+                  <option key={level} value={level}>
+                    {opt.label}
+                    {selectedCategory
+                      ? ` — ${p2.demoSlaLabel}: ${selectedCategory.sla_days} ${p2.slaUnitDays}`
+                      : ` — ${opt.sla}`}
+                  </option>
+                );
+              })}
+            </select>
+            <p className="text-xs text-slate-600">{p2.policyPriorityNote}</p>
+          </div>
+        </div>
+
+        {/* Handled By + Policy Metadata Card */}
+        {selectedCategory && (
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs sm:text-sm">
+                <span className="font-semibold text-slate-600">{p2.handledByLabel}: </span>
+                <span className="font-bold text-[#0B2545]">
+                  {selectedDeptDisplay} ({selectedCategory.responsible_department_id})
+                </span>
+              </div>
+              <span className="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-xs font-bold text-[#0B2545] tabular-nums">
+                {p2.demoSlaLabel}: {selectedCategory.sla_days} {p2.slaUnitDays}
+              </span>
+            </div>
+
+            <PolicyBadge
+              sensitive={selectedCategory.sensitive}
+              identityHiding={selectedCategory.identity_hiding || state.anonymous}
+              needsReview={!selectedCategory.auto_resolution_allowed}
+            />
+
+            <p className="text-xs text-slate-600">{selectedCategory.policy_note}</p>
+          </div>
+        )}
+
+        {/* Protected Filing prompt driven strictly by Category Master identity_hiding flag */}
+        {selectedCategory?.identity_hiding && !state.anonymous && (
+          <div
+            role="status"
+            className="p-4 rounded-xl bg-slate-50 border border-[#0B2545]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <ShieldGovIcon className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" />
+              <p className="text-xs sm:text-sm font-medium text-[#0B2545] leading-relaxed">
+                {p2.chatProtectedPrompt}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAnonymous(true)}
+              className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold transition-colors"
+            >
+              {p2.chatProtectedEnableBtn}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // Optional Mock Contact OTP Preview Block
+  const renderOptionalOtpSection = (idPrefix: string) => {
+    const isProtected = Boolean(state.anonymous || selectedCategory?.identity_hiding);
+
+    if (isProtected) {
+      return (
+        <div className="p-4 rounded-xl bg-[#0B2545]/5 border border-[#0B2545]/20 flex items-start gap-2.5 text-xs text-[#0B2545]">
+          <ShieldGovIcon className="w-4 h-4 text-[#C2410C] shrink-0 mt-0.5" />
+          <span className="font-medium leading-relaxed">{p2.otpSkippedProtected}</span>
+        </div>
+      );
+    }
+
+    return (
+      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs sm:text-sm font-bold text-[#0B2545]">{p2.otpSectionTitle}</span>
+          <span className="px-2 py-0.5 rounded-md bg-white border border-slate-300 text-xs font-semibold text-slate-700">
+            {p2.otpLocalPreviewBadge}
+          </span>
+        </div>
+
+        {state.otpVerified ? (
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-800">
+            <CheckCircleGovIcon className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>
+              {p2.otpVerifiedBadge} • XXXXXX{state.contactPhone.replace(/\D/g, '').slice(-4)}
+            </span>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex-1">
+                <label htmlFor={`${idPrefix}-otp-phone`} className="sr-only">
+                  {p2.otpPhoneLabel}
+                </label>
+                <input
+                  id={`${idPrefix}-otp-phone`}
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={state.contactPhone}
+                  onChange={(e) => {
+                    setContactPhone(e.target.value);
+                    setOtpError(null);
+                  }}
+                  placeholder={p2.otpPhonePlaceholder}
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleSendDemoOtp}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-[#0B2545] bg-white hover:bg-slate-100 text-xs font-bold text-[#0B2545] whitespace-nowrap"
+              >
+                {p2.otpSendBtn}
+              </button>
+            </div>
+
+            {otpSent && (
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <div className="flex-1">
+                  <label htmlFor={`${idPrefix}-otp-code`} className="sr-only">
+                    {p2.otpCodeLabel}
+                  </label>
+                  <input
+                    id={`${idPrefix}-otp-code`}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otpInput}
+                    onChange={(e) => {
+                      setOtpInput(e.target.value);
+                      setOtpError(null);
+                    }}
+                    placeholder={p2.otpCodeLabel}
+                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleVerifyDemoOtp}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold whitespace-nowrap"
+                >
+                  {p2.otpVerifyBtn}
+                </button>
+              </div>
+            )}
+
+            {(otpError || stepErrors.otp) && (
+              <p role="alert" className="text-xs font-semibold text-red-700 flex items-center gap-1.5">
+                <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+                <span>{otpError || stepErrors.otp}</span>
+              </p>
+            )}
+            <p className="text-xs text-slate-600">{p2.otpDemoHint}</p>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-[#F7F9FC] flex flex-col font-sans text-slate-800 selection:bg-orange-100 selection:text-orange-900">
@@ -656,72 +1491,73 @@ export default function IntakePage() {
         id="main-content"
         className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9 flex-1"
       >
-        {/* Page heading (single canonical language switcher in TopGovBar) */}
-        <div className="max-w-3xl mb-6">
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0B2545] tracking-tight leading-tight">
-            {t.intake.title}
-          </h1>
-          <p className="mt-2 text-sm sm:text-base text-slate-600">{t.intake.subtitle}</p>
-        </div>
-
-        {/* 3-Step Guided Wizard Stepper */}
-        <nav
-          aria-label={t.intake.stepper.title}
-          className="bg-white border border-slate-200 rounded-2xl p-4 sm:px-7 sm:py-5 mb-6 shadow-xs"
-        >
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <span className="text-sm font-bold text-[#0B2545]">{t.intake.stepper.title}</span>
-            <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-              {t.intake.stepper.stepPrefix} {currentStep} {t.intake.stepper.ofLabel} 3
-            </span>
+        {/* Page Heading + Dual Mode Switcher */}
+        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5 mb-6">
+          <div className="max-w-2xl">
+            <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0B2545] tracking-tight leading-tight">
+              {t.intake.title}
+            </h1>
+            <p className="mt-2 text-sm sm:text-base text-slate-600">{t.intake.subtitle}</p>
           </div>
-          <ol className="grid grid-cols-3 gap-2.5 sm:gap-4">
-            {stepperItems.map((item) => (
-              <li key={item.n} className="min-w-0">
-                <div
-                  className={`h-1.5 rounded-full mb-2.5 transition-colors ${
-                    item.done ? 'bg-emerald-600' : item.active ? 'bg-[#C2410C]' : 'bg-slate-200'
+
+          <div className="w-full lg:w-auto space-y-1.5">
+            <span className="block text-xs font-semibold text-slate-600">{p2.modeLabel}</span>
+            <div
+              role="tablist"
+              aria-label={p2.modeLabel}
+              className="flex flex-wrap sm:inline-flex items-center gap-1.5 w-full sm:w-auto bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs"
+            >
+              <button
+                ref={chatTabRef}
+                id="mode-tab-chat"
+                type="button"
+                role="tab"
+                aria-selected={state.mode === 'chat'}
+                aria-controls="mode-panel-chat"
+                tabIndex={state.mode === 'chat' ? 0 : -1}
+                onClick={() => setMode('chat')}
+                onKeyDown={handleModeTabKeyDown}
+                className={`min-h-[44px] flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors sm:whitespace-nowrap ${
+                  state.mode === 'chat'
+                    ? 'bg-[#0B2545] text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <ChatBubbleLeftRightIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{p2.chatTabLabel}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-xs font-bold ${
+                    state.mode === 'chat'
+                      ? 'bg-orange-400/20 text-orange-200 border border-orange-300/30'
+                      : 'bg-orange-50 text-[#C2410C] border border-orange-200'
                   }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => handleStepClick(item.step)}
-                  aria-current={item.active ? 'step' : undefined}
-                  className="w-full min-h-[44px] flex items-center gap-2 text-left rounded-lg px-1 py-1 hover:bg-slate-50 transition-colors"
                 >
-                  <span
-                    className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-extrabold transition-colors ${
-                      item.done
-                        ? 'bg-emerald-600 text-white'
-                        : item.active
-                          ? 'bg-[#0B2545] text-white'
-                          : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {item.done ? (
-                      <CheckIcon className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
-                    ) : (
-                      item.n
-                    )}
-                  </span>
-                  <span
-                    className={`text-xs sm:text-sm font-semibold truncate ${
-                      item.done
-                        ? 'text-emerald-800'
-                        : item.active
-                          ? 'text-[#0B2545]'
-                          : 'text-slate-600'
-                    }`}
-                  >
-                    <span className="sm:hidden">{item.shortLabel}</span>
-                    <span className="hidden sm:inline">{item.label}</span>
-                  </span>
-                  {item.done && <span className="sr-only">({t.intake.stepper.done})</span>}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </nav>
+                  {p2.chatRecommendedBadge}
+                </span>
+              </button>
+
+              <button
+                ref={formTabRef}
+                id="mode-tab-form"
+                type="button"
+                role="tab"
+                aria-selected={state.mode === 'form'}
+                aria-controls="mode-panel-form"
+                tabIndex={state.mode === 'form' ? 0 : -1}
+                onClick={() => setMode('form')}
+                onKeyDown={handleModeTabKeyDown}
+                className={`min-h-[44px] flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors sm:whitespace-nowrap ${
+                  state.mode === 'form'
+                    ? 'bg-[#0B2545] text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <DocumentTextIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{p2.formTabLabel}</span>
+              </button>
+            </div>
+          </div>
+        </div>
 
         {/* Restored Draft Banner */}
         {draftRestored && (
@@ -745,850 +1581,1043 @@ export default function IntakePage() {
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-7 items-start">
-          {/* Main Wizard Form */}
-          <section className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-            {isAnonymousMode && (
-              <div className="px-5 sm:px-7 py-3 bg-[#0B2545] text-white border-b border-[#16284F] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
-                <span className="flex items-center gap-2 font-semibold">
-                  <ShieldGovIcon className="w-4 h-4 text-orange-300 shrink-0" />
-                  <span>{t.intake.anonymousBanner.text}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsAnonymousMode(false)}
-                  className="min-h-[44px] sm:min-h-0 inline-flex items-center text-orange-200 hover:text-white font-bold underline underline-offset-2 self-start sm:self-auto whitespace-nowrap"
-                >
-                  {t.intake.anonymousBanner.disableBtn}
-                </button>
-              </div>
-            )}
-
-            <div className="p-5 sm:p-7 lg:p-8">
-              {hasValidationErrors && (
-                <div
-                  role="alert"
-                  className="mb-6 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs sm:text-sm font-semibold flex items-center gap-2.5"
-                >
-                  <ExclamationCircleIcon className="w-5 h-5 text-red-700 shrink-0" />
-                  <span>{t.intake.validation.validationBanner}</span>
-                </div>
-              )}
-
-              {/* =========================================================
-                  STEP 1: IDENTITY & COMPLAINT DETAILS
-                 ========================================================= */}
-              {currentStep === 1 && (
-                <div className="space-y-6">
-                  {/* Top Identity & Privacy Selector */}
-                  <div className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200">
-                    <div className="flex items-center gap-2 mb-3">
-                      <ShieldGovIcon className="w-4 h-4 text-[#C2410C] shrink-0" />
-                      <h2 className="text-sm font-extrabold text-[#0B2545]">
-                        {t.intake.identity.identityToggleTitle}
-                      </h2>
-                    </div>
-                    <div
-                      className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-                      role="radiogroup"
-                      aria-label={t.intake.identity.identityToggleTitle}
-                    >
+          {/* =========================================================
+              LEFT PRIMARY WORKSPACE (CHAT MODE OR FORM MODE)
+             ========================================================= */}
+          <div className="lg:col-span-8 space-y-6">
+            {/* =======================================================
+                CHAT MODE (RECOMMENDED)
+               ======================================================= */}
+            {state.mode === 'chat' && (
+              <div
+                role="tabpanel"
+                id="mode-panel-chat"
+                aria-labelledby="mode-tab-chat"
+                className="space-y-6"
+              >
+                <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  {/* Top Anonymous Banner */}
+                  {state.anonymous && (
+                    <div className="px-5 sm:px-7 py-3 bg-[#0B2545] text-white border-b border-[#16284F] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+                      <span className="flex items-center gap-2 font-semibold">
+                        <ShieldGovIcon className="w-4 h-4 text-orange-300 shrink-0" />
+                        <span>{t.intake.anonymousBanner.text}</span>
+                      </span>
                       <button
                         type="button"
-                        role="radio"
-                        aria-checked={!isAnonymousMode}
-                        onClick={() => setIsAnonymousMode(false)}
-                        className={`min-h-[44px] text-left p-3.5 rounded-xl border-2 transition-colors ${
-                          !isAnonymousMode
-                            ? 'border-[#0B2545] bg-white shadow-xs'
-                            : 'border-slate-200 bg-white/70 hover:border-slate-300'
-                        }`}
+                        onClick={() => setAnonymous(false)}
+                        className="min-h-[44px] sm:min-h-0 inline-flex items-center text-orange-200 hover:text-white font-bold underline underline-offset-2 self-start sm:self-auto whitespace-nowrap"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs sm:text-sm font-bold text-[#0B2545]">
-                            {t.intake.identity.identityStandardTitle}
-                          </span>
-                          {!isAnonymousMode && (
-                            <CheckCircleGovIcon className="w-4 h-4 text-[#0B2545] shrink-0" />
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                          {t.intake.identity.identityStandardDesc}
-                        </p>
+                        {t.intake.anonymousBanner.disableBtn}
                       </button>
+                    </div>
+                  )}
 
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={isAnonymousMode}
-                        onClick={() => setIsAnonymousMode(true)}
-                        className={`min-h-[44px] text-left p-3.5 rounded-xl border-2 transition-colors ${
-                          isAnonymousMode
-                            ? 'border-[#0B2545] bg-[#0B2545] text-white shadow-xs'
-                            : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                  {/* Chat Header with Detected Language Chip */}
+                  <div className="px-5 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" aria-hidden="true" />
+                      <span className="text-xs sm:text-sm font-bold text-[#0B2545]">
+                        {p2.chatTabLabel}
+                      </span>
+                      <span className="text-xs text-slate-600 hidden sm:inline">
+                        • {p2.chatPiiNotice}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="chat-detected-lang" className="text-xs font-semibold text-slate-600">
+                        {p2.chatDetectedLangLabel}:
+                      </label>
+                      <select
+                        id="chat-detected-lang"
+                        value={state.detectedLanguage}
+                        onChange={(e) => setDetectedLanguage(e.target.value as Language)}
+                        className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-[#0B2545] focus:outline-none focus:border-[#0B2545]"
+                      >
+                        <option value="en">English</option>
+                        <option value="hi">हिन्दी</option>
+                        <option value="mr">मराठी</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Accessible Live Message Log */}
+                  <div
+                    role="log"
+                    aria-live="polite"
+                    aria-label={p2.chatTabLabel}
+                    className="p-5 sm:p-6 space-y-4 max-h-[420px] overflow-y-auto bg-[#F8FAFC]"
+                  >
+                    {effectiveChatMessages.map((msg) => (
+                      <div
+                        key={msg.id}
+                        className={`flex ${
+                          msg.sender === 'citizen' ? 'justify-end' : 'justify-start'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`text-xs sm:text-sm font-bold ${
-                              isAnonymousMode ? 'text-white' : 'text-[#0B2545]'
-                            }`}
-                          >
-                            {t.intake.identity.identityAnonTitle}
-                          </span>
-                          <ShieldGovIcon
-                            className={`w-4 h-4 shrink-0 ${
-                              isAnonymousMode ? 'text-orange-300' : 'text-[#C2410C]'
-                            }`}
-                          />
-                        </div>
-                        <p
-                          className={`text-xs mt-1 leading-relaxed ${
-                            isAnonymousMode ? 'text-slate-200' : 'text-slate-600'
+                        <div
+                          className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                            msg.sender === 'citizen'
+                              ? 'bg-[#0B2545] text-white rounded-br-xs'
+                              : 'bg-white border border-slate-200 text-slate-800 rounded-bl-xs shadow-2xs'
                           }`}
                         >
-                          {t.intake.identity.identityAnonDesc}
-                        </p>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Section 1 heading */}
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0">
-                      <PencilEditGovIcon className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h2 className="text-lg font-extrabold text-[#0B2545]">
-                        {t.intake.section1.title}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                        {t.intake.section1.subtitle}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Input mode tabs (consistent #0B2545 active styling + full tablist a11y) */}
-                  <div
-                    className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-slate-100 border border-slate-200"
-                    role="tablist"
-                    aria-label={t.intake.section1.title}
-                  >
-                    <button
-                      ref={typeTabRef}
-                      id="tab-type"
-                      type="button"
-                      role="tab"
-                      aria-selected={inputMode === 'type'}
-                      aria-controls="panel-type"
-                      tabIndex={inputMode === 'type' ? 0 : -1}
-                      onClick={() => setInputMode('type')}
-                      onKeyDown={handleInputTabKeyDown}
-                      className={`min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-all ${
-                        inputMode === 'type'
-                          ? 'bg-[#0B2545] text-white shadow-xs'
-                          : 'text-slate-700 hover:bg-white'
-                      }`}
-                    >
-                      <PencilEditGovIcon className="w-4 h-4 shrink-0" />
-                      <span>{t.intake.section1.typeTab}</span>
-                    </button>
-                    <button
-                      ref={voiceTabRef}
-                      id="tab-voice"
-                      type="button"
-                      role="tab"
-                      aria-selected={inputMode === 'voice'}
-                      aria-controls="panel-voice"
-                      tabIndex={inputMode === 'voice' ? 0 : -1}
-                      onClick={() => setInputMode('voice')}
-                      onKeyDown={handleInputTabKeyDown}
-                      className={`min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-all ${
-                        inputMode === 'voice'
-                          ? 'bg-[#0B2545] text-white shadow-xs'
-                          : 'text-slate-700 hover:bg-white'
-                      }`}
-                    >
-                      <MicrophoneGovIcon className="w-4 h-4 shrink-0" />
-                      <span>{t.intake.section1.voiceTab}</span>
-                    </button>
-                  </div>
-
-                  {/* Tabpanel content */}
-                  <div
-                    role="tabpanel"
-                    id={inputMode === 'type' ? 'panel-type' : 'panel-voice'}
-                    aria-labelledby={inputMode === 'type' ? 'tab-type' : 'tab-voice'}
-                    className="space-y-4"
-                  >
-                    {inputMode === 'voice' && (
-                      <div className="p-4 sm:p-5 rounded-xl bg-orange-50/70 border border-orange-200 space-y-3">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                          <div className="flex items-center gap-3">
-                            <button
-                              type="button"
-                              onClick={handleToggleVoiceRecording}
-                              aria-label={
-                                isRecording ? t.intake.voice.stopBtn : t.intake.voice.startBtn
-                              }
-                              className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center text-white shrink-0 transition-colors ${
-                                isRecording
-                                  ? 'bg-red-700 hover:bg-red-800 animate-pulse'
-                                  : 'bg-[#C2410C] hover:bg-[#9A3412]'
-                              }`}
-                            >
-                              {isRecording ? (
-                                <span
-                                  className="w-3.5 h-3.5 rounded-xs bg-white"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <MicrophoneGovIcon className="w-5 h-5" />
-                              )}
-                            </button>
-                            <div>
-                              <p className="text-sm font-bold text-[#0B2545]">
-                                {isRecording ? t.intake.voice.recordingTitle : t.intake.voice.title}
-                              </p>
-                              <p className="text-xs text-slate-700 mt-0.5">
-                                {isRecording
-                                  ? `${t.intake.voice.recordingActivePrefix} • ${formatSeconds(recordingSeconds)}`
-                                  : hasVoiceRecording
-                                    ? t.intake.voice.transcribedNotice
-                                    : `${t.intake.voice.speakPromptPrefix} ${t.common.languageName}. ${t.intake.voice.speakHint}`}
-                              </p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleToggleVoiceRecording}
-                            className={`min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                              isRecording
-                                ? 'bg-red-700 hover:bg-red-800 text-white'
-                                : 'bg-white border border-orange-300 hover:border-[#C2410C] text-[#0B2545]'
+                          <p className="whitespace-pre-line">{msg.text}</p>
+                          <div
+                            className={`mt-1.5 flex items-center gap-2 text-xs ${
+                              msg.sender === 'citizen' ? 'text-slate-300' : 'text-slate-500'
                             }`}
                           >
-                            {isRecording
-                              ? t.intake.voice.stopBtn
-                              : hasVoiceRecording
-                                ? t.intake.voice.recordAgainBtn
-                                : t.intake.voice.startBtn}
-                          </button>
+                            {msg.timestamp && <span>{msg.timestamp}</span>}
+                            {msg.hadPiiMasked && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-semibold">
+                                PII masked
+                              </span>
+                            )}
+                          </div>
                         </div>
+                      </div>
+                    ))}
 
-                        {/* Honest fallback when browser/device microphone is unavailable */}
-                        {micUnavailable && !hasVoiceRecording && (
-                          <div
-                            role="status"
-                            className="p-3.5 rounded-xl bg-white border border-amber-300 space-y-2.5"
-                          >
-                            <div className="flex items-start gap-2.5">
-                              <ExclamationTriangleIcon className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-                              <div>
-                                <p className="text-xs font-bold text-[#0B2545]">
-                                  {t.intake.voice.micUnavailableTitle}
-                                </p>
-                                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                                  {t.intake.voice.micUnavailableDesc}
-                                </p>
-                              </div>
-                            </div>
+                    {chatThinking && (
+                      <div className="flex justify-start">
+                        <div className="bg-white border border-slate-200 rounded-2xl rounded-bl-xs px-4 py-3 text-xs sm:text-sm text-slate-700 space-y-2 shadow-2xs">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex gap-1" aria-hidden="true">
+                              <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse" />
+                              <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse [animation-delay:120ms]" />
+                              <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse [animation-delay:240ms]" />
+                            </span>
+                            <span className="font-medium">{p2.chatThinking}</span>
+                          </div>
+                          {chatFallbackVisible && (
                             <button
                               type="button"
-                              onClick={handleInsertDemoVoice}
-                              className="min-h-[44px] px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold transition-colors"
+                              onClick={() => setMode('form')}
+                              className="text-xs font-bold text-[#C2410C] underline underline-offset-2"
                             >
-                              {t.intake.voice.insertDemoVoiceBtn}
+                              {p2.chatFallbackLink}
                             </button>
-                          </div>
-                        )}
-
-                        {hasVoiceRecording && audioUrl && (
-                          <div className="pt-3 border-t border-orange-200 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-[#0B2545]">
-                                {t.intake.voice.playbackLabel}
-                              </span>
-                              {isSimulatedAudio && (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-xs font-semibold">
-                                  <ExclamationTriangleIcon className="w-3.5 h-3.5 shrink-0" />
-                                  <span>{t.intake.voice.simulatedBadge}</span>
-                                </span>
-                              )}
-                            </div>
-                            <audio
-                              controls
-                              src={audioUrl}
-                              aria-label={t.intake.voice.playbackLabel}
-                              className="w-full h-11"
-                            />
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
                     )}
 
-                    {/* Description */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-3">
-                        <label htmlFor="grievance-desc" className="text-sm font-bold text-slate-800">
-                          {t.intake.section1.descLabel}{' '}
-                          <span className="text-[#C2410C]" aria-hidden="true">
-                            *
-                          </span>
-                        </label>
-                        <span
-                          className={`text-xs font-medium tabular-nums ${
-                            description.length > INTAKE_LIMITS.maxDescriptionChars * 0.9
-                              ? 'text-[#C2410C]'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          {description.length}
-                          {t.intake.section1.charSuffix}
-                        </span>
-                      </div>
-                      <textarea
-                        ref={descRef}
-                        id="grievance-desc"
-                        rows={5}
-                        maxLength={INTAKE_LIMITS.maxDescriptionChars}
-                        required
-                        aria-invalid={Boolean(stepErrors.description)}
-                        aria-describedby={
-                          stepErrors.description
-                            ? 'grievance-desc-hint grievance-desc-error'
-                            : 'grievance-desc-hint'
-                        }
-                        value={description}
-                        onChange={(e) => {
-                          const nextVal = e.target.value;
-                          setDescription(nextVal);
-                          if (stepErrors.description && nextVal.trim().length >= 10) {
-                            setStepErrors((errs) => ({ ...errs, description: undefined }));
-                          }
-                        }}
-                        placeholder={t.intake.section1.descPlaceholder}
-                        className={`w-full min-h-[140px] bg-white border rounded-xl px-4 py-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-4 transition-all resize-y leading-relaxed ${
-                          stepErrors.description
-                            ? 'border-red-600 focus:border-red-700 focus:ring-red-100'
-                            : 'border-slate-300 focus:border-[#0B2545] focus:ring-[#0B2545]/10'
-                        }`}
-                      />
-                      {stepErrors.description && (
-                        <p
-                          id="grievance-desc-error"
-                          role="alert"
-                          className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
-                        >
-                          <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
-                          <span>{stepErrors.description}</span>
-                        </p>
-                      )}
-                      <p id="grievance-desc-hint" className="text-xs text-slate-600">
-                        {t.intake.section1.descHint}
-                      </p>
-                    </div>
-
-                    {/* Attachments */}
-                    <div className="space-y-2.5 pt-1">
-                      <label
-                        htmlFor="attachments-input"
-                        className="min-h-[44px] flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100/70 cursor-pointer transition-colors"
-                      >
-                        <span className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
-                          <DocumentGovIcon className="w-4 h-4" />
-                        </span>
-                        <span className="flex-1">
-                          <span className="block text-xs sm:text-sm font-bold text-[#0B2545]">
-                            {t.intake.attachments.title}{' '}
-                            <span className="font-normal text-slate-600">
-                              {t.intake.attachments.optional}
-                            </span>
-                          </span>
-                          <span className="block text-xs text-slate-600 mt-1">
-                            {t.intake.attachments.subtitle}
-                          </span>
-                        </span>
-                        <span className="min-h-[44px] inline-flex items-center text-xs font-bold text-[#0B2545] border border-slate-300 bg-white rounded-lg px-3.5 py-2 self-start sm:self-auto whitespace-nowrap">
-                          {t.intake.attachments.chooseBtn}
-                        </span>
-                        <input
-                          id="attachments-input"
-                          ref={fileInputRef}
-                          type="file"
-                          multiple
-                          accept="image/*,.pdf,.doc,.docx"
-                          onChange={handleFilesSelected}
-                          className="sr-only"
-                        />
-                      </label>
-
-                      {attachmentError && (
-                        <p
-                          role="alert"
-                          className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
-                        >
-                          <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
-                          <span>{attachmentError}</span>
-                        </p>
-                      )}
-
-                      {attachmentNames.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-semibold text-slate-700">
-                            {attachmentNames.length} {t.intake.attachments.selectedCountLabel}:
-                          </span>
-                          {attachmentNames.map((fileName) => (
-                            <span
-                              key={fileName}
-                              className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-800"
+                    {/* Quick-reply chips for missing locality / urgency / protected filing */}
+                    {!chatThinking && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {!state.locality &&
+                          quickChatLocalities.map((loc) => (
+                            <button
+                              key={loc}
+                              type="button"
+                              onClick={() => {
+                                setLocality(loc);
+                                setStepErrors((errs) => ({ ...errs, locality: undefined }));
+                                sendChatTurn(`${state.taluka} — ${loc}`);
+                              }}
+                              className="min-h-[36px] px-3 py-1.5 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors"
                             >
-                              <span className="max-w-[200px] truncate">{fileName}</span>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveAttachment(fileName)}
-                                aria-label={`${t.intake.attachments.removeBtn} ${fileName}`}
-                                className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded hover:bg-slate-200 text-slate-600 hover:text-red-700"
-                              >
-                                <XMarkIcon className="w-3.5 h-3.5" />
-                              </button>
-                            </span>
+                              {loc}
+                            </button>
                           ))}
-                        </div>
-                      )}
-                    </div>
+
+                        {state.locality &&
+                          state.chatMessages.length > 0 &&
+                          state.chatMessages.length < 4 &&
+                          p2.chatQuickUrgencyChips.map((chip) => (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              onClick={() => {
+                                setPriority(chip.priority);
+                                sendChatTurn(chip.text);
+                              }}
+                              className="min-h-[36px] px-3 py-1.5 rounded-full bg-white border border-slate-300 hover:border-[#C2410C] text-xs font-semibold text-slate-800 transition-colors"
+                            >
+                              {chip.label}
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                    <div ref={chatEndRef} />
                   </div>
-                </div>
-              )}
 
-              {/* =========================================================
-                  STEP 2: LOCATION & CLASSIFICATION
-                 ========================================================= */}
-              {currentStep === 2 && (
-                <div className="space-y-7">
-                  {/* Location */}
-                  <div>
-                    <div className="flex items-start gap-3 mb-5">
-                      <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0B2545] flex items-center justify-center shrink-0">
-                        <MapPinIcon className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h2 className="text-lg font-extrabold text-[#0B2545]">
-                          {t.intake.section2.title}
-                        </h2>
-                        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                          {t.intake.section2.subtitle}
-                        </p>
-                      </div>
+                  {/* Voice drawer inside Chat Mode */}
+                  {chatVoiceOpen && (
+                    <div className="px-5 sm:px-6 py-4 border-t border-slate-200 bg-white">
+                      {renderVoiceRecorderPanel()}
                     </div>
+                  )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-2">
-                        <label
-                          htmlFor="district-select"
-                          className="block text-xs sm:text-sm font-bold text-slate-800"
-                        >
-                          {t.intake.section2.districtLabel}
-                        </label>
-                        <select
-                          id="district-select"
-                          value={district}
-                          onChange={(e) => setDistrict(e.target.value)}
-                          className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
-                        >
-                          {DISTRICTS.map((item) => (
-                            <option key={item.value} value={item.value}>
-                              {item.labels[language]}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                  {/* Chat Composer */}
+                  <div className="p-4 sm:p-5 border-t border-slate-200 bg-white space-y-3">
+                    {attachmentError && (
+                      <p role="alert" className="text-xs font-semibold text-red-700 flex items-center gap-1.5">
+                        <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+                        <span>{attachmentError}</span>
+                      </p>
+                    )}
 
-                      <div className="space-y-2">
-                        <label
-                          htmlFor="ward-input"
-                          className="block text-xs sm:text-sm font-bold text-slate-800"
-                        >
-                          {t.intake.section2.wardLabel}{' '}
-                          <span className="text-[#C2410C]" aria-hidden="true">
-                            *
-                          </span>
-                        </label>
-                        <input
-                          ref={wardRef}
-                          id="ward-input"
-                          type="text"
-                          required
-                          aria-invalid={Boolean(stepErrors.ward)}
-                          aria-describedby={stepErrors.ward ? 'ward-error' : undefined}
-                          value={ward}
-                          onChange={(e) => {
-                            const nextWard = e.target.value;
-                            setWard(nextWard);
-                            if (stepErrors.ward && nextWard.trim().length > 0) {
-                              setStepErrors((errs) => ({ ...errs, ward: undefined }));
-                            }
-                          }}
-                          placeholder={t.intake.section2.wardPlaceholder}
-                          className={`w-full min-h-[44px] bg-white border rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-4 ${
-                            stepErrors.ward
-                              ? 'border-red-600 focus:border-red-700 focus:ring-red-100'
-                              : 'border-slate-300 focus:border-[#0B2545] focus:ring-[#0B2545]/10'
-                          }`}
-                        />
-                        {stepErrors.ward && (
-                          <p
-                            id="ward-error"
-                            role="alert"
-                            className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
+                    {state.attachmentNames.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-600">
+                          {state.attachmentNames.length} {t.intake.attachments.selectedCountLabel}:
+                        </span>
+                        {state.attachmentNames.map((fileName) => (
+                          <span
+                            key={fileName}
+                            className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-800"
                           >
-                            <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
-                            <span>{stepErrors.ward}</span>
-                          </p>
-                        )}
+                            <span className="max-w-[180px] truncate">{fileName}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveAttachment(fileName)}
+                              aria-label={`${t.intake.attachments.removeBtn} ${fileName}`}
+                              className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded hover:bg-slate-200 text-slate-600 hover:text-red-700"
+                            >
+                              <XMarkIcon className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ))}
                       </div>
+                    )}
 
-                      <div className="space-y-2 sm:col-span-2">
-                        <label
-                          htmlFor="landmark-input"
-                          className="block text-xs sm:text-sm font-bold text-slate-800"
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        sendChatTurn(chatInput);
+                      }}
+                      className="flex flex-col sm:flex-row gap-2.5"
+                    >
+                      <div className="flex-1 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setChatVoiceOpen((v) => !v)}
+                          aria-label={t.intake.section1.voiceTab}
+                          aria-expanded={chatVoiceOpen}
+                          className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                            chatVoiceOpen
+                              ? 'bg-[#C2410C] text-white border-[#C2410C]'
+                              : 'bg-slate-50 text-[#0B2545] border-slate-300 hover:bg-slate-100'
+                          }`}
                         >
-                          {t.intake.section2.landmarkLabel}
+                          <MicrophoneGovIcon className="w-5 h-5" />
+                        </button>
+
+                        <label
+                          htmlFor="chat-attachments-input"
+                          className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B2545] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                          title={t.intake.attachments.chooseBtn}
+                        >
+                          <PaperClipIcon className="w-5 h-5" aria-hidden="true" />
+                          <span className="sr-only">{t.intake.attachments.chooseBtn}</span>
+                          <input
+                            id="chat-attachments-input"
+                            ref={fileInputRef}
+                            type="file"
+                            multiple
+                            accept="image/*,.pdf,.doc,.docx"
+                            onChange={handleFilesSelected}
+                            className="sr-only"
+                          />
+                        </label>
+
+                        <label htmlFor="chat-composer-input" className="sr-only">
+                          {p2.chatPlaceholder}
                         </label>
                         <input
-                          id="landmark-input"
+                          id="chat-composer-input"
                           type="text"
-                          value={landmark}
-                          onChange={(e) => setLandmark(e.target.value)}
-                          placeholder={t.intake.section2.landmarkPlaceholder}
+                          value={chatInput}
+                          onChange={(e) => setChatInput(e.target.value)}
+                          placeholder={p2.chatPlaceholder}
                           className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
                         />
                       </div>
-                    </div>
-                  </div>
 
-                  {/* Category and urgency */}
-                  <div className="border-t border-slate-200 pt-7">
-                    <div className="flex items-start gap-3 mb-5">
-                      <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0">
-                        <ListBulletIcon className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h2 className="text-lg font-extrabold text-[#0B2545]">
-                          {t.intake.section3.title}
-                        </h2>
-                        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                          {t.intake.section3.subtitle}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-2">
-                        <label
-                          htmlFor="category-select"
-                          className="block text-xs sm:text-sm font-bold text-slate-800"
-                        >
-                          {t.intake.section3.categoryLabel}{' '}
-                          <span className="text-[#C2410C]" aria-hidden="true">
-                            *
-                          </span>
-                        </label>
-                        <select
-                          ref={categoryRef}
-                          id="category-select"
-                          required
-                          aria-invalid={Boolean(stepErrors.category)}
-                          aria-describedby={stepErrors.category ? 'category-error' : undefined}
-                          value={category}
-                          onChange={(e) => {
-                            const nextCat = e.target.value;
-                            setCategory(nextCat);
-                            if (stepErrors.category && nextCat) {
-                              setStepErrors((errs) => ({ ...errs, category: undefined }));
-                            }
-                          }}
-                          className={`w-full min-h-[44px] bg-white border rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-4 ${
-                            stepErrors.category
-                              ? 'border-red-600 focus:border-red-700 focus:ring-red-100'
-                              : 'border-slate-300 focus:border-[#0B2545] focus:ring-[#0B2545]/10'
-                          }`}
-                        >
-                          <option value="">{t.intake.section3.categoryDefault}</option>
-                          {CATEGORY_KEYS.map((catKey) => (
-                            <option key={catKey} value={catKey}>
-                              {t.intake.categories[catKey] ?? catKey}
-                            </option>
-                          ))}
-                        </select>
-                        {stepErrors.category && (
-                          <p
-                            id="category-error"
-                            role="alert"
-                            className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
-                          >
-                            <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
-                            <span>{stepErrors.category}</span>
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="space-y-2">
-                        <label
-                          htmlFor="urgency-select"
-                          className="block text-xs sm:text-sm font-bold text-slate-800"
-                        >
-                          {t.intake.section3.urgencyLabel}
-                        </label>
-                        <select
-                          id="urgency-select"
-                          value={urgency}
-                          onChange={(e) => setUrgency(e.target.value as UrgencyLevel)}
-                          className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
-                        >
-                          {URGENCY_KEYS.map((level) => {
-                            const opt = t.intake.urgencyOptions[level];
-                            return (
-                              <option key={level} value={level}>
-                                {opt.label} — {opt.sla}
-                              </option>
-                            );
-                          })}
-                        </select>
-                        <p className="text-xs text-slate-600">{t.intake.section3.urgencyHint}</p>
-                      </div>
-                    </div>
-
-                    {category === 'Vigilance & Harassment' && !isAnonymousMode && (
-                      <div
-                        role="status"
-                        className="mt-4 p-4 rounded-xl bg-slate-50 border border-[#0B2545]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      <button
+                        type="submit"
+                        disabled={!chatInput.trim() || chatThinking}
+                        className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] disabled:bg-slate-300 text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
                       >
-                        <div className="flex items-start gap-2.5">
-                          <ShieldGovIcon className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" />
-                          <p className="text-xs sm:text-sm font-medium text-[#0B2545] leading-relaxed">
-                            {t.intake.identity.vigilanceAnonHint}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setIsAnonymousMode(true)}
-                          className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold transition-colors"
-                        >
-                          {t.intake.sidebar.anonymousBtn}
-                        </button>
-                      </div>
-                    )}
+                        <span>{p2.chatSendBtn}</span>
+                        <PaperAirplaneGovIcon className="w-4 h-4 shrink-0" />
+                      </button>
+                    </form>
                   </div>
-                </div>
-              )}
+                </section>
 
-              {/* =========================================================
-                  STEP 3: INLINE REVIEW, DECLARATION & SUBMIT
-                 ========================================================= */}
-              {currentStep === 3 && (
-                <div className="space-y-6">
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-                      <CheckCircleGovIcon className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h2 className="text-lg font-extrabold text-[#0B2545]">
-                        {t.intake.reviewModal.title}
+                {/* =====================================================
+                    AI-SUGGESTED DRAFT CARD (EDITABLE IN CHAT MODE)
+                   ===================================================== */}
+                <section
+                  aria-labelledby="chat-draft-card-title"
+                  className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-7 space-y-6"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                    <div className="space-y-1.5">
+                      <AiSuggestionLabel detail={selectedCategory?.category_id} />
+                      <h2 id="chat-draft-card-title" className="text-lg font-extrabold text-[#0B2545]">
+                        {p2.draftCardTitle}
                       </h2>
-                      <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                        {t.intake.stepper.step3}
-                      </p>
+                      <p className="text-xs sm:text-sm text-slate-600">{p2.draftCardSubtitle}</p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setMode('form')}
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-[#0B2545] whitespace-nowrap self-start sm:self-auto"
+                    >
+                      {p2.switchToFormBtn}
+                    </button>
                   </div>
 
-                  {/* Inline Review Summary */}
-                  <div className="bg-slate-50 rounded-xl border border-slate-200 divide-y divide-slate-200">
-                    <div className="p-4 sm:p-5 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-                          {t.intake.reviewModal.descLabel}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setCurrentStep(1)}
-                          className="min-h-[36px] text-xs font-bold text-[#0B2545] hover:text-[#C2410C] underline underline-offset-2"
-                        >
-                          {t.intake.reviewModal.editBtn}
-                        </button>
-                      </div>
-                      <p className="text-sm text-slate-900 font-medium whitespace-pre-line leading-relaxed">
-                        {description}
-                      </p>
-                      {attachmentNames.length > 0 && (
-                        <p className="text-xs text-slate-600 pt-1">
-                          <span className="font-semibold">
-                            {t.intake.reviewModal.attachmentsLabel}:
-                          </span>{' '}
-                          {attachmentNames.join(', ')}
-                        </p>
-                      )}
+                  {hasValidationErrors && (
+                    <div
+                      role="alert"
+                      className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs sm:text-sm font-semibold flex items-center gap-2.5"
+                    >
+                      <ExclamationCircleIcon className="w-5 h-5 text-red-700 shrink-0" />
+                      <span>{t.intake.validation.validationBanner}</span>
                     </div>
+                  )}
 
-                    <div className="p-4 sm:p-5 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-                          {t.intake.stepper.step2}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setCurrentStep(2)}
-                          className="min-h-[36px] text-xs font-bold text-[#0B2545] hover:text-[#C2410C] underline underline-offset-2"
-                        >
-                          {t.intake.reviewModal.editBtn}
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                        <div>
-                          <span className="text-xs text-slate-600 font-semibold block">
-                            {t.intake.reviewModal.locationLabel}
-                          </span>
-                          <span className="font-medium text-slate-900">
-                            {districtDisplay} • {ward || t.intake.reviewModal.notSpecified}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-xs text-slate-600 font-semibold block">
-                            {t.intake.reviewModal.landmarkLabel}
-                          </span>
-                          <span className="font-medium text-slate-900">
-                            {landmark || t.intake.reviewModal.noneProvided}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-xs text-slate-600 font-semibold block">
-                            {t.intake.reviewModal.categoryLabel}
-                          </span>
-                          <span className="font-bold text-[#0B2545]">
-                            {categoryDisplay || t.intake.reviewModal.notSpecified}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-xs text-slate-600 font-semibold block">
-                            {t.intake.reviewModal.urgencyLabel}
-                          </span>
-                          <span className="font-bold text-[#C2410C]">
-                            {urgencyInfo.label} {t.intake.reviewModal.prioritySuffix} (
-                            {urgencyInfo.sla})
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-4 sm:px-5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="text-slate-600 font-semibold">
-                        {t.intake.reviewModal.identityLabel}:
-                      </span>
-                      <span
-                        className={`font-bold px-3 py-1 rounded-md ${
-                          isAnonymousMode
-                            ? 'bg-[#0B2545] text-white'
-                            : 'bg-slate-200 text-[#0B2545]'
-                        }`}
-                      >
-                        {isAnonymousMode
-                          ? t.intake.reviewModal.identityAnon
-                          : t.intake.reviewModal.identityStandard}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Declaration */}
+                  {/* Editable Description */}
                   <div className="space-y-2">
                     <label
-                      htmlFor="declaration-confirm"
-                      className="min-h-[44px] flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 cursor-pointer select-none"
+                      htmlFor="chat-draft-desc"
+                      className="block text-xs sm:text-sm font-bold text-slate-800"
+                    >
+                      {t.intake.section1.descLabel}{' '}
+                      <span className="text-[#C2410C]" aria-hidden="true">
+                        *
+                      </span>
+                    </label>
+                    <textarea
+                      id="chat-draft-desc"
+                      rows={3}
+                      maxLength={INTAKE_LIMITS.maxDescriptionChars}
+                      value={state.description}
+                      onChange={(e) => {
+                        setDescription(e.target.value);
+                        if (stepErrors.description && e.target.value.trim().length >= 10) {
+                          setStepErrors((errs) => ({ ...errs, description: undefined }));
+                        }
+                      }}
+                      placeholder={t.intake.section1.descPlaceholder}
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+                    />
+                    {stepErrors.description && (
+                      <p role="alert" className="text-xs font-semibold text-red-700">
+                        {stepErrors.description}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Category Master (30 rows) + Nanded Location */}
+                  {renderCategoryMasterFields('chat')}
+                  <div className="border-t border-slate-200 pt-5">
+                    {renderNandedLocationFields('chat')}
+                  </div>
+
+                  {/* Optional Contact Verification */}
+                  {renderOptionalOtpSection('chat')}
+
+                  {/* Declaration + Draft / Submit Actions */}
+                  <div className="border-t border-slate-200 pt-5 space-y-4">
+                    <label
+                      htmlFor="chat-declaration-confirm"
+                      className="min-h-[44px] flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-slate-300 cursor-pointer select-none"
                     >
                       <input
-                        ref={confirmRef}
-                        id="declaration-confirm"
+                        id="chat-declaration-confirm"
                         type="checkbox"
-                        checked={isConfirmed}
-                        aria-invalid={Boolean(stepErrors.confirm)}
-                        aria-describedby={stepErrors.confirm ? 'confirm-error' : undefined}
+                        checked={state.isConfirmed}
                         onChange={(e) => {
-                          const checked = e.target.checked;
-                          setIsConfirmed(checked);
-                          if (checked && stepErrors.confirm) {
+                          setIsConfirmed(e.target.checked);
+                          if (e.target.checked && stepErrors.confirm) {
                             setStepErrors((errs) => ({ ...errs, confirm: undefined }));
                           }
                         }}
                         className="w-5 h-5 rounded accent-[#0B2545] border-slate-400 cursor-pointer shrink-0"
                       />
-                      <span className="text-xs sm:text-sm text-slate-700 leading-relaxed font-medium">
+                      <span className="text-xs sm:text-sm text-slate-800 font-medium leading-relaxed">
                         {t.intake.declaration.confirmText}
                       </span>
                     </label>
                     {stepErrors.confirm && (
-                      <p
-                        id="confirm-error"
-                        role="alert"
-                        className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
-                      >
-                        <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
-                        <span>{stepErrors.confirm}</span>
+                      <p role="alert" className="text-xs font-semibold text-red-700">
+                        {stepErrors.confirm}
                       </p>
                     )}
+
+                    <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => persistDraftNow(true)}
+                        className="min-h-[44px] shrink-0 whitespace-nowrap py-2.5 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm transition-colors flex items-center justify-center gap-2"
+                      >
+                        <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
+                        <span>{t.intake.declaration.saveDraftBtn}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleFinalSubmit}
+                        className="min-h-[44px] w-full sm:w-auto sm:min-w-[240px] py-3 px-6 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap"
+                      >
+                        <span>{t.intake.reviewModal.submitBtn}</span>
+                        <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
-
-              {/* Wizard Footer Actions */}
-              <div className="border-t border-slate-200 mt-7 pt-6 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                  {currentStep > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStepErrors({});
-                        setCurrentStep((prev) => (prev === 3 ? 2 : 1));
-                      }}
-                      className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
-                    >
-                      <ArrowLeftGovIcon className="w-4 h-4 shrink-0" />
-                      <span>{t.intake.backBtn}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleSaveDraft}
-                    className="min-h-[44px] shrink-0 whitespace-nowrap py-2.5 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm transition-colors flex items-center justify-center gap-2"
-                  >
-                    <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
-                    <span>{t.intake.declaration.saveDraftBtn}</span>
-                  </button>
-                </div>
-
-                {currentStep < 3 ? (
-                  <button
-                    type="button"
-                    onClick={handleNextStep}
-                    className="min-h-[44px] w-full sm:w-auto sm:min-w-[200px] py-3 px-6 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap"
-                  >
-                    <span>{t.intake.nextBtn}</span>
-                    <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleFinalSubmit}
-                    className="min-h-[44px] w-full sm:w-auto sm:min-w-[240px] py-3 px-6 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap"
-                  >
-                    <span>{t.intake.reviewModal.submitBtn}</span>
-                    <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
-                  </button>
-                )}
+                </section>
               </div>
-            </div>
-          </section>
+            )}
 
-          {/* Assistance sidebar (Zero purple hues; navy + saffron shield) */}
+            {/* =======================================================
+                FORM MODE (3-STEP GUIDED WIZARD)
+               ======================================================= */}
+            {state.mode === 'form' && (
+              <div
+                role="tabpanel"
+                id="mode-panel-form"
+                aria-labelledby="mode-tab-form"
+                className="space-y-6"
+              >
+                {/* Stepper */}
+                <nav
+                  aria-label={t.intake.stepper.title}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 sm:px-7 sm:py-5 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-3 mb-4">
+                    <span className="text-sm font-bold text-[#0B2545]">{t.intake.stepper.title}</span>
+                    <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                      {t.intake.stepper.stepPrefix} {currentStep} {t.intake.stepper.ofLabel} 3
+                    </span>
+                  </div>
+                  <ol className="grid grid-cols-3 gap-2.5 sm:gap-4">
+                    {stepperItems.map((item) => (
+                      <li key={item.n} className="min-w-0">
+                        <div
+                          className={`h-1.5 rounded-full mb-2.5 transition-colors ${
+                            item.done ? 'bg-emerald-600' : item.active ? 'bg-[#C2410C]' : 'bg-slate-200'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleStepClick(item.step)}
+                          aria-current={item.active ? 'step' : undefined}
+                          className="w-full min-h-[44px] flex items-center gap-2 text-left rounded-lg px-1 py-1 hover:bg-slate-50 transition-colors"
+                        >
+                          <span
+                            className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-extrabold transition-colors ${
+                              item.done
+                                ? 'bg-emerald-600 text-white'
+                                : item.active
+                                  ? 'bg-[#0B2545] text-white'
+                                  : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {item.done ? (
+                              <CheckIcon className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                            ) : (
+                              item.n
+                            )}
+                          </span>
+                          <span
+                            className={`text-xs sm:text-sm font-semibold truncate ${
+                              item.done
+                                ? 'text-emerald-800'
+                                : item.active
+                                  ? 'text-[#0B2545]'
+                                  : 'text-slate-600'
+                            }`}
+                          >
+                            <span className="sm:hidden">{item.shortLabel}</span>
+                            <span className="hidden sm:inline">{item.label}</span>
+                          </span>
+                          {item.done && <span className="sr-only">({t.intake.stepper.done})</span>}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
+
+                {/* Form Sheet */}
+                <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  {state.anonymous && (
+                    <div className="px-5 sm:px-7 py-3 bg-[#0B2545] text-white border-b border-[#16284F] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+                      <span className="flex items-center gap-2 font-semibold">
+                        <ShieldGovIcon className="w-4 h-4 text-orange-300 shrink-0" />
+                        <span>{t.intake.anonymousBanner.text}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAnonymous(false)}
+                        className="min-h-[44px] sm:min-h-0 inline-flex items-center text-orange-200 hover:text-white font-bold underline underline-offset-2 self-start sm:self-auto whitespace-nowrap"
+                      >
+                        {t.intake.anonymousBanner.disableBtn}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="p-5 sm:p-7 lg:p-8">
+                    {hasValidationErrors && (
+                      <div
+                        role="alert"
+                        className="mb-6 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs sm:text-sm font-semibold flex items-center gap-2.5"
+                      >
+                        <ExclamationCircleIcon className="w-5 h-5 text-red-700 shrink-0" />
+                        <span>{t.intake.validation.validationBanner}</span>
+                      </div>
+                    )}
+
+                    {/* STEP 1: IDENTITY & DETAILS */}
+                    {currentStep === 1 && (
+                      <div className="space-y-6">
+                        <div className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="flex items-center gap-2 mb-3">
+                            <ShieldGovIcon className="w-4 h-4 text-[#C2410C] shrink-0" />
+                            <h2 className="text-sm font-extrabold text-[#0B2545]">
+                              {t.intake.identity.identityToggleTitle}
+                            </h2>
+                          </div>
+                          <div
+                            className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                            role="radiogroup"
+                            aria-label={t.intake.identity.identityToggleTitle}
+                          >
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={!state.anonymous}
+                              onClick={() => setAnonymous(false)}
+                              className={`min-h-[44px] text-left p-3.5 rounded-xl border-2 transition-colors ${
+                                !state.anonymous
+                                  ? 'border-[#0B2545] bg-white shadow-xs'
+                                  : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs sm:text-sm font-bold text-[#0B2545]">
+                                  {t.intake.identity.identityStandardTitle}
+                                </span>
+                                {!state.anonymous && (
+                                  <CheckCircleGovIcon className="w-4 h-4 text-[#0B2545] shrink-0" />
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                                {t.intake.identity.identityStandardDesc}
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={state.anonymous}
+                              onClick={() => setAnonymous(true)}
+                              className={`min-h-[44px] text-left p-3.5 rounded-xl border-2 transition-colors ${
+                                state.anonymous
+                                  ? 'border-[#0B2545] bg-[#0B2545] text-white shadow-xs'
+                                  : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`text-xs sm:text-sm font-bold ${
+                                    state.anonymous ? 'text-white' : 'text-[#0B2545]'
+                                  }`}
+                                >
+                                  {t.intake.identity.identityAnonTitle}
+                                </span>
+                                <ShieldGovIcon
+                                  className={`w-4 h-4 shrink-0 ${
+                                    state.anonymous ? 'text-orange-300' : 'text-[#C2410C]'
+                                  }`}
+                                />
+                              </div>
+                              <p
+                                className={`text-xs mt-1 leading-relaxed ${
+                                  state.anonymous ? 'text-slate-200' : 'text-slate-600'
+                                }`}
+                              >
+                                {t.intake.identity.identityAnonDesc}
+                              </p>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0">
+                            <PencilEditGovIcon className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h2 className="text-lg font-extrabold text-[#0B2545]">
+                              {t.intake.section1.title}
+                            </h2>
+                            <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                              {t.intake.section1.subtitle}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div
+                          className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-slate-100 border border-slate-200"
+                          role="tablist"
+                          aria-label={t.intake.section1.title}
+                        >
+                          <button
+                            ref={typeTabRef}
+                            id="tab-type"
+                            type="button"
+                            role="tab"
+                            aria-selected={formInputMode === 'type'}
+                            aria-controls="panel-type"
+                            tabIndex={formInputMode === 'type' ? 0 : -1}
+                            onClick={() => setFormInputMode('type')}
+                            onKeyDown={handleFormInputTabKeyDown}
+                            className={`min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-all ${
+                              formInputMode === 'type'
+                                ? 'bg-[#0B2545] text-white shadow-xs'
+                                : 'text-slate-700 hover:bg-white'
+                            }`}
+                          >
+                            <PencilEditGovIcon className="w-4 h-4 shrink-0" />
+                            <span>{t.intake.section1.typeTab}</span>
+                          </button>
+                          <button
+                            ref={voiceTabRef}
+                            id="tab-voice"
+                            type="button"
+                            role="tab"
+                            aria-selected={formInputMode === 'voice'}
+                            aria-controls="panel-voice"
+                            tabIndex={formInputMode === 'voice' ? 0 : -1}
+                            onClick={() => setFormInputMode('voice')}
+                            onKeyDown={handleFormInputTabKeyDown}
+                            className={`min-h-[44px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-all ${
+                              formInputMode === 'voice'
+                                ? 'bg-[#0B2545] text-white shadow-xs'
+                                : 'text-slate-700 hover:bg-white'
+                            }`}
+                          >
+                            <MicrophoneGovIcon className="w-4 h-4 shrink-0" />
+                            <span>{t.intake.section1.voiceTab}</span>
+                          </button>
+                        </div>
+
+                        <div
+                          role="tabpanel"
+                          id={formInputMode === 'type' ? 'panel-type' : 'panel-voice'}
+                          aria-labelledby={formInputMode === 'type' ? 'tab-type' : 'tab-voice'}
+                          className="space-y-4"
+                        >
+                          {formInputMode === 'voice' && renderVoiceRecorderPanel()}
+
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-3">
+                              <label
+                                htmlFor="grievance-desc"
+                                className="text-sm font-bold text-slate-800"
+                              >
+                                {t.intake.section1.descLabel}{' '}
+                                <span className="text-[#C2410C]" aria-hidden="true">
+                                  *
+                                </span>
+                              </label>
+                              <span
+                                className={`text-xs font-medium tabular-nums ${
+                                  state.description.length >
+                                  INTAKE_LIMITS.maxDescriptionChars * 0.9
+                                    ? 'text-[#C2410C]'
+                                    : 'text-slate-600'
+                                }`}
+                              >
+                                {state.description.length}
+                                {t.intake.section1.charSuffix}
+                              </span>
+                            </div>
+                            <textarea
+                              ref={descRef}
+                              id="grievance-desc"
+                              rows={5}
+                              maxLength={INTAKE_LIMITS.maxDescriptionChars}
+                              required
+                              aria-invalid={Boolean(stepErrors.description)}
+                              aria-describedby={
+                                stepErrors.description
+                                  ? 'grievance-desc-hint grievance-desc-error'
+                                  : 'grievance-desc-hint'
+                              }
+                              value={state.description}
+                              onChange={(e) => {
+                                const nextVal = e.target.value;
+                                setDescription(nextVal);
+                                if (stepErrors.description && nextVal.trim().length >= 10) {
+                                  setStepErrors((errs) => ({ ...errs, description: undefined }));
+                                }
+                              }}
+                              placeholder={t.intake.section1.descPlaceholder}
+                              className={`w-full min-h-[140px] bg-white border rounded-xl px-4 py-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-4 transition-all resize-y leading-relaxed ${
+                                stepErrors.description
+                                  ? 'border-red-600 focus:border-red-700 focus:ring-red-100'
+                                  : 'border-slate-300 focus:border-[#0B2545] focus:ring-[#0B2545]/10'
+                              }`}
+                            />
+                            {stepErrors.description && (
+                              <p
+                                id="grievance-desc-error"
+                                role="alert"
+                                className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
+                              >
+                                <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+                                <span>{stepErrors.description}</span>
+                              </p>
+                            )}
+                            <p id="grievance-desc-hint" className="text-xs text-slate-600">
+                              {t.intake.section1.descHint}
+                            </p>
+                          </div>
+
+                          <div className="space-y-2.5 pt-1">
+                            <label
+                              htmlFor="attachments-input"
+                              className="min-h-[44px] flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100/70 cursor-pointer transition-colors"
+                            >
+                              <span className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
+                                <DocumentGovIcon className="w-4 h-4" />
+                              </span>
+                              <span className="flex-1">
+                                <span className="block text-xs sm:text-sm font-bold text-[#0B2545]">
+                                  {t.intake.attachments.title}{' '}
+                                  <span className="font-normal text-slate-600">
+                                    {t.intake.attachments.optional}
+                                  </span>
+                                </span>
+                                <span className="block text-xs text-slate-600 mt-1">
+                                  {t.intake.attachments.subtitle}
+                                </span>
+                              </span>
+                              <span className="min-h-[44px] inline-flex items-center text-xs font-bold text-[#0B2545] border border-slate-300 bg-white rounded-lg px-3.5 py-2 self-start sm:self-auto whitespace-nowrap">
+                                {t.intake.attachments.chooseBtn}
+                              </span>
+                              <input
+                                id="attachments-input"
+                                ref={fileInputRef}
+                                type="file"
+                                multiple
+                                accept="image/*,.pdf,.doc,.docx"
+                                onChange={handleFilesSelected}
+                                className="sr-only"
+                              />
+                            </label>
+
+                            {attachmentError && (
+                              <p
+                                role="alert"
+                                className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
+                              >
+                                <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+                                <span>{attachmentError}</span>
+                              </p>
+                            )}
+
+                            {state.attachmentNames.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-semibold text-slate-700">
+                                  {state.attachmentNames.length}{' '}
+                                  {t.intake.attachments.selectedCountLabel}:
+                                </span>
+                                {state.attachmentNames.map((fileName) => (
+                                  <span
+                                    key={fileName}
+                                    className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-800"
+                                  >
+                                    <span className="max-w-[200px] truncate">{fileName}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveAttachment(fileName)}
+                                      aria-label={`${t.intake.attachments.removeBtn} ${fileName}`}
+                                      className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded hover:bg-slate-200 text-slate-600 hover:text-red-700"
+                                    >
+                                      <XMarkIcon className="w-3.5 h-3.5" />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* STEP 2: NANDED LOCATION & 30-ROW CATEGORY MASTER */}
+                    {currentStep === 2 && (
+                      <div className="space-y-7">
+                        <div>
+                          <div className="flex items-start gap-3 mb-5">
+                            <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0B2545] flex items-center justify-center shrink-0">
+                              <MapPinIcon className="w-5 h-5" />
+                            </div>
+                            <div>
+                              <h2 className="text-lg font-extrabold text-[#0B2545]">
+                                {t.intake.section2.title}
+                              </h2>
+                              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                                {t.intake.section2.subtitle}
+                              </p>
+                            </div>
+                          </div>
+                          {renderNandedLocationFields('form')}
+                        </div>
+
+                        <div className="border-t border-slate-200 pt-7">
+                          <div className="flex items-start gap-3 mb-5">
+                            <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0">
+                              <ListBulletIcon className="w-5 h-5" />
+                            </div>
+                            <div>
+                              <h2 className="text-lg font-extrabold text-[#0B2545]">
+                                {t.intake.section3.title}
+                              </h2>
+                              <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                                {t.intake.section3.subtitle}
+                              </p>
+                            </div>
+                          </div>
+                          {renderCategoryMasterFields('form')}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* STEP 3: REVIEW, OPTIONAL OTP, DECLARATION & SUBMIT */}
+                    {currentStep === 3 && (
+                      <div className="space-y-6">
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                            <CheckCircleGovIcon className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h2 className="text-lg font-extrabold text-[#0B2545]">
+                              {t.intake.reviewModal.title}
+                            </h2>
+                            <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                              {t.intake.stepper.step3}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="bg-slate-50 rounded-xl border border-slate-200 divide-y divide-slate-200">
+                          <div className="p-4 sm:p-5 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                                {t.intake.reviewModal.descLabel}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setCurrentStep(1)}
+                                className="min-h-[36px] text-xs font-bold text-[#0B2545] hover:text-[#C2410C] underline underline-offset-2"
+                              >
+                                {t.intake.reviewModal.editBtn}
+                              </button>
+                            </div>
+                            <p className="text-sm text-slate-900 font-medium whitespace-pre-line leading-relaxed">
+                              {state.description}
+                            </p>
+                            {state.attachmentNames.length > 0 && (
+                              <p className="text-xs text-slate-600 pt-1">
+                                <span className="font-semibold">
+                                  {t.intake.reviewModal.attachmentsLabel}:
+                                </span>{' '}
+                                {state.attachmentNames.join(', ')}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="p-4 sm:p-5 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                                {t.intake.stepper.step2}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setCurrentStep(2)}
+                                className="min-h-[36px] text-xs font-bold text-[#0B2545] hover:text-[#C2410C] underline underline-offset-2"
+                              >
+                                {t.intake.reviewModal.editBtn}
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                              <div>
+                                <span className="text-xs text-slate-600 font-semibold block">
+                                  {t.intake.reviewModal.locationLabel}
+                                </span>
+                                <span className="font-medium text-slate-900">
+                                  {p2.districtFixedValue} • {state.taluka} •{' '}
+                                  {state.locality || t.intake.reviewModal.notSpecified}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-xs text-slate-600 font-semibold block">
+                                  {t.intake.reviewModal.landmarkLabel}
+                                </span>
+                                <span className="font-medium text-slate-900">
+                                  {state.landmark || t.intake.reviewModal.noneProvided}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-xs text-slate-600 font-semibold block">
+                                  {t.intake.reviewModal.categoryLabel}
+                                </span>
+                                <span className="font-bold text-[#0B2545]">
+                                  {selectedCategory
+                                    ? `${selectedCategory.category} — ${selectedCategory.subcategory}`
+                                    : t.intake.reviewModal.notSpecified}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-xs text-slate-600 font-semibold block">
+                                  {p2.handledByLabel}
+                                </span>
+                                <span className="font-semibold text-slate-900">
+                                  {selectedCategory
+                                    ? getLocalizedDept(
+                                        selectedCategory.responsible_department_id,
+                                        language
+                                      )
+                                    : t.intake.reviewModal.notSpecified}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-xs text-slate-600 font-semibold block">
+                                  {t.intake.reviewModal.urgencyLabel}
+                                </span>
+                                <span className="font-bold text-[#C2410C]">
+                                  {urgencyInfo.label} {t.intake.reviewModal.prioritySuffix} (
+                                  {p2.demoSlaLabel}: {selectedCategory?.sla_days ?? 3}{' '}
+                                  {p2.slaUnitDays})
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="p-4 sm:px-5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="text-slate-600 font-semibold">
+                              {t.intake.reviewModal.identityLabel}:
+                            </span>
+                            <span
+                              className={`font-bold px-3 py-1 rounded-md ${
+                                state.anonymous || selectedCategory?.identity_hiding
+                                  ? 'bg-[#0B2545] text-white'
+                                  : 'bg-slate-200 text-[#0B2545]'
+                              }`}
+                            >
+                              {state.anonymous || selectedCategory?.identity_hiding
+                                ? t.intake.reviewModal.identityAnon
+                                : t.intake.reviewModal.identityStandard}
+                            </span>
+                          </div>
+                        </div>
+
+                        {renderOptionalOtpSection('form')}
+
+                        <div className="space-y-2">
+                          <label
+                            htmlFor="declaration-confirm"
+                            className="min-h-[44px] flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 cursor-pointer select-none"
+                          >
+                            <input
+                              ref={confirmRef}
+                              id="declaration-confirm"
+                              type="checkbox"
+                              checked={state.isConfirmed}
+                              aria-invalid={Boolean(stepErrors.confirm)}
+                              aria-describedby={stepErrors.confirm ? 'confirm-error' : undefined}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setIsConfirmed(checked);
+                                if (checked && stepErrors.confirm) {
+                                  setStepErrors((errs) => ({ ...errs, confirm: undefined }));
+                                }
+                              }}
+                              className="w-5 h-5 rounded accent-[#0B2545] border-slate-400 cursor-pointer shrink-0"
+                            />
+                            <span className="text-xs sm:text-sm text-slate-700 leading-relaxed font-medium">
+                              {t.intake.declaration.confirmText}
+                            </span>
+                          </label>
+                          {stepErrors.confirm && (
+                            <p
+                              id="confirm-error"
+                              role="alert"
+                              className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
+                            >
+                              <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+                              <span>{stepErrors.confirm}</span>
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Wizard Footer Controls */}
+                    <div className="border-t border-slate-200 mt-7 pt-6 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                        {currentStep > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStepErrors({});
+                              setCurrentStep((prev) => (prev === 3 ? 2 : 1));
+                            }}
+                            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+                          >
+                            <ArrowLeftGovIcon className="w-4 h-4 shrink-0" />
+                            <span>{t.intake.backBtn}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => persistDraftNow(true)}
+                          className="min-h-[44px] shrink-0 whitespace-nowrap py-2.5 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm transition-colors flex items-center justify-center gap-2"
+                        >
+                          <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
+                          <span>{t.intake.declaration.saveDraftBtn}</span>
+                        </button>
+                      </div>
+
+                      {currentStep < 3 ? (
+                        <button
+                          type="button"
+                          onClick={handleNextStep}
+                          className="min-h-[44px] w-full sm:w-auto sm:min-w-[200px] py-3 px-6 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap"
+                        >
+                          <span>{t.intake.nextBtn}</span>
+                          <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleFinalSubmit}
+                          className="min-h-[44px] w-full sm:w-auto sm:min-w-[240px] py-3 px-6 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap"
+                        >
+                          <span>{t.intake.reviewModal.submitBtn}</span>
+                          <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              </div>
+            )}
+          </div>
+
+          {/* =========================================================
+              RIGHT SIDEBAR (ZERO PURPLE HUES; NAVY + SAFFRON SHIELD)
+             ========================================================= */}
           <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-24">
-            {/* Sensitive / Anonymous card */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0">
@@ -1608,16 +2637,16 @@ export default function IntakePage() {
               </p>
               <button
                 type="button"
-                onClick={() => setIsAnonymousMode((prev) => !prev)}
-                aria-pressed={isAnonymousMode}
+                onClick={() => setAnonymous((prev) => !prev)}
+                aria-pressed={state.anonymous}
                 className={`min-h-[44px] w-full rounded-xl py-2.5 px-4 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
-                  isAnonymousMode
+                  state.anonymous
                     ? 'bg-[#0B2545] text-white'
                     : 'bg-slate-50 border border-slate-300 text-[#0B2545] hover:bg-slate-100'
                 }`}
               >
                 <span>
-                  {isAnonymousMode
+                  {state.anonymous
                     ? t.intake.sidebar.anonymousActiveBtn
                     : t.intake.sidebar.anonymousBtn}
                 </span>
@@ -1625,7 +2654,6 @@ export default function IntakePage() {
               </button>
             </div>
 
-            {/* Helpdesk card */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0B2545] flex items-center justify-center shrink-0">
@@ -1675,16 +2703,8 @@ export default function IntakePage() {
                       key={scenario.id}
                       type="button"
                       onClick={() => {
-                        setDescription(scenario.description);
-                        setDistrict(scenario.district);
-                        setWard(scenario.ward);
-                        setLandmark(scenario.landmark);
-                        setCategory(scenario.category);
-                        setUrgency(scenario.urgency);
-                        setAttachmentNames([...scenario.attachmentNames]);
-                        setIsConfirmed(true);
+                        applySampleScenario(scenario);
                         setStepErrors({});
-                        setDraftRestored(false);
                       }}
                       className="min-h-[44px] w-full text-left rounded-xl border border-slate-200 p-3 hover:border-[#C2410C] hover:bg-orange-50/40 transition-colors group"
                     >
@@ -1692,7 +2712,7 @@ export default function IntakePage() {
                         {t.intake.sidebar[scenario.titleKey]}
                       </span>
                       <span className="block text-xs text-slate-600 mt-1">
-                        {t.intake.sidebar[scenario.subKey]}
+                        {scenario.taluka} · {scenario.locality}
                       </span>
                     </button>
                   ))}
@@ -1742,7 +2762,10 @@ export default function IntakePage() {
                 {t.intake.successModal.title}
               </h3>
               <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
-                {t.intake.successModal.subtitlePrefix} {districtDisplay}{' '}
+                {t.intake.successModal.subtitlePrefix}{' '}
+                {submittedCategoryRow
+                  ? getLocalizedDept(submittedCategoryRow.responsible_department_id, language)
+                  : submittedRecord.district}{' '}
                 {t.intake.successModal.subtitleSuffix}
               </p>
             </div>
@@ -1763,7 +2786,9 @@ export default function IntakePage() {
                   {copiedTicket ? (
                     <>
                       <ClipboardDocumentCheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
-                      <span className="text-emerald-800">{t.intake.successModal.copiedTicketBtn}</span>
+                      <span className="text-emerald-800">
+                        {t.intake.successModal.copiedTicketBtn}
+                      </span>
                     </>
                   ) : (
                     <>
@@ -1774,7 +2799,10 @@ export default function IntakePage() {
                 </button>
               </div>
               <span className="text-xs text-emerald-800 font-semibold block">
-                {t.intake.successModal.targetLabel}: {submittedUrgencyInfo.sla}
+                {t.intake.successModal.targetLabel}:{' '}
+                {submittedCategoryRow
+                  ? `${submittedCategoryRow.sla_days} ${p2.slaUnitDays} (${p2.demoSlaLabel})`
+                  : submittedUrgencyInfo.sla}
               </span>
             </div>
 

@@ -1,0 +1,48 @@
+{
+  "generatedAt": "2026-12-01T07:09:34.651Z",
+  "sourceDir": "L:\\Clashroom\\Lok-Sahay\\Resources",
+  "counts": {
+    "categories": 30,
+    "departments": 20,
+    "history": 800,
+    "frontendSampleHistory": 56,
+    "talukas": 16,
+    "localities": 51
+  },
+  "dateRange": {
+    "minSubmissionDate": "2024-01-06",
+    "maxSubmissionDate": "2026-10-30"
+  },
+  "statusCounts": {
+    "In Progress": 220,
+    "Resolved": 202,
+    "Submitted": 84,
+    "Closed": 294
+  },
+  "priorityCounts": {
+    "MEDIUM": 379,
+    "CRITICAL": 132,
+    "HIGH": 199,
+    "LOW": 90
+  },
+  "talukas": [
+    "Ardhapur",
+    "Bhokar",
+    "Biloli",
+    "Degloor",
+    "Dharmabad",
+    "Hadgaon",
+    "Himayatnagar",
+    "Kandhar",
+    "Kinwat",
+    "Loha",
+    "Mahur",
+    "Mudkhed",
+    "Mukhed",
+    "Naigaon",
+    "Nanded",
+    "Umri"
+  ],
+  "policyAnomalyCount": 0,
+  "policyAnomalies": []
+}

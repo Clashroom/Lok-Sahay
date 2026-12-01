@@ -1,0 +1,672 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeftIcon,
+  CheckCircleIcon,
+  ExclamationTriangleIcon,
+  RectangleGroupIcon,
+  ShieldExclamationIcon,
+} from '@heroicons/react/24/outline';
+import OfficerLayout from '../../components/layout/OfficerLayout';
+import {
+  AgentTimeline,
+  AiSuggestionLabel,
+  ConfidenceMeter,
+  ErrorState,
+  EvidenceCard,
+  MaskedField,
+  PolicyBadge,
+  RequireRole,
+  SlaProgress,
+  StatusBadge,
+  type AgentTimelineStep,
+} from '../../components/shared';
+import {
+  approveCase,
+  getCaseById,
+  getCaseExplainability,
+  getCategories,
+  getCategoryById,
+  getDepartmentById,
+  getDepartments,
+  overrideCase,
+  reassignCase,
+  resolveCase,
+} from '../../services/dataRepo';
+import { getSession } from '../../services/authSession';
+import type { PriorityLevel } from '../../types/domain';
+
+export default function CaseDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const decodedId = id ? decodeURIComponent(id) : '';
+
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
+
+  const session = getSession();
+  const actorId = session?.user_id ?? 'OFF-NANDED-01';
+
+  const caseRow = useMemo(() => {
+    void refreshTick;
+    return decodedId ? getCaseById(decodedId) : null;
+  }, [decodedId, refreshTick]);
+
+  const explainability = useMemo(() => {
+    void refreshTick;
+    return decodedId ? getCaseExplainability(decodedId) : null;
+  }, [decodedId, refreshTick]);
+
+  const categories = useMemo(() => getCategories(), []);
+  const departments = useMemo(() => getDepartments(), []);
+
+  // Form states (null = inherit current caseRow value)
+  const [overrideCatId, setOverrideCatId] = useState<string | null>(null);
+  const [overridePriority, setOverridePriority] = useState<PriorityLevel | null>(null);
+  const [overrideDeptId, setOverrideDeptId] = useState<string | null>(null);
+  const [overrideReason, setOverrideReason] = useState('');
+
+  const [reassignDeptId, setReassignDeptId] = useState<string | null>(null);
+  const [reassignAssignee, setReassignAssignee] = useState<string | null>(null);
+
+  const [resolutionText, setResolutionText] = useState('');
+
+  if (!caseRow) {
+    return (
+      <RequireRole allowedRoles={['officer', 'admin']}>
+        <OfficerLayout title="Case Not Found" subtitle="Unable to locate requested grievance">
+          <ErrorState
+            title={`Grievance "${decodedId || 'Unknown'}" not found`}
+            description="Check the ticket ID or return to the Officer Dashboard to browse active grievances."
+            backTo="/officer"
+            backLabel="Back to Dashboard"
+          />
+        </OfficerLayout>
+      </RequireRole>
+    );
+  }
+
+  const effectiveCatId = overrideCatId ?? caseRow.category_id;
+  const effectivePriority = overridePriority ?? caseRow.priority;
+  const effectiveDeptId = overrideDeptId ?? caseRow.department_id;
+  const effectiveReassignDeptId = reassignDeptId ?? caseRow.department_id;
+  const effectiveReassignAssignee = reassignAssignee ?? caseRow.assigned_officer ?? '';
+
+  const catRule = getCategoryById(caseRow.category_id);
+  const dept = getDepartmentById(caseRow.department_id);
+  const isProtected =
+    caseRow.sensitive ||
+    caseRow.identity_hiding ||
+    Boolean(catRule?.sensitive) ||
+    Boolean(catRule && !catRule.auto_resolution_allowed);
+
+  const agentSteps: AgentTimelineStep[] = (explainability?.agent_steps ?? []).map((s, idx) => ({
+    id: `step-${idx}`,
+    agentName: s.step,
+    action: s.summary,
+    status: s.status === 'gated' ? 'blocked' : 'completed',
+    durationMs: s.latency_ms,
+    outputLabel: s.actor,
+  }));
+
+  const handleApprove = () => {
+    const updated = approveCase(
+      caseRow.grievance_id,
+      actorId,
+      'Routing, category, and priority verified by human officer.'
+    );
+    if (updated) {
+      setRefreshTick((t) => t + 1);
+      setActionBanner({
+        type: 'success',
+        text: `Approved routing for ${caseRow.grievance_id}. Current status: ${updated.status}.`,
+      });
+    }
+  };
+
+  const handleOverride = (e: FormEvent) => {
+    e.preventDefault();
+    if (!overrideReason.trim()) {
+      setActionBanner({
+        type: 'error',
+        text: 'Please provide an officer override reason for the audit log.',
+      });
+      return;
+    }
+    const updated = overrideCase(
+      caseRow.grievance_id,
+      {
+        category_id: effectiveCatId,
+        priority: effectivePriority,
+        department_id: effectiveDeptId,
+        reason: overrideReason.trim(),
+      },
+      actorId
+    );
+    if (updated) {
+      setOverrideReason('');
+      setOverrideCatId(null);
+      setOverridePriority(null);
+      setOverrideDeptId(null);
+      setRefreshTick((t) => t + 1);
+      setActionBanner({
+        type: 'success',
+        text: `Override saved for ${caseRow.grievance_id}: ${updated.subcategory} (${updated.priority}).`,
+      });
+    }
+  };
+
+  const handleReassign = (e: FormEvent) => {
+    e.preventDefault();
+    const updated = reassignCase(
+      caseRow.grievance_id,
+      effectiveReassignDeptId,
+      effectiveReassignAssignee.trim() || undefined,
+      actorId
+    );
+    if (updated) {
+      setReassignDeptId(null);
+      setReassignAssignee(null);
+      setRefreshTick((t) => t + 1);
+      const nextDept = getDepartmentById(effectiveReassignDeptId);
+      setActionBanner({
+        type: 'success',
+        text: `Reassigned ${caseRow.grievance_id} to ${nextDept?.department_name ?? effectiveReassignDeptId}.`,
+      });
+    }
+  };
+
+  const handleResolve = (e: FormEvent) => {
+    e.preventDefault();
+    if (!resolutionText.trim()) {
+      setActionBanner({
+        type: 'error',
+        text: 'Please enter a human-verified resolution summary before marking this case resolved.',
+      });
+      return;
+    }
+    const updated = resolveCase(caseRow.grievance_id, resolutionText.trim(), actorId);
+    if (updated) {
+      setResolutionText('');
+      setRefreshTick((t) => t + 1);
+      setActionBanner({
+        type: 'success',
+        text: `Marked ${caseRow.grievance_id} as Resolved by human officer (${actorId}). Citizen can now confirm closure on /tracker.`,
+      });
+    }
+  };
+
+  return (
+    <RequireRole allowedRoles={['officer', 'admin']}>
+      <OfficerLayout
+        title={`Case ${caseRow.grievance_id}`}
+        subtitle={`${caseRow.category} • ${caseRow.subcategory}`}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/officer"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs font-semibold"
+            >
+              <ArrowLeftIcon className="w-4 h-4" aria-hidden="true" />
+              All Cases
+            </Link>
+            <Link
+              to={`/tracker?id=${encodeURIComponent(caseRow.grievance_id)}`}
+              className="min-h-[44px] inline-flex items-center px-3.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-semibold"
+            >
+              Open Citizen Tracker View
+            </Link>
+          </div>
+        }
+      >
+        <div className="space-y-6">
+          {/* Action Feedback Banner */}
+          {actionBanner && (
+            <div
+              role={actionBanner.type === 'error' ? 'alert' : 'status'}
+              aria-live="polite"
+              className={`rounded-xl border px-4 py-3 text-sm font-semibold flex items-center justify-between gap-3 ${
+                actionBanner.type === 'error'
+                  ? 'border-red-200 bg-red-50 text-red-900'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              }`}
+            >
+              <span>{actionBanner.text}</span>
+              <button
+                type="button"
+                onClick={() => setActionBanner(null)}
+                className="min-h-[44px] px-2 text-xs font-bold hover:underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* Sensitive Policy Guard Banner */}
+          {isProtected && (
+            <div
+              role="note"
+              className="rounded-2xl border border-orange-300 bg-orange-50 p-4 flex items-start gap-3"
+            >
+              <ShieldExclamationIcon
+                className="w-6 h-6 text-[#C2410C] shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <div className="space-y-1">
+                <p className="text-sm font-extrabold text-[#9A3412]">
+                  Sensitive / Protected Policy Active — Human Officer Resolution Required
+                </p>
+                <p className="text-xs text-slate-800 leading-relaxed">
+                  {catRule?.policy_note ||
+                    'AI auto-closure is strictly disabled on this grievance. Only a verified human officer may resolve or close this case.'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Top Summary & SLA */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-lg font-extrabold text-[#0B2545]">
+                    {caseRow.grievance_id}
+                  </span>
+                  <StatusBadge status={caseRow.status} />
+                  <PolicyBadge
+                    sensitive={caseRow.sensitive}
+                    identityHiding={caseRow.identity_hiding}
+                    duplicate={Boolean(caseRow.incident_id)}
+                  />
+                </div>
+                <p className="text-xs text-slate-600">
+                  Submitted: <strong className="text-slate-800">{caseRow.submission_date}</strong> •
+                  Department: <strong className="text-slate-800">{dept?.department_name ?? caseRow.department_id}</strong> •
+                  Priority: <strong className="text-[#C2410C]">{caseRow.priority}</strong>
+                </p>
+              </div>
+
+              <div className="w-full md:w-72 shrink-0">
+                <SlaProgress
+                  slaHours={caseRow.sla_days * 24}
+                  createdIso={caseRow.submission_date}
+                  status={caseRow.status}
+                />
+              </div>
+            </div>
+
+            {caseRow.incident_id && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0B2545]">
+                  <RectangleGroupIcon className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
+                  <span>
+                    Linked to Incident Cluster <strong className="font-mono">{caseRow.incident_id}</strong>
+                  </span>
+                </div>
+                <Link
+                  to={`/officer/incidents/${encodeURIComponent(caseRow.incident_id)}`}
+                  className="text-xs font-bold text-[#C2410C] hover:underline"
+                >
+                  Inspect Incident Cluster →
+                </Link>
+              </div>
+            )}
+          </section>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Left 2 Columns: Narrative, Identity, Explainability, Evidence */}
+            <div className="lg:col-span-2 space-y-6">
+              {/* Complaint Narrative */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+                <h2 className="text-base font-extrabold text-[#0B2545]">Grievance Narrative & Location</h2>
+                <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                  {caseRow.complaint_text}
+                </p>
+
+                <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 text-xs">
+                  <div>
+                    <dt className="font-bold uppercase tracking-wider text-slate-600">Taluka</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-900">
+                      {caseRow.broad_location_taluka}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-bold uppercase tracking-wider text-slate-600">Locality</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-900">
+                      {caseRow.broad_location_locality}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-bold uppercase tracking-wider text-slate-600">Assigned Officer</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-900">
+                      {caseRow.assigned_officer || catRule?.default_assignee || 'Nodal Officer'}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              {/* Identity & Privacy Panel */}
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-base font-extrabold text-[#0B2545]">Complainant Identity & Privacy</h2>
+                  {caseRow.identity_hiding && (
+                    <span className="text-xs font-bold text-[#9A3412] bg-orange-50 border border-orange-200 px-2.5 py-1 rounded-full">
+                      Protected Filing (Identity Hidden)
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <MaskedField
+                    label="Complainant"
+                    value={caseRow.citizen_name_masked || 'Citizen (Preview)'}
+                    masked={caseRow.identity_hiding}
+                    allowReveal={!caseRow.identity_hiding}
+                  />
+                  <MaskedField
+                    label="Contact"
+                    value={caseRow.contact_masked || '******4812'}
+                    masked={caseRow.identity_hiding}
+                    allowReveal={!caseRow.identity_hiding}
+                    monospace
+                  />
+                  <MaskedField
+                    label="Aadhaar Ref"
+                    value={caseRow.aadhaar_masked || 'XXXX-XXXX-8291'}
+                    masked
+                    allowReveal={false}
+                    monospace
+                  />
+                </div>
+              </section>
+
+              {/* AI Explainability & Trace */}
+              {explainability && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-extrabold text-[#0B2545]">
+                      AI Triage & Explainability
+                    </h2>
+                    <AiSuggestionLabel
+                      text="AI Suggestion (Advisory Only)"
+                      detail="Human officer decides"
+                      tone="info"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                    <ConfidenceMeter
+                      confidence={explainability.confidence_score}
+                      label="AI Suggestion Confidence"
+                      threshold={75}
+                    />
+                    <div className="text-xs text-slate-700 space-y-1">
+                      <p>
+                        <strong className="text-slate-900">AI Suggested Dept:</strong>{' '}
+                        {explainability.recommended_department_name}
+                      </p>
+                      <p>
+                        <strong className="text-slate-900">AI Suggested Priority:</strong>{' '}
+                        {explainability.recommended_priority}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                    {explainability.rationale}
+                  </p>
+
+                  {explainability.matched_keywords.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-600 mr-1">Matched Keywords:</span>
+                      {explainability.matched_keywords.map((kw) => (
+                        <span
+                          key={kw}
+                          className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700"
+                        >
+                          {kw}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <AgentTimeline
+                    steps={agentSteps}
+                    title="AI Triage Pipeline Steps"
+                    sampleNotice="Sample trace • AI outputs are advisory recommendations"
+                  />
+                </section>
+              )}
+
+              {/* Similar Historical Cases */}
+              {explainability && explainability.similar_cases.length > 0 && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                  <h2 className="text-base font-extrabold text-[#0B2545]">
+                    Similar Historical Cases (Sample Evidence)
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {explainability.similar_cases.map((sim) => (
+                      <EvidenceCard
+                        key={sim.grievance_id}
+                        caseId={sim.grievance_id}
+                        title={sim.subcategory}
+                        category={sim.category_id}
+                        location={sim.broad_location_taluka}
+                        status={sim.status}
+                        similarityScore={sim.similarity_score}
+                        summary={sim.resolution_text}
+                        to={`/officer/cases/${encodeURIComponent(sim.grievance_id)}`}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Timeline Events */}
+              {caseRow.timeline_events && caseRow.timeline_events.length > 0 && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                  <h2 className="text-base font-extrabold text-[#0B2545]">Case Audit & Activity Timeline</h2>
+                  <ol className="space-y-3">
+                    {caseRow.timeline_events.map((ev) => (
+                      <li
+                        key={ev.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-1"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#0B2545]">{ev.title}</span>
+                          <span className="text-xs font-mono text-slate-600">{ev.timestamp}</span>
+                        </div>
+                        <p className="text-xs text-slate-700">{ev.detail}</p>
+                        <p className="text-[11px] font-medium text-slate-600">Actor: {ev.actor}</p>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+            </div>
+
+            {/* Right Column: Human Officer Action Workbench */}
+            <aside aria-label="Officer action workbench" className="space-y-5">
+              {/* 1. Quick Approve */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                <h2 className="text-sm font-extrabold text-[#0B2545]">1. Verify AI Suggestion</h2>
+                <p className="text-xs text-slate-600">
+                  Confirm the AI-recommended category, department, and priority to advance this case.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleApprove}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-sm font-semibold transition-colors"
+                >
+                  <CheckCircleIcon className="w-4 h-4" aria-hidden="true" />
+                  Approve Routing & Priority
+                </button>
+              </div>
+
+              {/* 2. Override Classification / Priority */}
+              <form
+                onSubmit={handleOverride}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
+              >
+                <h2 className="text-sm font-extrabold text-[#0B2545]">2. Officer Override</h2>
+
+                <div>
+                  <label htmlFor="override-category" className="block text-xs font-bold text-slate-700 mb-1">
+                    Category
+                  </label>
+                  <select
+                    id="override-category"
+                    value={effectiveCatId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setOverrideCatId(nextId);
+                      const matched = categories.find((c) => c.category_id === nextId);
+                      if (matched) {
+                        setOverrideDeptId(matched.responsible_department_id);
+                        setOverridePriority(matched.default_priority);
+                      }
+                    }}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.category_id} value={c.category_id}>
+                        {c.category} — {c.subcategory}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="override-priority" className="block text-xs font-bold text-slate-700 mb-1">
+                    Priority
+                  </label>
+                  <select
+                    id="override-priority"
+                    value={effectivePriority}
+                    onChange={(e) => setOverridePriority(e.target.value as PriorityLevel)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                  >
+                    <option value="CRITICAL">CRITICAL</option>
+                    <option value="HIGH">HIGH</option>
+                    <option value="MEDIUM">MEDIUM</option>
+                    <option value="LOW">LOW</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="override-reason" className="block text-xs font-bold text-slate-700 mb-1">
+                    Override Reason (Required for Audit)
+                  </label>
+                  <textarea
+                    id="override-reason"
+                    rows={2}
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Why are you overriding the AI suggestion?"
+                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full min-h-[44px] px-4 rounded-xl border border-[#C2410C] text-[#C2410C] hover:bg-orange-50 text-sm font-semibold transition-colors"
+                >
+                  Save Officer Override
+                </button>
+              </form>
+
+              {/* 3. Reassign Department */}
+              <form
+                onSubmit={handleReassign}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
+              >
+                <h2 className="text-sm font-extrabold text-[#0B2545]">3. Reassign Department</h2>
+
+                <div>
+                  <label htmlFor="reassign-dept" className="block text-xs font-bold text-slate-700 mb-1">
+                    Target Department
+                  </label>
+                  <select
+                    id="reassign-dept"
+                    value={effectiveReassignDeptId}
+                    onChange={(e) => setReassignDeptId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                  >
+                    {departments.map((d) => (
+                      <option key={d.department_id} value={d.department_id}>
+                        {d.department_id} — {d.department_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="reassign-officer" className="block text-xs font-bold text-slate-700 mb-1">
+                    Assignee Role / Officer (Optional)
+                  </label>
+                  <input
+                    id="reassign-officer"
+                    type="text"
+                    value={effectiveReassignAssignee}
+                    onChange={(e) => setReassignAssignee(e.target.value)}
+                    placeholder="e.g. Junior Engineer (Water Supply)"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-sm font-semibold transition-colors"
+                >
+                  Reassign Case
+                </button>
+              </form>
+
+              {/* 4. Human Officer Resolution (Never AI Auto-Close) */}
+              <form
+                onSubmit={handleResolve}
+                className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-extrabold text-[#0B2545]">
+                    4. Human Officer Resolution
+                  </h2>
+                  {isProtected && (
+                    <ExclamationTriangleIcon className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
+                  )}
+                </div>
+                <p className="text-xs text-slate-700">
+                  {isProtected
+                    ? 'Protected case: only a human officer may mark this case Resolved. AI auto-close is disabled.'
+                    : 'Enter field verification / action taken notes. Citizen will be asked to confirm closure on /tracker.'}
+                </p>
+
+                <div>
+                  <label htmlFor="resolution-notes" className="block text-xs font-bold text-slate-700 mb-1">
+                    Action Taken / Resolution Summary
+                  </label>
+                  <textarea
+                    id="resolution-notes"
+                    rows={3}
+                    value={resolutionText}
+                    onChange={(e) => setResolutionText(e.target.value)}
+                    placeholder="Describe the field inspection or corrective action completed..."
+                    className="w-full p-2.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors"
+                >
+                  Mark Resolved (Human Officer)
+                </button>
+              </form>
+            </aside>
+          </div>
+        </div>
+      </OfficerLayout>
+    </RequireRole>
+  );
+}

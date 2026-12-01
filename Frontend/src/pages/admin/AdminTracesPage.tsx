@@ -1,0 +1,324 @@
+import { useMemo, useState } from 'react';
+import {
+  MagnifyingGlassIcon,
+  SparklesIcon,
+  ShieldCheckIcon,
+  ChartBarIcon,
+} from '@heroicons/react/24/outline';
+import OfficerLayout from '../../components/layout/OfficerLayout';
+import {
+  AgentTimeline,
+  AiSuggestionLabel,
+  ConfidenceMeter,
+  EmptyState,
+  EvidenceCard,
+  PolicyBadge,
+  RequireRole,
+  type AgentTimelineStep,
+} from '../../components/shared';
+import {
+  getCaseExplainability,
+  getDemoScenarioIds,
+  getEvalMetrics,
+  getSeedMeta,
+} from '../../services/dataRepo';
+
+export default function AdminTracesPage() {
+  const scenarios = useMemo(() => getDemoScenarioIds(), []);
+  const evalMetrics = useMemo(() => getEvalMetrics(), []);
+  const seedMeta = useMemo(() => getSeedMeta(), []);
+
+  const [selectedId, setSelectedId] = useState<string>(scenarios.sensitive);
+  const [searchInput, setSearchInput] = useState<string>(scenarios.sensitive);
+
+  const explainability = useMemo(() => getCaseExplainability(selectedId), [selectedId]);
+
+  const scenarioButtons = [
+    { id: scenarios.sensitive, label: 'Sensitive + Protected' },
+    { id: scenarios.routine, label: 'Routine Water Supply' },
+    { id: scenarios.duplicateCluster, label: 'Duplicate Cluster' },
+    { id: scenarios.slaBreach, label: 'SLA Breach' },
+    { id: scenarios.resolved, label: 'Resolved Closure Gate' },
+  ];
+
+  const timelineSteps: AgentTimelineStep[] = useMemo(() => {
+    if (!explainability) return [];
+    return explainability.agent_steps.map((s, idx) => ({
+      id: `${explainability.grievance_id}-step-${idx}`,
+      agentName: s.actor,
+      action: s.step,
+      status: s.status === 'gated' ? 'blocked' : 'completed',
+      durationMs: s.latency_ms,
+      rationale: s.summary,
+      outputLabel: s.status === 'gated' ? 'Mandatory Human Review' : 'Completed',
+    }));
+  }, [explainability]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = searchInput.trim();
+    if (trimmed) {
+      setSelectedId(trimmed);
+    }
+  };
+
+  return (
+    <RequireRole allowedRoles={['admin', 'officer']}>
+      <OfficerLayout
+        title="AI Evaluation & Sample Traces"
+        subtitle="Synthetic evaluation benchmarks, policy safety compliance, and per-case advisory AI traces"
+      >
+        {/* Synthetic Evaluation Notice */}
+        <section
+          aria-label="Synthetic Evaluation Notice"
+          className="rounded-2xl border border-blue-200 bg-blue-50 p-4 flex items-start gap-3"
+        >
+          <SparklesIcon className="w-5 h-5 text-[#0B2545] shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="text-xs sm:text-sm text-[#0B2545] space-y-1">
+            <p className="font-bold">
+              Synthetic Evaluation & Sample Traces • Advisory Recommendations Only
+            </p>
+            <p className="text-slate-700">{evalMetrics.data_origin_note}</p>
+          </div>
+        </section>
+
+        {/* Evaluation Metrics Grid */}
+        <section aria-label="Evaluation Metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-slate-600">Human Review Compliance</p>
+              <ShieldCheckIcon className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+            </div>
+            <p className="text-2xl font-extrabold text-emerald-800 tabular-nums">
+              {evalMetrics.human_review_compliance_pct}%
+            </p>
+            <p className="text-xs text-slate-600 tabular-nums">
+              {evalMetrics.sensitive_ai_auto_closed_count} sensitive AI auto-closed (of{' '}
+              {evalMetrics.sensitive_cases})
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-slate-600">Demo SLA Within Target</p>
+              <ChartBarIcon className="w-4 h-4 text-[#0B2545]" aria-hidden="true" />
+            </div>
+            <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
+              {evalMetrics.sla_within_target_pct}%
+            </p>
+            <p className="text-xs text-slate-600 tabular-nums">
+              Avg resolution: {evalMetrics.avg_resolution_days}d (Demo SLA)
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1">
+            <p className="text-xs font-semibold text-slate-600">Category Accuracy (Synthetic)</p>
+            <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
+              {evalMetrics.category_accuracy_demo_pct}%
+            </p>
+            <p className="text-xs text-slate-600">
+              Priority precision: {evalMetrics.priority_precision_demo_pct}% (Demo)
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1">
+            <p className="text-xs font-semibold text-slate-600">Dataset & Incident Volume</p>
+            <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
+              {evalMetrics.total_cases}
+            </p>
+            <p className="text-xs text-slate-600 tabular-nums">
+              {evalMetrics.open_cases} open • {evalMetrics.active_incidents_count} active incidents
+            </p>
+          </div>
+        </section>
+
+        {/* Seed Integrity Strip */}
+        <section
+          aria-label="Seed Integrity Summary"
+          className="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700"
+        >
+          <span>
+            <strong>Seed Pack:</strong> {seedMeta.counts.categories} categories •{' '}
+            {seedMeta.counts.departments} departments • {seedMeta.counts.history} history rows •{' '}
+            {seedMeta.counts.talukas} talukas
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
+            <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true" />
+            Policy Anomalies: {seedMeta.policyAnomalyCount}
+          </span>
+        </section>
+
+        {/* Sample Trace Selector */}
+        <section
+          aria-label="Sample Trace Selector"
+          className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-slate-600 mr-1">
+                Sample Scenarios:
+              </span>
+              {scenarioButtons.map((btn) => (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(btn.id);
+                    setSearchInput(btn.id);
+                  }}
+                  aria-pressed={selectedId === btn.id}
+                  className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    selectedId === btn.id
+                      ? 'bg-[#0B2545] text-white border-[#0B2545]'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+
+            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
+              <div className="relative">
+                <MagnifyingGlassIcon
+                  className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Enter Grievance ID..."
+                  aria-label="Lookup Grievance ID for sample trace"
+                  className="min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-300 font-mono text-xs sm:text-sm text-slate-900 focus:border-[#0B2545]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+              >
+                Inspect Trace
+              </button>
+            </form>
+          </div>
+        </section>
+
+        {/* Trace Detail */}
+        {!explainability ? (
+          <EmptyState
+            title="Case trace not found"
+            description={`No synthetic or session grievance matched "${selectedId}". Try one of the sample scenario buttons above.`}
+            actionLabel="Load Sensitive Sample"
+            onAction={() => {
+              setSelectedId(scenarios.sensitive);
+              setSearchInput(scenarios.sensitive);
+            }}
+          />
+        ) : (
+          <div className="space-y-5">
+            {/* Explainability Header Card */}
+            <section
+              aria-label="Case Trace Summary"
+              className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-2xs"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-sm font-extrabold text-[#0B2545]">
+                      {explainability.grievance_id}
+                    </span>
+                    <AiSuggestionLabel text="Sample Trace • AI suggestion" />
+                    <PolicyBadge
+                      sensitive={explainability.policy_flags.sensitive}
+                      identityHiding={explainability.policy_flags.identity_hiding}
+                      needsReview={!explainability.policy_flags.auto_resolution_allowed}
+                      compact
+                    />
+                  </div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                    {explainability.category_id}: {explainability.subcategory} ({explainability.category})
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-700">
+                    Recommended Dept: <strong>{explainability.recommended_department_name}</strong> (
+                    <span className="font-mono">{explainability.recommended_department_id}</span>) •
+                    Priority: <strong>{explainability.recommended_priority}</strong>
+                  </p>
+                </div>
+
+                <div className="w-full sm:w-56">
+                  <ConfidenceMeter
+                    confidence={explainability.confidence_score}
+                    label="Sample Classifier Confidence"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
+                <p className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                  Advisory Rationale (Sample)
+                </p>
+                <p className="text-sm text-slate-800">{explainability.rationale}</p>
+                {explainability.matched_keywords.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-xs font-semibold text-slate-600">Matched tokens:</span>
+                    {explainability.matched_keywords.map((kw) => (
+                      <span
+                        key={kw}
+                        className="px-2 py-0.5 rounded-md bg-white border border-slate-200 font-mono text-xs text-slate-700"
+                      >
+                        {kw}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Agent Timeline */}
+            <AgentTimeline
+              steps={timelineSteps}
+              title="Sample Agent Pipeline Trace"
+              sampleNotice="Sample trace • AI outputs are advisory recommendations only"
+              defaultExpanded
+            />
+
+            {/* Supporting Historical Evidence */}
+            <section aria-label="Sample Historical Evidence" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-[#0B2545]">
+                  Supporting Historical Precedents (Sample Evidence)
+                </h3>
+                <span className="text-xs text-slate-600">
+                  Retrieved from synthetic history • Supporting evidence only
+                </span>
+              </div>
+
+              {explainability.similar_cases.length === 0 ? (
+                <EmptyState
+                  title="No similar historical precedents"
+                  description="No matching synthetic history rows exceeded the similarity threshold for this case."
+                />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {explainability.similar_cases.map((sim) => (
+                    <EvidenceCard
+                      key={sim.grievance_id}
+                      caseId={sim.grievance_id}
+                      title={sim.subcategory}
+                      category={sim.category_id}
+                      location={sim.broad_location_taluka}
+                      status={sim.status}
+                      similarityScore={sim.similarity_score}
+                      summary={sim.resolution_text}
+                      to={`/officer/cases/${encodeURIComponent(sim.grievance_id)}`}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </OfficerLayout>
+    </RequireRole>
+  );
+}

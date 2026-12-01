@@ -6,6 +6,7 @@ export interface LandingHeroTranslation {
   subtitle: string;
   primaryCta: string;
   secondaryCta: string;
+  trustLine: string;
   keyFeaturesTitle: string;
   features: {
     file: { title: string; description: string };
@@ -28,6 +29,7 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
       "File your grievances and track their status with ease. Let's build a more responsive and accountable government together.",
     primaryCta: 'File a Grievance',
     secondaryCta: 'Track Your Grievance',
+    trustLine: 'Replies are sent in your selected language',
     keyFeaturesTitle: 'Key Features',
     features: {
       file: {
@@ -51,6 +53,7 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
       'अपनी शिकायतें आसानी से दर्ज करें और उनकी स्थिति ट्रैक करें। आइए मिलकर एक अधिक संवेदनशील और जवाबदेह प्रशासन का निर्माण करें।',
     primaryCta: 'शिकायत दर्ज करें',
     secondaryCta: 'शिकायत ट्रैक करें',
+    trustLine: 'उत्तर आपकी चुनी हुई भाषा में भेजे जाते हैं',
     keyFeaturesTitle: 'प्रमुख विशेषताएँ',
     features: {
       file: {
@@ -74,6 +77,7 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
       'तुमच्या तक्रारी सहज दाखल करा आणि त्यांची सद्यस्थिती तपासा. चला एकत्र येऊन अधिक संवेदनशील आणि उत्तरदायी शासन घडवूया.',
     primaryCta: 'तक्रार दाखल करा',
     secondaryCta: 'तक्रार ट्रॅक करा',
+    trustLine: 'उत्तरे तुमच्या निवडलेल्या भाषेत पाठवली जातात',
     keyFeaturesTitle: 'प्रमुख वैशिष्ट्ये',
     features: {
       file: {

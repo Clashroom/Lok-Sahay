@@ -7,6 +7,106 @@ export const TRACKER_SETTINGS = {
 } as const;
 
 export const DEPARTMENT_LOCALIZATIONS: Record<string, Record<LanguageCode, string>> = {
+  D001: {
+    en: 'Public Works Department',
+    hi: 'लोक निर्माण विभाग',
+    mr: 'सार्वजनिक बांधकाम विभाग',
+  },
+  D002: {
+    en: 'Water Supply Department',
+    hi: 'जल आपूर्ति विभाग',
+    mr: 'पाणी पुरवठा विभाग',
+  },
+  D003: {
+    en: 'Sanitation Department',
+    hi: 'स्वच्छता विभाग',
+    mr: 'स्वच्छता व घनकचरा विभाग',
+  },
+  D004: {
+    en: 'Public Health Department',
+    hi: 'जन स्वास्थ्य विभाग',
+    mr: 'सार्वजनिक आरोग्य विभाग',
+  },
+  D005: {
+    en: 'Electricity Distribution Department',
+    hi: 'विद्युत वितरण विभाग',
+    mr: 'विद्युत वितरण विभाग',
+  },
+  D006: {
+    en: 'Revenue Department',
+    hi: 'राजस्व विभाग',
+    mr: 'महसूल विभाग',
+  },
+  D007: {
+    en: 'Rural Development Department',
+    hi: 'ग्रामीण विकास विभाग',
+    mr: 'ग्रामविकास विभाग',
+  },
+  D008: {
+    en: 'Municipal Administration',
+    hi: 'नगर प्रशासन विभाग',
+    mr: 'नगर प्रशासन विभाग',
+  },
+  D009: {
+    en: 'Women and Child Development Department',
+    hi: 'महिला एवं बाल विकास विभाग',
+    mr: 'महिला व बाल विकास विभाग',
+  },
+  D010: {
+    en: 'Social Justice Department',
+    hi: 'सामाजिक न्याय विभाग',
+    mr: 'सामाजिक न्याय विभाग',
+  },
+  D011: {
+    en: 'Education Department',
+    hi: 'शिक्षा विभाग',
+    mr: 'शिक्षण विभाग',
+  },
+  D012: {
+    en: 'Transport Department',
+    hi: 'परिवहन विभाग',
+    mr: 'परिवहन विभाग',
+  },
+  D013: {
+    en: 'Agriculture Department',
+    hi: 'कृषि विभाग',
+    mr: 'कृषी विभाग',
+  },
+  D014: {
+    en: 'Animal Husbandry Department',
+    hi: 'पशुपालन विभाग',
+    mr: 'पशुसंवर्धन विभाग',
+  },
+  D015: {
+    en: 'Food and Civil Supplies Department',
+    hi: 'खाद्य एवं नागरिक आपूर्ति विभाग',
+    mr: 'अन्न व नागरी पुरवठा विभाग',
+  },
+  D016: {
+    en: 'Police / Public Safety Liaison',
+    hi: 'पुलिस एवं जन सुरक्षा संपर्क प्रकोष्ठ',
+    mr: 'पोलीस व जनसुरक्षा संपर्क कक्ष',
+  },
+  D017: {
+    en: 'District Women Support Cell',
+    hi: 'जिला महिला सहायता प्रकोष्ठ',
+    mr: 'जिल्हा महिला सहाय्य कक्ष',
+  },
+  D018: {
+    en: 'District Child Protection Unit',
+    hi: 'जिला बाल संरक्षण इकाई',
+    mr: 'जिल्हा बाल संरक्षण कक्ष',
+  },
+  D019: {
+    en: 'Disaster Management Cell',
+    hi: 'आपदा प्रबंधन प्रकोष्ठ',
+    mr: 'आपत्ती व्यवस्थापन कक्ष',
+  },
+  D020: {
+    en: 'District Grievance Coordination Cell',
+    hi: 'जिला शिकायत समन्वय प्रकोष्ठ',
+    mr: 'जिल्हा तक्रार समन्वय कक्ष',
+  },
   'Water Supply': {
     en: 'Water Supply & Sewerage Board',
     hi: 'जल आपूर्ति एवं सीवरेज बोर्ड',

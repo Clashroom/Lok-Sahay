@@ -1,0 +1,105 @@
+{
+  "talukas": [
+    "Ardhapur",
+    "Bhokar",
+    "Biloli",
+    "Degloor",
+    "Dharmabad",
+    "Hadgaon",
+    "Himayatnagar",
+    "Kandhar",
+    "Kinwat",
+    "Loha",
+    "Mahur",
+    "Mudkhed",
+    "Mukhed",
+    "Naigaon",
+    "Nanded",
+    "Umri"
+  ],
+  "localitiesByTaluka": {
+    "Ardhapur": [
+      "Ardhapur Town",
+      "Lahan",
+      "Malegaon"
+    ],
+    "Bhokar": [
+      "Bhokar Town",
+      "Kinhi",
+      "Thara"
+    ],
+    "Biloli": [
+      "Biloli Town",
+      "Gunj",
+      "Kuntur"
+    ],
+    "Degloor": [
+      "Degloor Town",
+      "Hanegaon",
+      "Shirur"
+    ],
+    "Dharmabad": [
+      "Babulgaon",
+      "Dharmabad Town",
+      "Karkheli"
+    ],
+    "Hadgaon": [
+      "Hadgaon Town",
+      "Pimparkhed",
+      "Tamsa"
+    ],
+    "Himayatnagar": [
+      "Himayatnagar Town",
+      "Pathrad",
+      "Pota"
+    ],
+    "Kandhar": [
+      "Bahadarpura",
+      "Kandhar Town",
+      "Pangri"
+    ],
+    "Kinwat": [
+      "Dhanora",
+      "Islapur",
+      "Kinwat Town"
+    ],
+    "Loha": [
+      "Loha Town",
+      "Malgund",
+      "Sonkhed"
+    ],
+    "Mahur": [
+      "Anjankhed",
+      "Mahur Town",
+      "Wai"
+    ],
+    "Mudkhed": [
+      "Barad",
+      "Mudkhed Town",
+      "Mughat"
+    ],
+    "Mukhed": [
+      "Jamb",
+      "Mukhed Town",
+      "Ravi"
+    ],
+    "Naigaon": [
+      "Naigaon Town",
+      "Narsi",
+      "Rui"
+    ],
+    "Nanded": [
+      "CIDCO",
+      "Itwara",
+      "Shivaji Nagar",
+      "Taroda",
+      "Vazirabad",
+      "Wazirabad"
+    ],
+    "Umri": [
+      "Sindhi",
+      "Takli",
+      "Umri Town"
+    ]
+  }
+}

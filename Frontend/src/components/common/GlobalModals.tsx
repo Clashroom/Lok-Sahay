@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   XMarkIcon,
   ChevronDownIcon,
@@ -10,12 +10,16 @@ import {
   ShieldCheckIcon,
   UserCircleIcon,
   BuildingOffice2Icon,
-  CheckCircleIcon,
   InformationCircleIcon,
 } from '@heroicons/react/24/outline';
 import { useApp, type ModalType } from '../../context/AppContext';
 import { CONTACT_CHANNELS } from '../../config/siteConfig';
 import { LANDING_ROUTES } from '../../config/landingConfig';
+import {
+  LOCAL_PREVIEW_ACCOUNTS,
+  loginAsCitizen,
+  loginAsOfficer,
+} from '../../services/authSession';
 import { HelpCircleGovIcon } from '../icons/GovIcons';
 
 function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
@@ -33,7 +37,10 @@ function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
   );
 }
 
-function isValidCitizenInput(mobile: string, ticketRef: string): { valid: boolean; reason?: 'empty' | 'mobile' } {
+function isValidCitizenInput(
+  mobile: string,
+  ticketRef: string,
+): { valid: boolean; reason?: 'empty' | 'mobile' } {
   const m = mobile.trim();
   const tr = ticketRef.trim();
 
@@ -50,8 +57,7 @@ function isValidCitizenInput(mobile: string, ticketRef: string): { valid: boolea
     return { valid: true };
   }
 
-  // Ticket reference provided without mobile
-  if (!/^LOK-\d{4}-\d+$/i.test(tr) && !/^LOK-[A-Z0-9-]+$/i.test(tr)) {
+  if (!/^(LOK|GRV)-[A-Z0-9-]+$/i.test(tr)) {
     return { valid: false, reason: 'empty' };
   }
   return { valid: true };
@@ -59,6 +65,7 @@ function isValidCitizenInput(mobile: string, ticketRef: string): { valid: boolea
 
 function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
   const { closeModal, t } = useApp();
+  const navigate = useNavigate();
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [loginTab, setLoginTab] = useState<'citizen' | 'officer'>('citizen');
   const [mobile, setMobile] = useState('');
@@ -67,7 +74,6 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
   const [otpRequested, setOtpRequested] = useState(false);
   const [officerId, setOfficerId] = useState('');
   const [password, setPassword] = useState('');
-  const [loginSuccess, setLoginSuccess] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -148,9 +154,16 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
 
   const handleCitizenSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (validateCitizenForm()) {
-      setLoginSuccess(true);
-    }
+    if (!validateCitizenForm()) return;
+
+    const cleanTicket = ticketRef.trim().toUpperCase();
+    loginAsCitizen(cleanTicket || undefined, mobile.trim() || undefined);
+    closeModal();
+    navigate(
+      cleanTicket
+        ? `${LANDING_ROUTES.tracker}?id=${encodeURIComponent(cleanTicket)}`
+        : LANDING_ROUTES.tracker,
+    );
   };
 
   const handleOfficerSubmit = (e: FormEvent) => {
@@ -160,7 +173,16 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       return;
     }
     setLoginError(null);
-    setLoginSuccess(true);
+
+    const normalized = officerId.trim().toUpperCase();
+    const matched = LOCAL_PREVIEW_ACCOUNTS.find((acct) => acct.id.toUpperCase() === normalized);
+    const session = loginAsOfficer(
+      normalized,
+      matched?.role ?? (normalized.startsWith('ADM') ? 'admin' : 'officer'),
+      matched?.department_id,
+    );
+    closeModal();
+    navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
   };
 
   const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -168,7 +190,6 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       e.preventDefault();
       const next = loginTab === 'citizen' ? 'officer' : 'citizen';
       setLoginTab(next);
-      setLoginSuccess(false);
       setLoginError(null);
       if (next === 'citizen') {
         citizenTabRef.current?.focus();
@@ -449,7 +470,6 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   onKeyDown={handleTabKeyDown}
                   onClick={() => {
                     setLoginTab('citizen');
-                    setLoginSuccess(false);
                     setLoginError(null);
                   }}
                   className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
@@ -471,7 +491,6 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   onKeyDown={handleTabKeyDown}
                   onClick={() => {
                     setLoginTab('officer');
-                    setLoginSuccess(false);
                     setLoginError(null);
                   }}
                   className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
@@ -496,32 +515,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                 </div>
               )}
 
-              {loginSuccess ? (
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3">
-                  <div className="flex items-start gap-2.5 text-emerald-900">
-                    <CheckCircleIcon className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-                    <p className="text-sm font-medium leading-relaxed">
-                      {t.modals.login.demoSuccessMessage}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2.5 pt-1">
-                    <Link
-                      to={LANDING_ROUTES.intake}
-                      onClick={closeModal}
-                      className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold transition-colors"
-                    >
-                      {t.nav.fileGrievance}
-                    </Link>
-                    <Link
-                      to={LANDING_ROUTES.tracker}
-                      onClick={closeModal}
-                      className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#163B6B] text-white text-xs font-bold transition-colors"
-                    >
-                      {t.nav.trackStatus}
-                    </Link>
-                  </div>
-                </div>
-              ) : loginTab === 'citizen' ? (
+              {loginTab === 'citizen' ? (
                 <form
                   id="login-panel-citizen"
                   role="tabpanel"
@@ -618,6 +612,30 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   className="space-y-3.5"
                   noValidate
                 >
+                  {/* Quick-fill Local Preview Accounts */}
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-slate-600">
+                      Demo Accounts (passkey: demo)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {LOCAL_PREVIEW_ACCOUNTS.map((acct) => (
+                        <button
+                          key={acct.id}
+                          type="button"
+                          onClick={() => {
+                            setOfficerId(acct.id);
+                            setPassword(acct.passwordHint);
+                            setLoginError(null);
+                          }}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
+                        >
+                          <span className="font-mono">{acct.id}</span>
+                          <span className="text-slate-600 uppercase">({acct.role})</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <div>
                     <label
                       htmlFor="login-officer-id"

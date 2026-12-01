@@ -1,0 +1,263 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  MagnifyingGlassIcon,
+  ShieldCheckIcon,
+  FunnelIcon,
+} from '@heroicons/react/24/outline';
+import OfficerLayout from '../../components/layout/OfficerLayout';
+import {
+  AccessibleDataTable,
+  EmptyState,
+  PolicyBadge,
+  RequireRole,
+  type ColumnDef,
+} from '../../components/shared';
+import { getAuditLog } from '../../services/dataRepo';
+import type { AuditLogEntry } from '../../types/domain';
+
+const ACTION_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'ALL', label: 'All Actions' },
+  { value: 'APPROVE_ROUTING', label: 'Approve Routing' },
+  { value: 'OVERRIDE_CLASSIFICATION', label: 'Override Classification' },
+  { value: 'RESOLVE_CASE', label: 'Resolve Case' },
+  { value: 'REASSIGN_DEPT', label: 'Reassign Department' },
+  { value: 'CONFIRM_INCIDENT', label: 'Confirm Incident' },
+  { value: 'SPLIT_INCIDENT', label: 'Split Incident' },
+  { value: 'MERGE_INCIDENT', label: 'Merge Incident' },
+  { value: 'CITIZEN_CONFIRM_CLOSURE', label: 'Citizen Confirm Closure' },
+  { value: 'CITIZEN_REOPEN_CASE', label: 'Citizen Reopen Case' },
+  { value: 'INTAKE_SUBMIT', label: 'Intake Submit' },
+  { value: 'DEMO_CLOCK_RESET', label: 'Demo Clock Reset' },
+];
+
+export default function AdminAuditPage() {
+  const [search, setSearch] = useState('');
+  const [actionFilter, setActionFilter] = useState('ALL');
+  const [sensitiveOnly, setSensitiveOnly] = useState(false);
+
+  const entries = useMemo(() => getAuditLog(), []);
+
+  const filteredEntries = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return entries.filter((entry) => {
+      if (actionFilter !== 'ALL' && entry.action !== actionFilter) return false;
+      if (sensitiveOnly && !entry.sensitive_flag) return false;
+      if (!q) return true;
+      return (
+        entry.audit_id.toLowerCase().includes(q) ||
+        entry.actor_id.toLowerCase().includes(q) ||
+        entry.target_id.toLowerCase().includes(q) ||
+        (entry.department_id ?? '').toLowerCase().includes(q) ||
+        (entry.category_id ?? '').toLowerCase().includes(q) ||
+        entry.details_summary.toLowerCase().includes(q)
+      );
+    });
+  }, [entries, search, actionFilter, sensitiveOnly]);
+
+  const formatTimestamp = (iso: string) => {
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return iso;
+    return parsed.toLocaleString('en-IN', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+  };
+
+  const renderTargetLink = (entry: AuditLogEntry) => {
+    if (entry.target_type === 'case') {
+      return (
+        <Link
+          to={`/officer/cases/${encodeURIComponent(entry.target_id)}`}
+          className="font-mono text-xs font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+        >
+          {entry.target_id}
+        </Link>
+      );
+    }
+    if (entry.target_type === 'incident') {
+      return (
+        <Link
+          to={`/officer/incidents/${encodeURIComponent(entry.target_id)}`}
+          className="font-mono text-xs font-bold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+        >
+          {entry.target_id}
+        </Link>
+      );
+    }
+    return <span className="font-mono text-xs font-semibold text-slate-700">{entry.target_id}</span>;
+  };
+
+  // CRITICAL: Never show complaint text in the Audit Log table — strictly metadata columns.
+  const columns: ColumnDef<AuditLogEntry>[] = [
+    {
+      key: 'timestamp',
+      header: 'Timestamp & Audit ID',
+      render: (entry) => (
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold text-slate-900 tabular-nums">
+            {formatTimestamp(entry.timestamp)}
+          </p>
+          <p className="font-mono text-[11px] text-slate-600">{entry.audit_id}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'actor',
+      header: 'Actor',
+      render: (entry) => (
+        <div className="space-y-0.5">
+          <p className="font-mono text-xs font-bold text-slate-900">{entry.actor_id}</p>
+          <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold uppercase">
+            {entry.actor_role}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: 'action',
+      header: 'Action',
+      render: (entry) => (
+        <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-blue-50 text-[#0B2545] border border-blue-200 font-mono text-xs font-bold">
+          {entry.action}
+        </span>
+      ),
+    },
+    {
+      key: 'target',
+      header: 'Target',
+      render: (entry) => (
+        <div className="space-y-0.5">
+          {renderTargetLink(entry)}
+          <p className="text-[11px] text-slate-600 uppercase font-semibold">{entry.target_type}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'routing',
+      header: 'Dept / Category',
+      render: (entry) => (
+        <div className="space-y-0.5 font-mono text-xs text-slate-700">
+          <p>{entry.department_id ?? '—'}</p>
+          <p className="text-slate-600">{entry.category_id ?? '—'}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'policy',
+      header: 'Policy',
+      render: (entry) =>
+        entry.sensitive_flag ? (
+          <PolicyBadge sensitive compact />
+        ) : (
+          <span className="text-xs text-slate-600">Standard</span>
+        ),
+    },
+    {
+      key: 'summary',
+      header: 'Metadata Summary',
+      render: (entry) => <p className="text-xs text-slate-700 max-w-xs">{entry.details_summary}</p>,
+    },
+  ];
+
+  return (
+    <RequireRole allowedRoles={['admin', 'officer']}>
+      <OfficerLayout
+        title="Metadata Audit Log"
+        subtitle="Immutable operational trail of routing, overrides, resolutions, incidents, and citizen closure gates"
+      >
+        {/* Metadata-Only Privacy Notice */}
+        <section
+          aria-label="Audit Privacy Guardrail"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 flex items-start gap-3"
+        >
+          <ShieldCheckIcon className="w-5 h-5 text-emerald-800 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="text-xs sm:text-sm text-emerald-950 space-y-0.5">
+            <p className="font-bold">Metadata-Only Audit Trail (Privacy-Preserving)</p>
+            <p className="text-emerald-900">
+              Complaint text, citizen names, and personal contact details are never stored or
+              displayed in the Audit Log table. Entries reflect synthetic demo actions and live
+              session operations.
+            </p>
+          </div>
+        </section>
+
+        {/* Filter Bar */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
+            <div className="relative flex-1 max-w-md">
+              <MagnifyingGlassIcon
+                className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by Audit ID, Target ID, Actor, Dept..."
+                aria-label="Search audit entries"
+                className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0B2545]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <FunnelIcon className="w-4 h-4 text-slate-600 shrink-0" aria-hidden="true" />
+              <label htmlFor="audit-action-filter" className="sr-only">
+                Filter by action type
+              </label>
+              <select
+                id="audit-action-filter"
+                value={actionFilter}
+                onChange={(e) => setActionFilter(e.target.value)}
+                className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800 bg-white focus:border-[#0B2545]"
+              >
+                {ACTION_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-4">
+            <label className="min-h-[44px] inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={sensitiveOnly}
+                onChange={(e) => setSensitiveOnly(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-[#C2410C] focus:ring-[#C2410C]"
+              />
+              <span>Sensitive Only</span>
+            </label>
+
+            <span className="text-xs font-bold text-slate-600 tabular-nums">
+              Showing {filteredEntries.length} of {entries.length}
+            </span>
+          </div>
+        </div>
+
+        {/* Audit Table */}
+        <AccessibleDataTable<AuditLogEntry>
+          columns={columns}
+          data={filteredEntries}
+          rowKey={(row) => row.audit_id}
+          caption="Metadata-Only Audit Log"
+          mobileTitle={(row) => `${row.action} • ${row.target_id}`}
+          emptyState={
+            <EmptyState
+              title="No matching audit entries"
+              description="Adjust your search query, action filter, or sensitive toggle."
+              actionLabel="Reset Filters"
+              onAction={() => {
+                setSearch('');
+                setActionFilter('ALL');
+                setSensitiveOnly(false);
+              }}
+            />
+          }
+        />
+      </OfficerLayout>
+    </RequireRole>
+  );
+}

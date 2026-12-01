@@ -1,0 +1,359 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  CheckCircleIcon,
+  ShieldExclamationIcon,
+  ArrowPathIcon,
+} from '@heroicons/react/24/outline';
+import OfficerLayout from '../../components/layout/OfficerLayout';
+import {
+  AiSuggestionLabel,
+  ConfidenceMeter,
+  EmptyState,
+  PolicyBadge,
+  RequireRole,
+  SlaProgress,
+  StatusBadge,
+} from '../../components/shared';
+import {
+  approveCase,
+  getDepartmentById,
+  getDepartments,
+  getHistoryCases,
+  reassignCase,
+} from '../../services/dataRepo';
+import { getSession } from '../../services/authSession';
+import type { HistoryCaseRow } from '../../types/domain';
+
+type ReviewTab = 'all' | 'sensitive' | 'low_confidence' | 'reopened';
+
+export default function ReviewQueuePage() {
+  const [activeTab, setActiveTab] = useState<ReviewTab>('all');
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [reassignTargetId, setReassignTargetId] = useState<string | null>(null);
+  const [reassignDeptId, setReassignDeptId] = useState<string>('D001');
+
+  const departments = useMemo(() => getDepartments(), []);
+  const session = getSession();
+  const actorId = session?.user_id ?? 'OFF-NANDED-01';
+
+  const allCases = useMemo(() => {
+    void refreshTick;
+    return getHistoryCases();
+  }, [refreshTick]);
+
+  const queueItems = useMemo(() => {
+    const openOrReview = allCases.filter(
+      (row) => row.status !== 'Closed' && row.status !== 'Resolved'
+    );
+
+    const isSensitive = (row: HistoryCaseRow) => row.sensitive || row.identity_hiding;
+    const isLowConf = (row: HistoryCaseRow) =>
+      typeof row.ai_confidence === 'number' && row.ai_confidence < 0.75;
+    const isReopened = (row: HistoryCaseRow) => row.status === 'Reopened';
+
+    const needsReview = openOrReview.filter(
+      (row) => isSensitive(row) || isLowConf(row) || isReopened(row) || row.status === 'Submitted' || row.status === 'Received'
+    );
+
+    if (activeTab === 'sensitive') return needsReview.filter(isSensitive);
+    if (activeTab === 'low_confidence') return needsReview.filter(isLowConf);
+    if (activeTab === 'reopened') return needsReview.filter(isReopened);
+    return needsReview;
+  }, [allCases, activeTab]);
+
+  const counts = useMemo(() => {
+    const openOrReview = allCases.filter(
+      (row) => row.status !== 'Closed' && row.status !== 'Resolved'
+    );
+    const needsReview = openOrReview.filter(
+      (row) =>
+        row.sensitive ||
+        row.identity_hiding ||
+        (typeof row.ai_confidence === 'number' && row.ai_confidence < 0.75) ||
+        row.status === 'Reopened' ||
+        row.status === 'Submitted' ||
+        row.status === 'Received'
+    );
+    return {
+      all: needsReview.length,
+      sensitive: needsReview.filter((r) => r.sensitive || r.identity_hiding).length,
+      low_confidence: needsReview.filter(
+        (r) => typeof r.ai_confidence === 'number' && r.ai_confidence < 0.75
+      ).length,
+      reopened: needsReview.filter((r) => r.status === 'Reopened').length,
+    };
+  }, [allCases]);
+
+  const handleApprove = (row: HistoryCaseRow) => {
+    const updated = approveCase(
+      row.grievance_id,
+      actorId,
+      'AI routing suggestion verified and approved by officer from Review Queue.'
+    );
+    if (updated) {
+      setRefreshTick((t) => t + 1);
+      setStatusMessage(
+        `Approved routing for ${row.grievance_id} (${row.subcategory}). Status updated to ${updated.status}.`
+      );
+    }
+  };
+
+  const handleReassignSubmit = (row: HistoryCaseRow) => {
+    const updated = reassignCase(row.grievance_id, reassignDeptId, undefined, actorId);
+    if (updated) {
+      setReassignTargetId(null);
+      setRefreshTick((t) => t + 1);
+      const dept = getDepartmentById(reassignDeptId);
+      setStatusMessage(
+        `Reassigned ${row.grievance_id} to ${dept?.department_name ?? reassignDeptId}.`
+      );
+    }
+  };
+
+  const tabs: Array<{ id: ReviewTab; label: string; count: number }> = [
+    { id: 'all', label: 'All Needs Review', count: counts.all },
+    { id: 'sensitive', label: 'Sensitive / Protected', count: counts.sensitive },
+    { id: 'low_confidence', label: 'Low-Confidence AI (<75%)', count: counts.low_confidence },
+    { id: 'reopened', label: 'Reopened / Escalated', count: counts.reopened },
+  ];
+
+  return (
+    <RequireRole allowedRoles={['officer', 'admin']}>
+      <OfficerLayout
+        title="Human-in-the-Loop Review Queue"
+        subtitle="Verify AI routing suggestions, handle sensitive/protected grievances, and triage reopened cases"
+      >
+        <div className="space-y-5">
+          {/* Policy Safeguard Banner */}
+          <div
+            role="note"
+            className="rounded-2xl border border-orange-200 bg-orange-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-3">
+              <ShieldExclamationIcon className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-[#9A3412]">
+                  Mandatory Human Officer Gate on Sensitive & Low-Confidence Cases
+                </p>
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  All AI classifications and priority tags are advisory recommendations only. AI auto-closure is permanently disabled on sensitive or identity-protected grievances.
+                </p>
+              </div>
+            </div>
+            <AiSuggestionLabel
+              text="AI Suggestion"
+              detail="Advisory routing"
+              tone="warning"
+              className="shrink-0"
+            />
+          </div>
+
+          {/* Live feedback banner */}
+          {statusMessage && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 flex items-center justify-between gap-3"
+            >
+              <span>{statusMessage}</span>
+              <button
+                type="button"
+                onClick={() => setStatusMessage(null)}
+                className="min-h-[44px] px-2 text-xs font-bold text-emerald-800 hover:underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* Filter Tabs */}
+          <div role="tablist" aria-label="Review queue categories" className="flex flex-wrap gap-2">
+            {tabs.map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold border transition-colors ${
+                    selected
+                      ? 'bg-[#0B2545] text-white border-[#0B2545]'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Queue Cards */}
+          {queueItems.length === 0 ? (
+            <EmptyState
+              title="No cases in this review queue"
+              description="All cases matching this filter have already been verified or resolved."
+              actionLabel="View All Cases"
+              actionTo="/officer"
+            />
+          ) : (
+            <div className="space-y-4">
+              {queueItems.slice(0, 30).map((row) => {
+                const dept = getDepartmentById(row.department_id);
+                const isProtected = row.sensitive || row.identity_hiding;
+                const confidence = row.ai_confidence ?? (isProtected ? 0.84 : 0.72);
+                const isReassigning = reassignTargetId === row.grievance_id;
+
+                return (
+                  <article
+                    key={row.grievance_id}
+                    className={`rounded-2xl border bg-white p-5 shadow-xs space-y-4 ${
+                      isProtected ? 'border-orange-300' : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                      <div className="space-y-2 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
+                            className="font-mono text-base font-extrabold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+                          >
+                            {row.grievance_id}
+                          </Link>
+                          <StatusBadge status={row.status} size="sm" />
+                          <PolicyBadge
+                            sensitive={row.sensitive}
+                            identityHiding={row.identity_hiding}
+                            needsReview={!isProtected}
+                            duplicate={Boolean(row.incident_id)}
+                            compact
+                          />
+                        </div>
+
+                        <p className="text-sm text-slate-800 leading-relaxed line-clamp-2">
+                          {row.complaint_text}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                          <span>
+                            <strong className="text-slate-800">AI Suggested Category:</strong>{' '}
+                            {row.category} — {row.subcategory}
+                          </span>
+                          <span>
+                            <strong className="text-slate-800">Department:</strong>{' '}
+                            {dept?.department_name ?? row.department_id}
+                          </span>
+                          <span>
+                            <strong className="text-slate-800">Location:</strong>{' '}
+                            {row.broad_location_locality}, {row.broad_location_taluka}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="w-full lg:w-64 shrink-0 space-y-3">
+                        <ConfidenceMeter
+                          confidence={confidence}
+                          label="AI Suggestion Confidence"
+                          threshold={75}
+                          compact
+                        />
+                        <SlaProgress
+                          slaHours={row.sla_days * 24}
+                          createdIso={row.submission_date}
+                          status={row.status}
+                          compact
+                        />
+                      </div>
+                    </div>
+
+                    {/* Inline Reassign Panel */}
+                    {isReassigning && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                        <div className="flex-1">
+                          <label
+                            htmlFor={`reassign-${row.grievance_id}`}
+                            className="block text-xs font-bold text-slate-700 mb-1"
+                          >
+                            Select Target Department
+                          </label>
+                          <select
+                            id={`reassign-${row.grievance_id}`}
+                            value={reassignDeptId}
+                            onChange={(e) => setReassignDeptId(e.target.value)}
+                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
+                          >
+                            {departments.map((d) => (
+                              <option key={d.department_id} value={d.department_id}>
+                                {d.department_id} — {d.department_name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleReassignSubmit(row)}
+                            className="min-h-[44px] px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-semibold"
+                          >
+                            Confirm Reassign
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReassignTargetId(null)}
+                            className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Footer */}
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-slate-600">
+                        {isProtected
+                          ? 'Protected case: requires human officer inspection & manual resolution'
+                          : 'AI routing recommendation ready for officer sign-off'}
+                      </span>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleApprove(row)}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors"
+                        >
+                          <CheckCircleIcon className="w-4 h-4" aria-hidden="true" />
+                          Approve AI Routing
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReassignTargetId(isReassigning ? null : row.grievance_id);
+                            setReassignDeptId(row.department_id);
+                          }}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs font-semibold transition-colors"
+                        >
+                          <ArrowPathIcon className="w-4 h-4" aria-hidden="true" />
+                          Reassign Dept
+                        </button>
+                        <Link
+                          to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
+                          className="min-h-[44px] inline-flex items-center px-3.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-semibold transition-colors"
+                        >
+                          Inspect & Override
+                        </Link>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </OfficerLayout>
+    </RequireRole>
+  );
+}

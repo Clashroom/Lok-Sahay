@@ -1,16 +1,55 @@
-import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ChevronDownIcon, ArrowRightOnRectangleIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { UserGovIcon } from '../icons/GovIcons';
 import { useApp } from '../../context/AppContext';
 import { LANDING_ROUTES } from '../../config/landingConfig';
+import { getSession, logout, subscribeSession } from '../../services/authSession';
+import type { UserSession } from '../../types/domain';
 import GlobalModals from './GlobalModals';
 import lokSahayIcon from '../../assets/lok-sahay-icon.png';
 import lokSahayWordmark from '../../assets/lok-sahay-wordmark.png';
 
 export default function MainNavbar() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { openModal, t } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [session, setSession] = useState<UserSession | null>(() => getSession());
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  const mobileUserMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => subscribeSession((next) => setSession(next)), []);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      const insideDesktop = userMenuRef.current?.contains(target);
+      const insideMobile = mobileUserMenuRef.current?.contains(target);
+      if (!insideDesktop && !insideMobile) {
+        setUserMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [userMenuOpen]);
+
+  const isStaffSession = Boolean(
+    session && session.authenticated && (session.role === 'officer' || session.role === 'admin'),
+  );
+
+  const deskPath = session?.role === 'admin' ? '/admin/policy' : '/officer';
 
   const routeLinks = [
     { label: t.nav.home, to: '/', isActive: pathname === '/' },
@@ -38,6 +77,67 @@ export default function MainNavbar() {
     { label: t.nav.faqs, onClick: handleFaqClick, key: 'faqs' },
     { label: t.nav.contactUs, onClick: () => openModal('contact'), key: 'contact' },
   ];
+
+  const handleLogout = () => {
+    setUserMenuOpen(false);
+    setMobileMenuOpen(false);
+    logout();
+    if (pathname.startsWith('/officer') || pathname.startsWith('/admin')) {
+      navigate('/');
+    }
+  };
+
+  const renderStaffUserMenu = (compact = false) => (
+    <div className="relative" ref={compact ? mobileUserMenuRef : userMenuRef}>
+      <button
+        type="button"
+        onClick={() => setUserMenuOpen((prev) => !prev)}
+        aria-expanded={userMenuOpen}
+        aria-haspopup="menu"
+        className={`min-h-[44px] flex items-center space-x-1.5 rounded-full bg-[#0B2545] text-white font-semibold hover:bg-[#16355C] transition-colors shadow-sm whitespace-nowrap cursor-pointer ${
+          compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'
+        }`}
+      >
+        <ShieldCheckIcon className="w-4 h-4 text-orange-300 shrink-0" aria-hidden="true" />
+        <span>Officer Desk</span>
+        <ChevronDownIcon
+          className={`w-3.5 h-3.5 text-slate-300 transition-transform ${
+            userMenuOpen ? 'rotate-180' : ''
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {userMenuOpen && (
+        <div
+          role="menu"
+          className="absolute right-0 mt-1.5 w-60 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50 text-sm"
+        >
+          <div className="px-3.5 py-2 border-b border-slate-100">
+            <p className="text-xs font-bold text-[#0B2545] truncate">{session?.display_name}</p>
+            <p className="text-xs text-slate-600 uppercase">{session?.role}</p>
+          </div>
+          <Link
+            to={deskPath}
+            role="menuitem"
+            onClick={() => setUserMenuOpen(false)}
+            className="min-h-[44px] flex items-center px-3.5 py-2 text-slate-800 hover:bg-slate-50 font-semibold"
+          >
+            Officer Desk
+          </Link>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={handleLogout}
+            className="w-full min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-left text-red-700 hover:bg-red-50 font-semibold cursor-pointer"
+          >
+            <ArrowRightOnRectangleIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Logout</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -96,27 +196,35 @@ export default function MainNavbar() {
               </button>
             ))}
 
-            {/* Login Button */}
-            <button
-              type="button"
-              onClick={() => openModal('login')}
-              className="min-h-[44px] flex items-center space-x-2 px-5 py-2 rounded-full border-[1.5px] border-[#0B2545] text-[#0B2545] font-semibold text-sm hover:bg-[#0B2545] hover:text-white transition-all duration-200 shadow-sm whitespace-nowrap cursor-pointer"
-            >
-              <UserGovIcon className="w-4 h-4" />
-              <span>{t.nav.login}</span>
-            </button>
+            {/* Login Button or Officer User Menu */}
+            {isStaffSession ? (
+              renderStaffUserMenu(false)
+            ) : (
+              <button
+                type="button"
+                onClick={() => openModal('login')}
+                className="min-h-[44px] flex items-center space-x-2 px-5 py-2 rounded-full border-[1.5px] border-[#0B2545] text-[#0B2545] font-semibold text-sm hover:bg-[#0B2545] hover:text-white transition-all duration-200 shadow-sm whitespace-nowrap cursor-pointer"
+              >
+                <UserGovIcon className="w-4 h-4" />
+                <span>{t.nav.login}</span>
+              </button>
+            )}
           </nav>
 
           {/* Mobile Controls */}
           <div className="lg:hidden flex items-center space-x-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => openModal('login')}
-              className="min-h-[44px] min-w-[44px] flex items-center space-x-1.5 px-3.5 py-2 rounded-full border border-[#0B2545] text-[#0B2545] hover:bg-[#0B2545] hover:text-white font-semibold text-xs transition-colors cursor-pointer"
-            >
-              <UserGovIcon className="w-4 h-4" />
-              <span>{t.nav.login}</span>
-            </button>
+            {isStaffSession ? (
+              renderStaffUserMenu(true)
+            ) : (
+              <button
+                type="button"
+                onClick={() => openModal('login')}
+                className="min-h-[44px] min-w-[44px] flex items-center space-x-1.5 px-3.5 py-2 rounded-full border border-[#0B2545] text-[#0B2545] hover:bg-[#0B2545] hover:text-white font-semibold text-xs transition-colors cursor-pointer"
+              >
+                <UserGovIcon className="w-4 h-4" />
+                <span>{t.nav.login}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
