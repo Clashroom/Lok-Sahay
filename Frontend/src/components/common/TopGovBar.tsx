@@ -1,91 +1,154 @@
-import { useState } from 'react';
-import { heroConfig } from '../../config/heroConfig';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDownIcon } from '@heroicons/react/24/outline';
 import { GlobeGovIcon } from '../icons/GovIcons';
+import { useApp, type FontSize } from '../../context/AppContext';
+import { LANGUAGE_OPTIONS } from '../../config/siteConfig';
 import flagIndia from '../../assets/flag-india.svg';
 
 export default function TopGovBar() {
-  const { topBar } = heroConfig;
-  const [selectedLang, setSelectedLang] = useState(topBar.currentLanguage);
+  const { language, setLanguage, fontSize, setFontSize, t } = useApp();
   const [isLangOpen, setIsLangOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement>(null);
+
+  const currentLanguageOption =
+    LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? LANGUAGE_OPTIONS[0];
+
+  const fontButtons: { size: FontSize; label: string; ariaLabel: string }[] = [
+    { size: 'sm', label: 'A-', ariaLabel: t.topBar.fontDecreaseLabel },
+    { size: 'md', label: 'A', ariaLabel: t.topBar.fontResetLabel },
+    { size: 'lg', label: 'A+', ariaLabel: t.topBar.fontIncreaseLabel },
+  ];
+
+  // Close language dropdown on outside click or Escape key
+  useEffect(() => {
+    if (!isLangOpen) return;
+
+    const handleClickOutside = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setIsLangOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsLangOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isLangOpen]);
 
   return (
-    <div className="bg-[#102E54] text-white text-xs py-1.5 px-4 sm:px-6 lg:px-10 xl:px-12 border-b border-[#1b3d6b] select-none shrink-0 w-full">
-      <div className="w-full flex flex-wrap items-center justify-between gap-2">
-        {/* Left: Indian Flag and National Identity */}
-        <div className="flex items-center space-x-2.5">
-          <img 
-            src={flagIndia} 
-            alt="Flag of India" 
-            className="w-4.5 h-3 object-cover rounded-[1px] shadow-sm border border-white/20"
+    <div className="relative z-50 bg-[#102E54] text-white text-xs py-1 px-4 sm:px-6 lg:px-10 xl:px-12 border-b border-[#1b3d6b] select-none shrink-0 w-full">
+      {/* Accessible Skip Link available at all breakpoints */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#0B2545] focus:text-white focus:font-semibold focus:shadow-lg focus:ring-2 focus:ring-white"
+      >
+        {t.topBar.skipToContent}
+      </a>
+
+      <div className="w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        {/* Left: Indian Flag and Official Portal Identity */}
+        <div className="flex items-center space-x-2.5 min-w-0 py-1">
+          <img
+            src={flagIndia}
+            alt="Flag of India"
+            className="w-5 h-3.5 object-cover rounded-[1px] shadow-sm border border-white/20 shrink-0"
           />
-          <div className="flex items-center space-x-1.5 text-[11px] sm:text-xs tracking-wide">
-            {topBar.countryNameHindi && (
-              <span className="font-medium text-slate-100">{topBar.countryNameHindi}</span>
-            )}
-            {topBar.countryNameHindi && topBar.countryNameEnglish && (
-              <span className="text-slate-400">|</span>
-            )}
-            <span className="text-slate-200">{topBar.countryNameEnglish}</span>
-          </div>
+          <span className="text-xs font-medium tracking-wide text-slate-100 truncate">
+            {t.topBar.brandTitle}
+          </span>
         </div>
 
-        {/* Right: Accessibility Controls & Language Selector */}
-        <div className="flex items-center space-x-3 text-[11px] sm:text-xs">
-          <a
-            href="#main-content"
-            className="hidden sm:inline-block text-slate-300 hover:text-white transition-colors"
-          >
-            {topBar.skipToContentText}
-          </a>
-          <span className="hidden sm:inline text-slate-500">|</span>
-
-          {/* Font Resizing Controls */}
-          <div className="flex items-center space-x-1.5 text-slate-300">
-            {topBar.fontSizes.map((size) => (
-              <button
-                key={size}
-                type="button"
-                className="px-1 hover:text-white font-medium hover:underline transition-colors focus:outline-none"
-                title={`Text size ${size}`}
-              >
-                {size}
-              </button>
-            ))}
-          </div>
-          <span className="text-slate-500">|</span>
-
+        {/* Right: Language Dropdown (left of A-/A/A+ so it never occludes Login) & Font Controls */}
+        <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 text-xs w-full sm:w-auto">
           {/* Language Selector Dropdown */}
-          <div className="relative">
+          <div className="relative z-50" ref={langMenuRef}>
             <button
               type="button"
-              onClick={() => setIsLangOpen(!isLangOpen)}
-              className="flex items-center space-x-1.5 text-slate-200 hover:text-white transition-colors focus:outline-none"
+              onClick={() => setIsLangOpen((prev) => !prev)}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center space-x-1.5 text-slate-100 hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-md px-2.5 py-1.5 cursor-pointer"
               aria-expanded={isLangOpen}
+              aria-haspopup="menu"
+              aria-label={t.topBar.languageLabel}
             >
-              <GlobeGovIcon className="w-3.5 h-3.5 text-slate-300" />
-              <span>{selectedLang}</span>
-              <span className="text-[9px] text-slate-400">▼</span>
+              <GlobeGovIcon className="w-4 h-4 text-slate-200 shrink-0" />
+              <span className="font-medium">{currentLanguageOption.nativeLabel}</span>
+              <ChevronDownIcon
+                className={`w-3.5 h-3.5 text-slate-300 transition-transform duration-150 ${
+                  isLangOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              />
             </button>
 
             {isLangOpen && (
-              <div className="absolute right-0 mt-1 w-36 bg-white text-slate-800 rounded-md shadow-lg py-1 border border-slate-200 z-50 text-xs">
-                {topBar.languages.map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => {
-                      setSelectedLang(lang.split(' ')[0]);
-                      setIsLangOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-1.5 hover:bg-slate-100 transition-colors ${
-                      selectedLang === lang.split(' ')[0] ? 'font-bold text-blue-900 bg-blue-50/60' : ''
-                    }`}
-                  >
-                    {lang}
-                  </button>
-                ))}
+              <div
+                role="menu"
+                aria-label={t.topBar.languageLabel}
+                className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-36 bg-white text-slate-900 rounded-lg shadow-xl py-1 border border-slate-200 z-50 text-xs"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => {
+                  const isSelected = language === opt.code;
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isSelected}
+                      onClick={() => {
+                        setLanguage(opt.code);
+                        setIsLangOpen(false);
+                      }}
+                      className={`w-full min-h-[44px] text-left px-3 py-2 hover:bg-slate-100 transition-colors flex items-center justify-between cursor-pointer ${
+                        isSelected ? 'font-bold text-[#0B2545] bg-blue-50/80' : 'font-medium'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {isSelected && (
+                        <span className="text-xs text-[#C2410C]" aria-hidden="true">
+                          ●
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
+          </div>
+
+          <span className="hidden sm:inline text-slate-400" aria-hidden="true">
+            |
+          </span>
+
+          {/* Font Resizing Controls */}
+          <div className="flex items-center space-x-1" role="group" aria-label="Text size controls">
+            {fontButtons.map((btn) => {
+              const isActive = fontSize === btn.size;
+              return (
+                <button
+                  key={btn.size}
+                  type="button"
+                  onClick={() => setFontSize(btn.size)}
+                  aria-pressed={isActive}
+                  aria-label={btn.ariaLabel}
+                  title={btn.ariaLabel}
+                  className={`min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 cursor-pointer ${
+                    isActive
+                      ? 'bg-white text-[#0B2545] shadow-xs font-bold'
+                      : 'text-slate-200 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

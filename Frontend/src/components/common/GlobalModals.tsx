@@ -1,0 +1,693 @@
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  XMarkIcon,
+  ChevronDownIcon,
+  PhoneIcon,
+  EnvelopeIcon,
+  ChatBubbleLeftRightIcon,
+  ExclamationTriangleIcon,
+  ShieldCheckIcon,
+  UserCircleIcon,
+  BuildingOffice2Icon,
+  CheckCircleIcon,
+  InformationCircleIcon,
+} from '@heroicons/react/24/outline';
+import { useApp, type ModalType } from '../../context/AppContext';
+import { CONTACT_CHANNELS } from '../../config/siteConfig';
+import { LANDING_ROUTES } from '../../config/landingConfig';
+import { HelpCircleGovIcon } from '../icons/GovIcons';
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  const selectors = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(',');
+  return Array.from(container.querySelectorAll<HTMLElement>(selectors)).filter(
+    (el) => !el.hasAttribute('hidden') && el.offsetParent !== null,
+  );
+}
+
+function isValidCitizenInput(mobile: string, ticketRef: string): { valid: boolean; reason?: 'empty' | 'mobile' } {
+  const m = mobile.trim();
+  const tr = ticketRef.trim();
+
+  if (!m && !tr) {
+    return { valid: false, reason: 'empty' };
+  }
+
+  if (m) {
+    const normalized = m.replace(/[\s\-()]/g, '');
+    const stripped = normalized.replace(/^(\+91|91|0)/, '');
+    if (!/^[6-9]\d{9}$/.test(stripped)) {
+      return { valid: false, reason: 'mobile' };
+    }
+    return { valid: true };
+  }
+
+  // Ticket reference provided without mobile
+  if (!/^LOK-\d{4}-\d+$/i.test(tr) && !/^LOK-[A-Z0-9-]+$/i.test(tr)) {
+    return { valid: false, reason: 'empty' };
+  }
+  return { valid: true };
+}
+
+function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
+  const { closeModal, t } = useApp();
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [loginTab, setLoginTab] = useState<'citizen' | 'officer'>('citizen');
+  const [mobile, setMobile] = useState('');
+  const [ticketRef, setTicketRef] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpRequested, setOtpRequested] = useState(false);
+  const [officerId, setOfficerId] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginSuccess, setLoginSuccess] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const citizenTabRef = useRef<HTMLButtonElement>(null);
+  const officerTabRef = useRef<HTMLButtonElement>(null);
+
+  // Focus first element on mount, trap Tab/Shift+Tab, handle Escape, and restore focus on unmount
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+
+    const focusTimer = window.setTimeout(() => {
+      const focusables = getFocusableElements(dialogRef.current);
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        dialogRef.current?.focus();
+      }
+    }, 0);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModal();
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        const focusables = getFocusableElements(dialogRef.current);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+
+        if (e.shiftKey) {
+          if (document.activeElement === first || !dialogRef.current?.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (
+          document.activeElement === last ||
+          !dialogRef.current?.contains(document.activeElement)
+        ) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, [closeModal]);
+
+  const validateCitizenForm = (): boolean => {
+    const check = isValidCitizenInput(mobile, ticketRef);
+    if (!check.valid) {
+      setLoginError(
+        check.reason === 'mobile'
+          ? t.modals.login.invalidMobileError
+          : t.modals.login.emptyCitizenError,
+      );
+      return false;
+    }
+    setLoginError(null);
+    return true;
+  };
+
+  const handleRequestOtp = () => {
+    if (validateCitizenForm()) {
+      setOtpRequested(true);
+    }
+  };
+
+  const handleCitizenSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (validateCitizenForm()) {
+      setLoginSuccess(true);
+    }
+  };
+
+  const handleOfficerSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!officerId.trim() || !password.trim()) {
+      setLoginError(t.modals.login.emptyOfficerError);
+      return;
+    }
+    setLoginError(null);
+    setLoginSuccess(true);
+  };
+
+  const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const next = loginTab === 'citizen' ? 'officer' : 'citizen';
+      setLoginTab(next);
+      setLoginSuccess(false);
+      setLoginError(null);
+      if (next === 'citizen') {
+        citizenTabRef.current?.focus();
+      } else {
+        officerTabRef.current?.focus();
+      }
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="global-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          closeModal();
+        }
+      }}
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden focus:outline-none"
+      >
+        {/* FAQs Modal */}
+        {modal === 'faqs' && (
+          <>
+            <div className="px-6 py-4 bg-[#102E54] text-white flex items-start justify-between gap-4 shrink-0">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                  <HelpCircleGovIcon className="w-5 h-5 text-orange-300" />
+                </div>
+                <div>
+                  <h2 id="global-modal-title" className="text-lg font-bold leading-snug">
+                    {t.modals.faqs.title}
+                  </h2>
+                  <p className="text-xs text-slate-200 mt-0.5">{t.modals.faqs.subtitle}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeModal}
+                aria-label={t.common.close}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-200 hover:text-white hover:bg-white/15 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 cursor-pointer"
+              >
+                <XMarkIcon className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-3">
+              {t.modals.faqs.items.map((item, idx) => {
+                const isOpen = openFaqIdx === idx;
+                return (
+                  <div
+                    key={idx}
+                    className={`rounded-xl border overflow-hidden transition-colors ${
+                      isOpen ? 'border-[#C2410C]/60 bg-white' : 'border-slate-200 bg-slate-50/60'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                      aria-expanded={isOpen}
+                      className="w-full min-h-[44px] px-4 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-slate-100/80 transition-colors cursor-pointer"
+                    >
+                      <span
+                        className={`text-sm font-bold leading-snug ${
+                          isOpen ? 'text-[#C2410C]' : 'text-[#0B2545]'
+                        }`}
+                      >
+                        {item.q}
+                      </span>
+                      <ChevronDownIcon
+                        className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180 text-[#C2410C]' : 'text-slate-600'
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="px-4 pb-3.5 pt-2 text-xs sm:text-sm text-slate-700 leading-relaxed border-t border-slate-200/70 bg-white">
+                        {item.a}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="min-h-[44px] px-5 py-2 rounded-lg bg-[#0B2545] hover:bg-[#163B6B] text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                {t.modals.faqs.closeBtn}
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* Contact Us / Helpdesk Modal */}
+        {modal === 'contact' && (
+          <>
+            <div className="px-6 py-4 bg-[#102E54] text-white flex items-start justify-between gap-4 shrink-0">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                  <PhoneIcon className="w-5 h-5 text-orange-300" />
+                </div>
+                <div>
+                  <h2 id="global-modal-title" className="text-lg font-bold leading-snug">
+                    {t.modals.contact.title}
+                  </h2>
+                  <p className="text-xs text-slate-200 mt-0.5">{t.modals.contact.subtitle}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeModal}
+                aria-label={t.common.close}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-200 hover:text-white hover:bg-white/15 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 cursor-pointer"
+              >
+                <XMarkIcon className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-3.5">
+              {/* Toll-Free Helpline */}
+              <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/70 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white border border-blue-200 text-[#0B2545] flex items-center justify-center shrink-0">
+                    <PhoneIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-[#0B2545]">
+                      {t.modals.contact.tollFreeLabel}
+                    </p>
+                    <p className="text-xs text-slate-600">{t.modals.contact.tollFreeHours}</p>
+                  </div>
+                </div>
+                <a
+                  href={CONTACT_CHANNELS.tollFreeHref}
+                  className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg text-sm sm:text-base font-extrabold text-[#0B2545] hover:text-[#C2410C] hover:bg-white/80 whitespace-nowrap transition-colors"
+                >
+                  {t.modals.contact.tollFreeNumber}
+                </a>
+              </div>
+
+              {/* WhatsApp Grievance Bot */}
+              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/60 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                    <ChatBubbleLeftRightIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">
+                      {t.modals.contact.whatsappLabel}
+                    </p>
+                    <p className="text-xs text-slate-600">{t.modals.contact.whatsappHint}</p>
+                  </div>
+                </div>
+                <a
+                  href={CONTACT_CHANNELS.whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg text-xs sm:text-sm font-bold text-emerald-800 hover:text-emerald-950 hover:bg-white/80 whitespace-nowrap transition-colors"
+                >
+                  {t.modals.contact.whatsappNumber}
+                </a>
+              </div>
+
+              {/* Email Support */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                    <EnvelopeIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">
+                      {t.modals.contact.emailLabel}
+                    </p>
+                    <p className="text-xs text-slate-600">{t.modals.contact.emailHint}</p>
+                  </div>
+                </div>
+                <a
+                  href={CONTACT_CHANNELS.emailHref}
+                  className="min-h-[44px] inline-flex items-center px-2 py-1 text-xs sm:text-sm font-bold text-[#1D4ED8] hover:underline break-all"
+                >
+                  {t.modals.contact.emailAddress}
+                </a>
+              </div>
+
+              {/* Emergency Escalation */}
+              <div className="p-4 rounded-xl border border-orange-200 bg-orange-50/80 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3 flex-1 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-white border border-orange-200 text-[#C2410C] flex items-center justify-center shrink-0">
+                    <ExclamationTriangleIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-orange-950">
+                      {t.modals.contact.emergencyLabel}
+                    </p>
+                    <p className="text-xs text-orange-900 mt-0.5">
+                      {t.modals.contact.emergencyDesc}
+                    </p>
+                  </div>
+                </div>
+                <a
+                  href={CONTACT_CHANNELS.emergencyHref}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs sm:text-sm font-extrabold whitespace-nowrap transition-colors"
+                >
+                  {t.modals.contact.emergencyNumber}
+                </a>
+              </div>
+            </div>
+
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="min-h-[44px] px-5 py-2 rounded-lg bg-[#0B2545] hover:bg-[#163B6B] text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                {t.modals.contact.closeBtn}
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* Citizen / Municipal Officer Login Modal */}
+        {modal === 'login' && (
+          <>
+            <div className="px-6 py-4 bg-[#102E54] text-white flex items-start justify-between gap-4 shrink-0">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                  <ShieldCheckIcon className="w-5 h-5 text-orange-300" />
+                </div>
+                <div>
+                  <h2 id="global-modal-title" className="text-lg font-bold leading-snug">
+                    {t.modals.login.title}
+                  </h2>
+                  <p className="text-xs text-slate-200 mt-0.5">{t.modals.login.subtitle}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeModal}
+                aria-label={t.common.close}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-200 hover:text-white hover:bg-white/15 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 cursor-pointer"
+              >
+                <XMarkIcon className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4">
+              {/* Offline / Local Preview Notice */}
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5">
+                <InformationCircleIcon className="w-5 h-5 text-amber-800 shrink-0 mt-0.5" />
+                <div className="text-xs leading-relaxed">
+                  <p className="font-bold text-amber-950">{t.modals.login.offlineNoticeTitle}</p>
+                  <p className="text-amber-900 mt-0.5">{t.modals.login.offlineNoticeBody}</p>
+                </div>
+              </div>
+
+              {/* Accessible Tabs */}
+              <div
+                role="tablist"
+                aria-label={t.modals.login.title}
+                className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200 gap-1"
+              >
+                <button
+                  ref={citizenTabRef}
+                  id="login-tab-citizen"
+                  type="button"
+                  role="tab"
+                  aria-selected={loginTab === 'citizen'}
+                  aria-controls="login-panel-citizen"
+                  onKeyDown={handleTabKeyDown}
+                  onClick={() => {
+                    setLoginTab('citizen');
+                    setLoginSuccess(false);
+                    setLoginError(null);
+                  }}
+                  className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    loginTab === 'citizen'
+                      ? 'bg-[#0B2545] text-white shadow-sm'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  <UserCircleIcon className="w-4 h-4 shrink-0" />
+                  <span>{t.modals.login.citizenTab}</span>
+                </button>
+                <button
+                  ref={officerTabRef}
+                  id="login-tab-officer"
+                  type="button"
+                  role="tab"
+                  aria-selected={loginTab === 'officer'}
+                  aria-controls="login-panel-officer"
+                  onKeyDown={handleTabKeyDown}
+                  onClick={() => {
+                    setLoginTab('officer');
+                    setLoginSuccess(false);
+                    setLoginError(null);
+                  }}
+                  className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                    loginTab === 'officer'
+                      ? 'bg-[#0B2545] text-white shadow-sm'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  <BuildingOffice2Icon className="w-4 h-4 shrink-0" />
+                  <span>{t.modals.login.officerTab}</span>
+                </button>
+              </div>
+
+              {loginError && (
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm font-semibold flex items-start gap-2"
+                >
+                  <ExclamationTriangleIcon className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              {loginSuccess ? (
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3">
+                  <div className="flex items-start gap-2.5 text-emerald-900">
+                    <CheckCircleIcon className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                    <p className="text-sm font-medium leading-relaxed">
+                      {t.modals.login.demoSuccessMessage}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2.5 pt-1">
+                    <Link
+                      to={LANDING_ROUTES.intake}
+                      onClick={closeModal}
+                      className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold transition-colors"
+                    >
+                      {t.nav.fileGrievance}
+                    </Link>
+                    <Link
+                      to={LANDING_ROUTES.tracker}
+                      onClick={closeModal}
+                      className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#163B6B] text-white text-xs font-bold transition-colors"
+                    >
+                      {t.nav.trackStatus}
+                    </Link>
+                  </div>
+                </div>
+              ) : loginTab === 'citizen' ? (
+                <form
+                  id="login-panel-citizen"
+                  role="tabpanel"
+                  aria-labelledby="login-tab-citizen"
+                  onSubmit={handleCitizenSubmit}
+                  className="space-y-3.5"
+                  noValidate
+                >
+                  <div>
+                    <label
+                      htmlFor="login-citizen-mobile"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      {t.modals.login.mobileLabel}
+                    </label>
+                    <input
+                      id="login-citizen-mobile"
+                      type="tel"
+                      value={mobile}
+                      onChange={(e) => {
+                        setMobile(e.target.value);
+                        if (loginError) setLoginError(null);
+                      }}
+                      placeholder={t.modals.login.mobilePlaceholder}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="login-citizen-ticket"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      {t.modals.login.ticketLabel}
+                    </label>
+                    <input
+                      id="login-citizen-ticket"
+                      type="text"
+                      value={ticketRef}
+                      onChange={(e) => {
+                        setTicketRef(e.target.value);
+                        if (loginError) setLoginError(null);
+                      }}
+                      placeholder={t.modals.login.ticketPlaceholder}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
+                    />
+                  </div>
+
+                  {otpRequested && (
+                    <div>
+                      <label
+                        htmlFor="login-citizen-otp"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        {t.modals.login.otpLabel}
+                      </label>
+                      <input
+                        id="login-citizen-otp"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={otp}
+                        onChange={(e) => setOtp(e.target.value)}
+                        placeholder={t.modals.login.otpPlaceholder}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm tracking-widest placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    {!otpRequested && (
+                      <button
+                        type="button"
+                        onClick={handleRequestOtp}
+                        className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#0B2545] text-[#0B2545] hover:bg-slate-50 text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                      >
+                        {t.modals.login.sendOtpBtn}
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                    >
+                      {t.modals.login.verifyBtn}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form
+                  id="login-panel-officer"
+                  role="tabpanel"
+                  aria-labelledby="login-tab-officer"
+                  onSubmit={handleOfficerSubmit}
+                  className="space-y-3.5"
+                  noValidate
+                >
+                  <div>
+                    <label
+                      htmlFor="login-officer-id"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      {t.modals.login.officerIdLabel}
+                    </label>
+                    <input
+                      id="login-officer-id"
+                      type="text"
+                      value={officerId}
+                      onChange={(e) => {
+                        setOfficerId(e.target.value);
+                        if (loginError) setLoginError(null);
+                      }}
+                      placeholder={t.modals.login.officerIdPlaceholder}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="login-officer-password"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      {t.modals.login.passwordLabel}
+                    </label>
+                    <input
+                      id="login-officer-password"
+                      type="password"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (loginError) setLoginError(null);
+                      }}
+                      placeholder={t.modals.login.passwordPlaceholder}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#163B6B] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                  >
+                    {t.modals.login.officerLoginBtn}
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={closeModal}
+                className="min-h-[44px] px-5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-sm font-semibold transition-colors cursor-pointer"
+              >
+                {t.modals.login.closeBtn}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function GlobalModals() {
+  const { activeModal } = useApp();
+  if (activeModal === 'none') {
+    return null;
+  }
+  return <GlobalModalContent key={activeModal} modal={activeModal} />;
+}

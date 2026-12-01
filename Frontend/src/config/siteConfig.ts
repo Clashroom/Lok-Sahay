@@ -1,0 +1,457 @@
+export type SiteLanguage = 'en' | 'hi' | 'mr';
+export type SiteFontSize = 'sm' | 'md' | 'lg';
+
+export interface FaqConfigItem {
+  q: string;
+  a: string;
+}
+
+export interface SiteTranslationSlice {
+  common: {
+    portalName: string;
+    portalTagline: string;
+    home: string;
+    backToHome: string;
+    close: string;
+    cancel: string;
+    languageName: string;
+  };
+  topBar: {
+    brandTitle: string;
+    skipToContent: string;
+    fontDecreaseLabel: string;
+    fontResetLabel: string;
+    fontIncreaseLabel: string;
+    languageLabel: string;
+  };
+  nav: {
+    home: string;
+    fileGrievance: string;
+    trackStatus: string;
+    faqs: string;
+    contactUs: string;
+    login: string;
+    openMenu: string;
+    closeMenu: string;
+  };
+  footer: {
+    brandTitle: string;
+    brandSubtitle: string;
+    quickLinksTitle: string;
+    helplineTitle: string;
+    helplineTollFree: string;
+    helplineHours: string;
+    accessibilityNote: string;
+    slogan: string;
+    copyright: string;
+  };
+  modals: {
+    faqs: {
+      title: string;
+      subtitle: string;
+      items: FaqConfigItem[];
+      closeBtn: string;
+    };
+    contact: {
+      title: string;
+      subtitle: string;
+      tollFreeLabel: string;
+      tollFreeHours: string;
+      tollFreeNumber: string;
+      whatsappLabel: string;
+      whatsappHint: string;
+      whatsappNumber: string;
+      emailLabel: string;
+      emailHint: string;
+      emailAddress: string;
+      emergencyLabel: string;
+      emergencyDesc: string;
+      emergencyNumber: string;
+      closeBtn: string;
+    };
+    login: {
+      title: string;
+      subtitle: string;
+      citizenTab: string;
+      officerTab: string;
+      mobileLabel: string;
+      mobilePlaceholder: string;
+      ticketLabel: string;
+      ticketPlaceholder: string;
+      otpLabel: string;
+      otpPlaceholder: string;
+      sendOtpBtn: string;
+      verifyBtn: string;
+      officerIdLabel: string;
+      officerIdPlaceholder: string;
+      passwordLabel: string;
+      passwordPlaceholder: string;
+      officerLoginBtn: string;
+      offlineNoticeTitle: string;
+      offlineNoticeBody: string;
+      demoSuccessMessage: string;
+      emptyCitizenError: string;
+      invalidMobileError: string;
+      emptyOfficerError: string;
+      closeBtn: string;
+    };
+  };
+}
+
+export const FONT_SCALE_PX: Record<SiteFontSize, string> = {
+  sm: '14px',
+  md: '16px',
+  lg: '20px',
+};
+
+export const LANGUAGE_OPTIONS: { code: SiteLanguage; label: string; nativeLabel: string }[] = [
+  { code: 'en', label: 'English', nativeLabel: 'English' },
+  { code: 'hi', label: 'हिन्दी', nativeLabel: 'हिन्दी' },
+  { code: 'mr', label: 'मराठी', nativeLabel: 'मराठी' },
+];
+
+export const CONTACT_CHANNELS = {
+  tollFreeHref: 'tel:18002330244',
+  whatsappHref: 'https://wa.me/919152289244',
+  emailHref: 'mailto:support@loksahay.gov.in',
+  emergencyHref: 'tel:112',
+} as const;
+
+export const SITE_SETTINGS = {
+  fontScalePx: FONT_SCALE_PX,
+  languageOptions: LANGUAGE_OPTIONS,
+  contactChannels: CONTACT_CHANNELS,
+} as const;
+
+export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
+  en: {
+    common: {
+      portalName: 'Lok Sahay',
+      portalTagline: 'Civic Grievance Redressal Portal',
+      home: 'Home',
+      backToHome: 'Back to Home',
+      close: 'Close',
+      cancel: 'Cancel',
+      languageName: 'English',
+    },
+    topBar: {
+      brandTitle: 'Lok Sahay • Civic Redressal Portal',
+      skipToContent: 'Skip to Main Content',
+      fontDecreaseLabel: 'Decrease text size',
+      fontResetLabel: 'Default text size',
+      fontIncreaseLabel: 'Increase text size',
+      languageLabel: 'Language',
+    },
+    nav: {
+      home: 'Home',
+      fileGrievance: 'File a Grievance',
+      trackStatus: 'Track Status',
+      faqs: 'FAQs',
+      contactUs: 'Contact Us',
+      login: 'Login',
+      openMenu: 'Open navigation menu',
+      closeMenu: 'Close navigation menu',
+    },
+    footer: {
+      brandTitle: 'Lok Sahay',
+      brandSubtitle: 'Intelligent Municipal & District Grievance Redressal System',
+      quickLinksTitle: 'Quick Navigation',
+      helplineTitle: '24×7 Citizen Helpdesk',
+      helplineTollFree: 'Toll-Free: 1800-233-0244',
+      helplineHours: 'Available Monday to Sunday (24×7)',
+      accessibilityNote: 'Accessible portal supporting English, हिन्दी & मराठी with text scaling.',
+      slogan: 'Satyameva Jayate • Responsive Governance for Every Citizen',
+      copyright: '© 2026 Lok Sahay Civic Redressal Portal. All rights reserved.',
+    },
+    modals: {
+      faqs: {
+        title: 'Frequently Asked Questions',
+        subtitle: 'Quick answers about filing, routing, and tracking civic grievances.',
+        items: [
+          {
+            q: 'How long does it take to resolve a grievance?',
+            a: 'Target resolution SLAs range from 12 hours (Critical vigilance/safety issues) and 24 hours (Water Supply) to 48 hours (Roads & Street Lighting), depending on urgency and department.',
+          },
+          {
+            q: 'Can I file a complaint in Marathi or Hindi, or by voice?',
+            a: 'Yes. You can switch languages anytime between English, हिन्दी, and मराठी, and submit either typed complaints or voice recordings.',
+          },
+          {
+            q: 'How does Anonymous Filing protect my identity?',
+            a: 'When Anonymous Mode is enabled, your name, phone number, and Aadhaar details are encrypted and withheld from ward-level field teams.',
+          },
+          {
+            q: 'What happens if my issue is marked Resolved without actual work?',
+            a: 'Our Citizen Closure Confirmation Gate requires your confirmation on the Tracker page. Selecting "No, Reopen Grievance" immediately escalates the ticket to the Executive Engineer.',
+          },
+        ],
+        closeBtn: 'Close',
+      },
+      contact: {
+        title: 'Citizen Helpdesk & Support',
+        subtitle: 'Reach our 24×7 municipal grievance assistance desk through any channel below:',
+        tollFreeLabel: 'Toll-Free Helpline',
+        tollFreeHours: 'Mon–Sun • 24×7 Assistance',
+        tollFreeNumber: '1800-233-0244',
+        whatsappLabel: 'WhatsApp Grievance Bot',
+        whatsappHint: 'Send text, photo, or voice note',
+        whatsappNumber: '+91 91522-89244',
+        emailLabel: 'Email Support',
+        emailHint: 'Official escalation & audit',
+        emailAddress: 'support@loksahay.gov.in',
+        emergencyLabel: 'Emergency Civic Control Room',
+        emergencyDesc: 'For urgent water main bursts, fallen power lines, or flood hazards',
+        emergencyNumber: '1916 / 112',
+        closeBtn: 'Close',
+      },
+      login: {
+        title: 'Portal Sign In',
+        subtitle: 'Access your citizen grievance history or municipal officer dashboard.',
+        citizenTab: 'Citizen Login',
+        officerTab: 'Municipal Officer',
+        mobileLabel: 'Registered Mobile Number',
+        mobilePlaceholder: 'e.g. +91 98XXXXXXXX',
+        ticketLabel: 'Or Reference Ticket ID',
+        ticketPlaceholder: 'e.g. LOK-2026-98124',
+        otpLabel: 'One-Time Password (OTP)',
+        otpPlaceholder: 'Enter 6-digit OTP',
+        sendOtpBtn: 'Request OTP',
+        verifyBtn: 'Continue as Citizen',
+        officerIdLabel: 'Officer Employee / Portal ID',
+        officerIdPlaceholder: 'e.g. PMC-JE-1042',
+        passwordLabel: 'Portal Passkey',
+        passwordPlaceholder: 'Enter portal password',
+        officerLoginBtn: 'Sign In to Officer Desk',
+        offlineNoticeTitle: 'Local Preview Mode',
+        offlineNoticeBody:
+          'Authentication services are in offline preview mode. You can file and track grievances directly without signing in.',
+        demoSuccessMessage:
+          'Preview login verified! Use File a Grievance or Track Status to test live local persistence.',
+        emptyCitizenError: 'Enter a registered 10-digit mobile number or a Ticket ID to continue.',
+        invalidMobileError: 'Please enter a valid 10-digit Indian mobile number.',
+        emptyOfficerError: 'Enter both your Officer Portal ID and passkey to sign in.',
+        closeBtn: 'Close',
+      },
+    },
+  },
+  hi: {
+    common: {
+      portalName: 'लोक सहाय',
+      portalTagline: 'नागरिक शिकायत निवारण पोर्टल',
+      home: 'होम',
+      backToHome: 'होम पेज पर जाएं',
+      close: 'बंद करें',
+      cancel: 'रद्द करें',
+      languageName: 'हिन्दी',
+    },
+    topBar: {
+      brandTitle: 'लोक सहाय • नागरिक शिकायत निवारण पोर्टल',
+      skipToContent: 'मुख्य सामग्री पर जाएं',
+      fontDecreaseLabel: 'फ़ॉन्ट आकार छोटा करें',
+      fontResetLabel: 'सामान्य फ़ॉन्ट आकार',
+      fontIncreaseLabel: 'फ़ॉन्ट आकार बड़ा करें',
+      languageLabel: 'भाषा',
+    },
+    nav: {
+      home: 'होम',
+      fileGrievance: 'शिकायत दर्ज करें',
+      trackStatus: 'स्थिति ट्रैक करें',
+      faqs: 'सामान्य प्रश्न',
+      contactUs: 'संपर्क करें',
+      login: 'लॉगिन',
+      openMenu: 'नेविगेशन मेनू खोलें',
+      closeMenu: 'नेविगेशन मेनू बंद करें',
+    },
+    footer: {
+      brandTitle: 'लोक सहाय',
+      brandSubtitle: 'स्मार्ट नगरपालिका एवं जिला शिकायत निवारण प्रणाली',
+      quickLinksTitle: 'त्वरित लिंक',
+      helplineTitle: '24×7 नागरिक हेल्पडेस्क',
+      helplineTollFree: 'टोल-फ्री: 1800-233-0244',
+      helplineHours: 'सोमवार से रविवार (24×7 उपलब्ध)',
+      accessibilityNote: 'अंग्रेजी, हिन्दी और मराठी भाषाओं तथा टेक्स्ट आकार नियंत्रण के साथ सुलभ पोर्टल।',
+      slogan: 'सत्यमेव जयते • हर नागरिक के लिए उत्तरदायी शासन',
+      copyright: '© 2026 लोक सहाय नागरिक शिकायत निवारण पोर्टल। सर्वाधिकार सुरक्षित।',
+    },
+    modals: {
+      faqs: {
+        title: 'अक्सर पूछे जाने वाले प्रश्न (FAQs)',
+        subtitle: 'शिकायत दर्ज करने, विभागीय आवंटन और ट्रैकिंग से जुड़े मुख्य प्रश्न।',
+        items: [
+          {
+            q: 'शिकायत के निवारण में कितना समय लगता है?',
+            a: 'तात्कालिकता के आधार पर लक्ष्य समयसीमा 12 घंटे (अति-संवेदनशील/सतर्कता), 24 घंटे (जल आपूर्ति) से लेकर 48 घंटे (सड़क व स्ट्रीट लाइट) तक होती है।',
+          },
+          {
+            q: 'क्या मैं मराठी या हिंदी में लिखकर या बोलकर शिकायत दर्ज कर सकता हूँ?',
+            a: 'हाँ। आप कभी भी अंग्रेजी, हिन्दी और मराठी के बीच भाषा बदल सकते हैं तथा लिखकर या आवाज रिकॉर्ड करके शिकायत दर्ज कर सकते हैं।',
+          },
+          {
+            q: 'गुमनाम शिकायत मोड मेरी पहचान कैसे सुरक्षित रखता है?',
+            a: 'गुमनाम मोड चालू करने पर आपका नाम, मोबाइल नंबर और आधार विवरण एन्क्रिप्टेड रहते हैं और क्षेत्रीय अधिकारियों को नहीं दिखाए जाते।',
+          },
+          {
+            q: 'यदि काम पूरा हुए बिना शिकायत को Resolved दिखाया जाए तो क्या करें?',
+            a: 'ट्रैकर पेज पर "नागरिक समापन पुष्टि गेट" मौजूद है। "नहीं, शिकायत पुनः खोलें" चुनने पर मामला तुरंत उच्च अधिकारी (कार्यपालन यंत्री) को भेज दिया जाता है।',
+          },
+        ],
+        closeBtn: 'बंद करें',
+      },
+      contact: {
+        title: 'नागरिक हेल्पडेस्क एवं सहायता',
+        subtitle: 'नीचे दिए गए किसी भी माध्यम से हमारी 24×7 नगर सहायता टीम से संपर्क करें:',
+        tollFreeLabel: 'टोल-फ्री हेल्पलाइन',
+        tollFreeHours: 'सोम–रवि • 24×7 सहायता',
+        tollFreeNumber: '1800-233-0244',
+        whatsappLabel: 'व्हाट्सएप शिकायत बॉट',
+        whatsappHint: 'संदेश, फोटो या वॉइस नोट भेजें',
+        whatsappNumber: '+91 91522-89244',
+        emailLabel: 'ईमेल सहायता',
+        emailHint: 'आधिकारिक एस्केलेशन एवं ऑडिट',
+        emailAddress: 'support@loksahay.gov.in',
+        emergencyLabel: 'आपातकालीन नागरिक नियंत्रण कक्ष',
+        emergencyDesc: 'मुख्य पाइपलाइन फटने, बिजली के तार गिरने या बाढ़ की आपात स्थिति के लिए',
+        emergencyNumber: '1916 / 112',
+        closeBtn: 'बंद करें',
+      },
+      login: {
+        title: 'पोर्टल लॉगिन',
+        subtitle: 'अपना नागरिक शिकायत इतिहास या नगर अधिकारी डैशबोर्ड खोलें।',
+        citizenTab: 'नागरिक लॉगिन',
+        officerTab: 'नगर अधिकारी',
+        mobileLabel: 'पंजीकृत मोबाइल नंबर',
+        mobilePlaceholder: 'उदा. +91 98XXXXXXXX',
+        ticketLabel: 'या टिकट आईडी दर्ज करें',
+        ticketPlaceholder: 'उदा. LOK-2026-98124',
+        otpLabel: 'वन-टाइम पासवर्ड (OTP)',
+        otpPlaceholder: '6 अंकों का OTP दर्ज करें',
+        sendOtpBtn: 'OTP भेजें',
+        verifyBtn: 'नागरिक के रूप में आगे बढ़ें',
+        officerIdLabel: 'अधिकारी कर्मचारी / पोर्टल आईडी',
+        officerIdPlaceholder: 'उदा. PMC-JE-1042',
+        passwordLabel: 'पोर्टल पासवर्ड',
+        passwordPlaceholder: 'पासवर्ड दर्ज करें',
+        officerLoginBtn: 'अधिकारी डेस्क में लॉगिन करें',
+        offlineNoticeTitle: 'ऑफ़लाइन प्रीव्यू मोड',
+        offlineNoticeBody:
+          'लॉगिन सेवा अभी प्रीव्यू मोड में है। आप बिना साइन-इन किए भी सीधे शिकायत दर्ज और ट्रैक कर सकते हैं।',
+        demoSuccessMessage:
+          'प्रीव्यू लॉगिन सत्यापित! लाइव लोकल स्टोरेज जांचने के लिए शिकायत दर्ज करें या ट्रैक करें।',
+        emptyCitizenError: 'आगे बढ़ने के लिए कृपया पंजीकृत मोबाइल नंबर या टिकट आईडी दर्ज करें।',
+        invalidMobileError: 'कृपया एक मान्य 10 अंकों का मोबाइल नंबर दर्ज करें।',
+        emptyOfficerError: 'साइन इन करने के लिए अधिकारी पोर्टल आईडी और पासवर्ड दोनों दर्ज करें।',
+        closeBtn: 'बंद करें',
+      },
+    },
+  },
+  mr: {
+    common: {
+      portalName: 'लोक सहाय',
+      portalTagline: 'नागरी तक्रार निवारण पोर्टल',
+      home: 'मुख्यपृष्ठ',
+      backToHome: 'मुख्यपृष्ठावर जा',
+      close: 'बंद करा',
+      cancel: 'रद्द करा',
+      languageName: 'मराठी',
+    },
+    topBar: {
+      brandTitle: 'लोक सहाय • नागरी तक्रार निवारण पोर्टल',
+      skipToContent: 'मुख्य मजकुराकडे जा',
+      fontDecreaseLabel: 'अक्षरे लहान करा',
+      fontResetLabel: 'सामान्य अक्षर आकार',
+      fontIncreaseLabel: 'अक्षरे मोठी करा',
+      languageLabel: 'भाषा',
+    },
+    nav: {
+      home: 'मुख्यपृष्ठ',
+      fileGrievance: 'तक्रार दाखल करा',
+      trackStatus: 'स्थिती तपासा',
+      faqs: 'नेहमीचे प्रश्न',
+      contactUs: 'संपर्क साधा',
+      login: 'लॉगिन',
+      openMenu: 'नेव्हिगेशन मेनू उघडा',
+      closeMenu: 'नेव्हिगेशन मेनू बंद करा',
+    },
+    footer: {
+      brandTitle: 'लोक सहाय',
+      brandSubtitle: 'स्मार्ट महानगरपालिका व जिल्हा तक्रार निवारण प्रणाली',
+      quickLinksTitle: 'महत्त्वाचे दुवे',
+      helplineTitle: '२४×७ नागरिक हेल्पडेस्क',
+      helplineTollFree: 'टोल-फ्री: 1800-233-0244',
+      helplineHours: 'सोमवार ते रविवार (२४ तास सेवा)',
+      accessibilityNote: 'मराठी, हिंदी आणि इंग्रजी भाषा तसेच अक्षर आकार नियंत्रणासह सुलभ पोर्टल.',
+      slogan: 'सत्यमेव जयते • प्रत्येक नागरिकासाठी जबाबदार प्रशासन',
+      copyright: '© २०२६ लोक सहाय नागरी तक्रार निवारण पोर्टल. सर्व हक्क राखीव.',
+    },
+    modals: {
+      faqs: {
+        title: 'नेहमी विचारले जाणारे प्रश्न (FAQs)',
+        subtitle: 'तक्रार नोंदणी, विभाग वाटप आणि स्थिती तपासणीबाबत महत्त्वाची माहिती.',
+        items: [
+          {
+            q: 'तक्रारीचे निवारण होण्यास किती वेळ लागतो?',
+            a: 'तातडीच्या पातळीनुसार १२ तास (दक्षता/अतितातडी), २४ तास (पाणी पुरवठा) ते ४८ तास (रस्ते व पथदिवे) अशी कालमर्यादा निश्चित असते.',
+          },
+          {
+            q: 'मी मराठी किंवा हिंदीत टाईप करून किंवा बोलून तक्रार नोंदवू शकतो का?',
+            a: 'होय. आपण कधीही मराठी, हिंदी आणि इंग्रजी भाषा बदलू शकता आणि लिहून किंवा आवाज रेकॉर्ड करून तक्रार दाखल करू शकता.',
+          },
+          {
+            q: 'गोपनीय तक्रार मोड माझी ओळख कशी सुरक्षित ठेवतो?',
+            a: 'गोपनीय मोड सुरू केल्यास तुमचे नाव, मोबाईल क्रमांक आणि आधार माहिती कूटबद्ध (Encrypted) राहते व क्षेत्रीय अधिकाऱ्यांना दिसत नाही.',
+          },
+          {
+            q: 'प्रत्यक्ष काम न होता तक्रार "Resolved" दाखवली गेल्यास काय करावे?',
+            a: 'ट्रॅकर पृष्ठावर "नागरिक समाप्ती पुष्टी गेट" आहे. "नाही, तक्रार पुन्हा उघडा" निवडताच तक्रार थेट कार्यकारी अभियंत्यांकडे वर्ग केली जाते.',
+          },
+        ],
+        closeBtn: 'बंद करा',
+      },
+      contact: {
+        title: 'नागरिक हेल्पडेस्क व मदत कक्ष',
+        subtitle: 'खालील कोणत्याही माध्यमातून आमच्या २४×७ महानगरपालिका मदत कक्षाशी संपर्क साधा:',
+        tollFreeLabel: 'टोल-फ्री हेल्पलाइन',
+        tollFreeHours: 'सोम–रवि • २४×७ मदत सेवा',
+        tollFreeNumber: '1800-233-0244',
+        whatsappLabel: 'व्हॉट्सॲप तक्रार बॉट',
+        whatsappHint: 'मजकूर, फोटो किंवा व्हॉईस नोट पाठवा',
+        whatsappNumber: '+91 91522-89244',
+        emailLabel: 'ईमेल मदत',
+        emailHint: 'अधिकृत पाठपुरावा व तपासणी',
+        emailAddress: 'support@loksahay.gov.in',
+        emergencyLabel: 'आपत्कालीन नागरी नियंत्रण कक्ष',
+        emergencyDesc: 'मुख्य जलवाहिनी फुटणे, विद्युत तारा तुटणे किंवा पूरसदृश स्थितीसाठी',
+        emergencyNumber: '1916 / 112',
+        closeBtn: 'बंद करा',
+      },
+      login: {
+        title: 'पोर्टल लॉगिन',
+        subtitle: 'आपला नागरी तक्रार इतिहास किंवा अधिकारी डॅशबोर्ड उघडा.',
+        citizenTab: 'नागरिक लॉगिन',
+        officerTab: 'महानगरपालिका अधिकारी',
+        mobileLabel: 'नोंदणीकृत मोबाईल क्रमांक',
+        mobilePlaceholder: 'उदा. +91 98XXXXXXXX',
+        ticketLabel: 'किंवा तक्रार तिकीट क्रमांक',
+        ticketPlaceholder: 'उदा. LOK-2026-98124',
+        otpLabel: 'वन-टाइम पासवर्ड (OTP)',
+        otpPlaceholder: '६ अंकी OTP टाका',
+        sendOtpBtn: 'OTP मिळवा',
+        verifyBtn: 'नागरिक म्हणून पुढे जा',
+        officerIdLabel: 'अधिकारी कर्मचारी / पोर्टल आयडी',
+        officerIdPlaceholder: 'उदा. PMC-JE-1042',
+        passwordLabel: 'पोर्टल पासवर्ड',
+        passwordPlaceholder: 'पासवर्ड टाका',
+        officerLoginBtn: 'अधिकारी डेस्कवर लॉगिन करा',
+        offlineNoticeTitle: 'ऑफलाइन प्रीव्ह्यू मोड',
+        offlineNoticeBody:
+          'लॉगिन सेवा सध्या प्रीव्ह्यू मोडमध्ये आहे. साइन-इन न करताही आपण थेट तक्रार दाखल व ट्रॅक करू शकता.',
+        demoSuccessMessage:
+          'प्रीव्ह्यू लॉगिन यशस्वी! स्थानिक स्टोरेज तपासण्यासाठी तक्रार दाखल करा किंवा स्थिती तपासा.',
+        emptyCitizenError: 'पुढे जाण्यासाठी कृपया नोंदणीकृत मोबाईल क्रमांक किंवा तिकीट क्रमांक टाका.',
+        invalidMobileError: 'कृपया वैध १० अंकी मोबाईल क्रमांक टाका.',
+        emptyOfficerError: 'साइन इन करण्यासाठी अधिकारी पोर्टल आयडी आणि पासवर्ड दोन्ही टाका.',
+        closeBtn: 'बंद करा',
+      },
+    },
+  },
+};
