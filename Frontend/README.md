@@ -1,7 +1,7 @@
 # Lok Sahay (लोक सहाय)
 ### *Aapli Samasya • Aamcha Prayas (आपली समस्या • आमचा प्रयास)*
 **Intelligent Grievance Redressal System (District / Municipal Edition)**  
-*Built for HackFusion 4.0 Hackathon*
+
 
 ---
 
@@ -156,18 +156,6 @@ Frontend/
 
 ---
 
-## 🎯 HackFusion 4.0 Pitch Deck Alignment
-
-| Pitch Deck Slide | Screen / Feature | Location in Codebase |
-|---|---|---|
-| **Slide 6** | Plain-language timeline & citizen closure confirmation | [`src/pages/TrackerPage.tsx`](./src/pages/TrackerPage.tsx) |
-| **Slide 7** | Incident clustering, duplicate grouping & hotspot alert | [`src/data/mockData.ts`](./src/data/mockData.ts) (`INC-892`) |
-| **Slide 8** | Sensitive issue flagging, PII masking & review queue | [`src/pages/IntakePage.tsx`](./src/pages/IntakePage.tsx) (Anonymous Mode) |
-| **Slide 9** | Multilingual Marathi voice/text intake & structured draft | [`src/pages/IntakePage.tsx`](./src/pages/IntakePage.tsx) (Marathi Scenario) |
-| **Slide 10** | Explainability panel, Category Master rule lookup | [`src/data/mockData.ts`](./src/data/mockData.ts) (`CATEGORY_MASTER`) |
-
----
-
 ## 📜 License
 
-Developed for **HackFusion 4.0**. Distributed under the **MIT License**.
+Developed for **Clashroom**. Distributed under the **MIT License**.
