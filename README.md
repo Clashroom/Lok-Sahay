@@ -46,41 +46,27 @@ Lok Sahay transforms a traditional submit-and-wait grievance portal into an insp
 
 ## End-to-End Agentic Architecture
 
-```text
-1. Citizen (Voice or Text) ──► 2. Speech-to-Text & Language Detection (Marathi / Hindi / English)
-                                        │
-                                        ▼
-3. Safety Pre-Check (Mask PII with Presidio, Prompt-Injection Screening)
-                                        │
-                                        ▼
-4. Intake Agent (Follow-up questions → Structured draft: category, location, urgency)
-                                        │
-                                        ▼
-5. Policy Agent (Category Master → Department, SLA days, Sensitivity flag)
-                                        │
-                                        ▼
-6. Memory Agent (RAG over past cases & resolutions)
-                                        │
-                                        ▼
-7. Duplicate Agent (Semantic, ward & time-window clustering into incidents)
-                                        │
-                                        ▼
-8. Prediction Engine (SLA breach & recurrence risk estimation)
-                                        │
-                                        ▼
-                          9. Decision Gate: Sensitive or Unsure?
-                            ├── Yes ──► 10. Human Review (Never auto-closed) ──► 11. Officer Decision
-                            └── No  ──► Auto-Route (High confidence) ─────────────┤
-                                                                                  ▼
-                                                               12. Action Tools (DB, assign, webhooks)
-                                                                                  │
-                                                                                  ▼
-                                                               13. Notify Citizens (All linked complainants)
-                                                                                  │
-                                                                                  ▼
-                                                                  Citizen Confirms Fix?
-                                                                    ├── Yes ──► Ticket Closed
-                                                                    └── No  ──► 14. Reopen & Escalate
+```mermaid
+flowchart TD
+    S1["1. Citizen (Voice or Text)"] --> S2["2. Speech-to-Text & Language Detection (Marathi / Hindi / English)"]
+    S2 --> S3["3. Safety Pre-Check (Presidio PII Masking & Prompt-Injection Guard)"]
+    S3 --> S4["4. Intake Agent (Follow-Up Questions → Structured Draft)"]
+    S4 --> S5["5. Policy Agent (Category Master → Department, SLA, Sensitivity)"]
+    S5 --> S6["6. Memory Agent (RAG over Similar Past Cases)"]
+    S6 --> S7["7. Duplicate Agent (Semantic, Ward & Time-Window Clustering)"]
+    S7 --> S8["8. Prediction Engine (SLA Breach & Recurrence Risk)"]
+    S8 --> S9{"9. Decision Gate: Sensitive or Unsure?"}
+
+    S9 -- "Yes" --> S10["10. Human Review (Never Auto-Closed)"]
+    S10 --> S11["11. Officer Decision (Approve or Override)"]
+    S9 -- "No (High Confidence)" --> S12["12. Action Tools (Update DB, Assign Dept, Trigger Webhooks)"]
+    S11 --> S12
+
+    S12 --> S13["13. Notify Citizens (All Linked Complainants)"]
+    S13 --> S14{"Citizen Confirms Fix?"}
+    S14 -- "Yes" --> S15["Ticket Closed"]
+    S14 -- "No" --> S16["14. Reopen Ticket & Escalate"]
+    S16 --> S11
 ```
 
 ### Proposed Solution Modules
