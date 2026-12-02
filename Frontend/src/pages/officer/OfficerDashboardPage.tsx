@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { CollapsiblePanel } from '../../components/shared/CivicMotion';
 import {
   ChevronDownIcon,
   ExclamationTriangleIcon,
@@ -167,7 +168,7 @@ export default function OfficerDashboardPage() {
       render: (row) => (
         <div className="flex flex-col items-start gap-1.5">
           <span
-            className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${PRIORITY_BADGE_MAP[row.priority]}`}
+            className={`inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-bold border ${PRIORITY_BADGE_MAP[row.priority]}`}
           >
             {row.priority}
           </span>
@@ -299,7 +300,7 @@ export default function OfficerDashboardPage() {
                 Synthetic demo records • Toggle to inspect 5 workflow presets
               </span>
             </div>
-            {demoOpen && (
+            <CollapsiblePanel open={demoOpen}>
               <div className="flex flex-wrap gap-2 pt-2 pb-1.5 border-t border-slate-100 mt-1">
                 <Link
                   to={`/officer/cases/${scenarioIds.routine}`}
@@ -332,7 +333,7 @@ export default function OfficerDashboardPage() {
                   Citizen-Confirmable Resolved: {scenarioIds.resolved}
                 </Link>
               </div>
-            )}
+            </CollapsiblePanel>
           </section>
 
           {/* Filter Bar */}

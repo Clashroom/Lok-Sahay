@@ -25,3 +25,4 @@ export {
   type SkeletonProps,
 } from './Skeleton';
 export { default as RequireRole, type RequireRoleProps } from './RequireRole';
+export { default as StarBorder, type StarBorderProps, type StarBorderTheme, type StarBorderHover } from './StarBorder';

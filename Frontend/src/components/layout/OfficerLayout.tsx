@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import {
   Squares2X2Icon,
   InboxStackIcon,
@@ -63,6 +65,7 @@ export default function OfficerLayout({
   const [clockOffset, setClockOffset] = useState<number>(() => getDemoOffsetDays());
   const [clockNotice, setClockNotice] = useState<string | null>(null);
   const demoMenuRef = useRef<HTMLDivElement>(null);
+  const prefersReduced = useReducedMotion();
 
   useEffect(() => subscribeSession((next) => setSession(next)), []);
 
@@ -119,17 +122,25 @@ export default function OfficerLayout({
                 to={item.to}
                 onClick={() => setMobileNavOpen(false)}
                 aria-current={active ? 'page' : undefined}
-                className={`min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${
+                className={`relative min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${
                   active
-                    ? 'bg-[#0B2545] text-white shadow-xs'
+                    ? 'text-white'
                     : 'text-slate-700 hover:bg-slate-100 hover:text-[#0B2545]'
                 }`}
               >
+                {active && (
+                  <motion.span
+                    layoutId="officer-nav-active"
+                    transition={CIVIC_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-xl bg-[#0B2545] shadow-xs"
+                  />
+                )}
                 <Icon
-                  className={`w-4 h-4 shrink-0 ${active ? 'text-orange-300' : 'text-slate-600'}`}
+                  className={`relative z-10 w-4 h-4 shrink-0 ${active ? 'text-orange-300' : 'text-slate-600'}`}
                   aria-hidden="true"
                 />
-                <span>{item.label}</span>
+                <span className="relative z-10">{item.label}</span>
               </Link>
             </li>
           );
@@ -200,24 +211,32 @@ export default function OfficerLayout({
                 />
               </button>
 
-              {demoMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5 z-50 text-xs">
-                  <div className="space-y-0.5">
-                    <p className="font-bold text-[#0B2545]">Synthetic Demo Clock</p>
-                    <p className="text-slate-600 tabular-nums">
-                      Active date: {getTodayIso()} ({clockOffset >= 0 ? `+${clockOffset}` : clockOffset}d)
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleResetDemoClock}
-                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B2545] hover:bg-[#16355C] text-white font-semibold transition-colors cursor-pointer"
+              <AnimatePresence>
+                {demoMenuOpen && (
+                  <motion.div
+                    initial={prefersReduced ? false : { opacity: 0, y: -6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={prefersReduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
+                    transition={{ duration: 0.18, ease: CIVIC_EASE }}
+                    className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white border border-slate-200 shadow-xl p-3 space-y-2.5 z-50 text-xs"
                   >
-                    <ClockIcon className="w-4 h-4 text-orange-300 shrink-0" aria-hidden="true" />
-                    <span>Reset Demo Clock</span>
-                  </button>
-                </div>
-              )}
+                    <div className="space-y-0.5">
+                      <p className="font-bold text-[#0B2545]">Synthetic Demo Clock</p>
+                      <p className="text-slate-600 tabular-nums">
+                        Active date: {getTodayIso()} ({clockOffset >= 0 ? `+${clockOffset}` : clockOffset}d)
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleResetDemoClock}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B2545] hover:bg-[#16355C] active:scale-[0.98] text-white font-semibold transition-[background-color,transform] duration-150 cursor-pointer"
+                    >
+                      <ClockIcon className="w-4 h-4 text-orange-300 shrink-0" aria-hidden="true" />
+                      <span>Reset Demo Clock</span>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             {session && (
@@ -229,7 +248,7 @@ export default function OfficerLayout({
                 <span className="font-mono font-bold text-[#0B2545] whitespace-nowrap">
                   {session.user_id}
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-[#0B2545] text-white font-semibold uppercase text-xs whitespace-nowrap">
+                <span className="px-1.5 py-0.5 rounded bg-[#0B2545] text-white font-mono font-semibold uppercase text-xs whitespace-nowrap">
                   {session.role}
                 </span>
               </div>

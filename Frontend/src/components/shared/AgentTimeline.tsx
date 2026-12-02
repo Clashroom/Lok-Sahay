@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
+import { motion, useReducedMotion } from 'motion/react';
 import { CheckCircleGovIcon, ClockGovIcon, SparklesGovIcon } from '../icons/GovIcons';
 import ConfidenceMeter from './ConfidenceMeter';
+import { CollapsiblePanel } from './CivicMotion';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 
 export interface AgentTimelineStep {
   id: string;
@@ -30,6 +33,7 @@ export default function AgentTimeline({
   defaultExpanded = false,
   className = '',
 }: AgentTimelineProps) {
+  const prefersReduced = useReducedMotion();
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(() => {
     if (!defaultExpanded) return {};
     return Object.fromEntries(steps.map((s) => [s.id, true]));
@@ -62,28 +66,34 @@ export default function AgentTimeline({
               <CheckCircleGovIcon className="w-4 h-4 text-emerald-700 shrink-0" />
             ) : step.status === 'blocked' ? (
               <span
-                className="w-3 h-3 rounded-full bg-[#C2410C] inline-block shrink-0"
+                className="w-2.5 h-2.5 rounded-xs bg-[#C2410C] inline-block shrink-0"
                 aria-hidden="true"
               />
             ) : step.status === 'active' ? (
               <ClockGovIcon className="w-4 h-4 text-[#1D4ED8] shrink-0" />
             ) : (
               <span
-                className="w-2.5 h-2.5 rounded-full border-2 border-slate-400 bg-white inline-block shrink-0"
+                className="w-2.5 h-2.5 rounded-xs border-2 border-slate-400 bg-white inline-block shrink-0"
                 aria-hidden="true"
               />
             );
 
           return (
-            <li key={step.id} className="p-4">
+            <motion.li
+              key={step.id}
+              initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, ease: CIVIC_EASE, delay: Math.min(index, 6) * 0.04 }}
+              className="p-4"
+            >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="mt-0.5 w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center shrink-0">
+                  <div className="mt-0.5 w-6 h-6 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
                     {icon}
                   </div>
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold text-slate-600 tabular-nums">
+                      <span className="text-xs font-mono font-bold text-slate-600 tabular-nums">
                         #{index + 1}
                       </span>
                       <span className="text-sm font-bold text-[#0B2545]">{step.agentName}</span>
@@ -108,16 +118,20 @@ export default function AgentTimeline({
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#0B2545] transition-colors cursor-pointer shrink-0"
                     aria-label={`Toggle details for ${step.agentName}`}
                   >
-                    <ChevronDownIcon
-                      className={`w-4 h-4 transition-transform duration-150 ${
-                        isExpanded ? 'rotate-180 text-[#C2410C]' : ''
-                      }`}
-                    />
+                    <motion.span
+                      animate={{ rotate: isExpanded ? 180 : 0 }}
+                      transition={CIVIC_SPRING}
+                      className="inline-flex"
+                    >
+                      <ChevronDownIcon
+                        className={`w-4 h-4 ${isExpanded ? 'text-[#C2410C]' : ''}`}
+                      />
+                    </motion.span>
                   </button>
                 )}
               </div>
 
-              {isExpanded && hasDetails && (
+              <CollapsiblePanel open={isExpanded && hasDetails}>
                 <div className="mt-3 ml-9 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                   {step.outputLabel && (
                     <p className="text-xs font-semibold text-[#0B2545]">{step.outputLabel}</p>
@@ -131,8 +145,8 @@ export default function AgentTimeline({
                     <ConfidenceMeter confidence={step.confidence} compact />
                   )}
                 </div>
-              )}
-            </li>
+              </CollapsiblePanel>
+            </motion.li>
           );
         })}
       </ol>

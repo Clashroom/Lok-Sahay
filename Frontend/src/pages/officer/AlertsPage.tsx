@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
+import { AnimatedMeterBar } from '../../components/shared/CivicMotion';
 import {
   ArrowPathIcon,
   BellAlertIcon,
@@ -24,6 +27,7 @@ type ThresholdFilter = 'ALL' | '100%' | '80%' | '50%';
 export default function AlertsPage() {
   const [activeTab, setActiveTab] = useState<AlertTab>('sla');
   const [thresholdFilter, setThresholdFilter] = useState<ThresholdFilter>('ALL');
+  const prefersReduced = useReducedMotion();
 
   const { slaAlerts, hotspots, recurrences } = useMemo(() => getAlerts(), []);
 
@@ -46,11 +50,11 @@ export default function AlertsPage() {
           </Link>
           <div className="flex flex-wrap items-center gap-1.5">
             <span
-              className={`inline-flex px-2 py-0.5 rounded-full text-xs font-bold border ${
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-xs font-bold border ${
                 row.threshold === '100%'
                   ? 'bg-red-50 text-red-800 border-red-200'
                   : row.threshold === '80%'
-                    ? 'bg-orange-50 text-[#C2410C] border-orange-200'
+                    ? 'bg-orange-50 text-[#9A3412] border-orange-200'
                     : 'bg-amber-50 text-amber-900 border-amber-200'
               }`}
             >
@@ -159,8 +163,9 @@ export default function AlertsPage() {
       key: 'critical',
       header: 'Critical / High',
       render: (row) => (
-        <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-red-50 text-red-800 border border-red-200">
-          {row.critical_count} critical
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-xs font-bold bg-red-50 text-red-900 border border-red-200 tabular-nums">
+          <span className="w-1.5 h-1.5 rounded-xs bg-red-600 shrink-0" aria-hidden="true" />
+          <span>{row.critical_count} critical</span>
         </span>
       ),
     },
@@ -194,11 +199,21 @@ export default function AlertsPage() {
       key: 'rate',
       header: 'Recurrence Rate',
       render: (row) => (
-        <div>
-          <p className="text-sm font-extrabold text-[#C2410C]">{row.recurrence_rate_pct}%</p>
-          <p className="text-xs text-slate-600">
-            {row.reopened_or_unsatisfied_count} reopened / {row.total_cases} total
-          </p>
+        <div className="min-w-[140px] space-y-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-sm font-extrabold font-mono text-[#C2410C] tabular-nums">
+              {row.recurrence_rate_pct}%
+            </span>
+            <span className="text-xs text-slate-600 tabular-nums">
+              {row.reopened_or_unsatisfied_count} / {row.total_cases} reopened
+            </span>
+          </div>
+          <AnimatedMeterBar
+            percent={row.recurrence_rate_pct}
+            barClassName="bg-[#C2410C]"
+            trackClassName="bg-slate-200"
+            heightClassName="h-1.5"
+          />
         </div>
       ),
     },
@@ -218,51 +233,51 @@ export default function AlertsPage() {
         <div className="space-y-5">
           {/* Primary Tabs */}
           <div role="tablist" aria-label="Alert categories" className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'sla'}
-              onClick={() => setActiveTab('sla')}
-              className={`min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl text-sm font-semibold border transition-colors ${
-                activeTab === 'sla'
-                  ? 'bg-[#0B2545] text-white border-[#0B2545]'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <BellAlertIcon className="w-4 h-4" aria-hidden="true" />
-              SLA Ladder ({slaAlerts.length})
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'hotspots'}
-              onClick={() => setActiveTab('hotspots')}
-              className={`min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl text-sm font-semibold border transition-colors ${
-                activeTab === 'hotspots'
-                  ? 'bg-[#0B2545] text-white border-[#0B2545]'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <MapPinIcon className="w-4 h-4" aria-hidden="true" />
-              Geographic Hotspots ({hotspots.length})
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'recurrences'}
-              onClick={() => setActiveTab('recurrences')}
-              className={`min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl text-sm font-semibold border transition-colors ${
-                activeTab === 'recurrences'
-                  ? 'bg-[#0B2545] text-white border-[#0B2545]'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              <ArrowPathIcon className="w-4 h-4" aria-hidden="true" />
-              Recurrence Watch ({recurrences.length})
-            </button>
+            {(
+              [
+                { id: 'sla', label: `SLA Ladder (${slaAlerts.length})`, icon: BellAlertIcon },
+                { id: 'hotspots', label: `Geographic Hotspots (${hotspots.length})`, icon: MapPinIcon },
+                { id: 'recurrences', label: `Recurrence Watch (${recurrences.length})`, icon: ArrowPathIcon },
+              ] as const
+            ).map((tab) => {
+              const selected = activeTab === tab.id;
+              const TabIcon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${
+                    selected
+                      ? 'text-white border-[#0B2545]'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {selected && (
+                    <motion.span
+                      layoutId="alerts-tab-pill"
+                      transition={CIVIC_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-[11px] bg-[#0B2545]"
+                    />
+                  )}
+                  <TabIcon className="relative z-10 w-4 h-4" aria-hidden="true" />
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
+
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: CIVIC_EASE }}
+            >
 
           {activeTab === 'sla' && (
             <div className="space-y-4">
@@ -356,6 +371,8 @@ export default function AlertsPage() {
               }
             />
           )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </OfficerLayout>
     </RequireRole>

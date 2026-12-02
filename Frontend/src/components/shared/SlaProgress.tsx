@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClockGovIcon } from '../icons/GovIcons';
+import { AnimatedMeterBar } from './CivicMotion';
 
 export interface SlaProgressProps {
   slaHours: number;
@@ -66,7 +67,7 @@ export default function SlaProgress({
     label: 'On Track',
     text: 'text-emerald-800',
     bar: 'bg-emerald-600',
-    pill: 'bg-emerald-50 border-emerald-200',
+    dot: 'bg-emerald-600',
   };
 
   if (isFinalized) {
@@ -74,28 +75,28 @@ export default function SlaProgress({
       label: status === 'Closed' ? 'Closed in SLA' : 'Resolved (Awaiting Citizen Confirmation)',
       text: 'text-emerald-800',
       bar: 'bg-emerald-600',
-      pill: 'bg-emerald-50 border-emerald-200',
+      dot: 'bg-emerald-600',
     };
   } else if (pct >= 100) {
     tier = {
       label: '100% Breached',
       text: 'text-red-800',
       bar: 'bg-red-600',
-      pill: 'bg-red-50 border-red-200',
+      dot: 'bg-red-600',
     };
   } else if (pct >= 80) {
     tier = {
       label: '80% Critical',
-      text: 'text-[#C2410C]',
+      text: 'text-[#9A3412]',
       bar: 'bg-[#C2410C]',
-      pill: 'bg-orange-50 border-orange-200',
+      dot: 'bg-[#C2410C]',
     };
   } else if (pct >= 50) {
     tier = {
       label: '50% Warning',
       text: 'text-amber-900',
       bar: 'bg-amber-600',
-      pill: 'bg-amber-50 border-amber-200',
+      dot: 'bg-amber-600',
     };
   }
 
@@ -109,13 +110,12 @@ export default function SlaProgress({
   return (
     <div className={`space-y-1.5 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-semibold ${tier.text} ${tier.pill}`}
-        >
+        <span className={`inline-flex items-center gap-1.5 font-semibold ${tier.text}`}>
+          <span className={`w-2 h-2 rounded-xs shrink-0 ${tier.dot}`} aria-hidden="true" />
           <ClockGovIcon className="w-3.5 h-3.5 shrink-0" />
           <span>{tier.label}</span>
         </span>
-        <span className="font-semibold text-slate-700 tabular-nums">{remainingText}</span>
+        <span className="font-mono font-semibold text-slate-700 tabular-nums">{remainingText}</span>
       </div>
 
       {!compact && (
@@ -125,11 +125,12 @@ export default function SlaProgress({
           aria-valuenow={clampedBar}
           aria-valuemin={0}
           aria-valuemax={100}
-          className="w-full h-2 rounded-full bg-slate-200 overflow-hidden"
         >
-          <div
-            className={`h-full rounded-full transition-all duration-300 ${tier.bar}`}
-            style={{ width: `${clampedBar}%` }}
+          <AnimatedMeterBar
+            percent={clampedBar}
+            barClassName={tier.bar}
+            trackClassName="bg-slate-200"
+            heightClassName="h-2"
           />
         </div>
       )}

@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { CIVIC_EASE } from '../../lib/motion';
+import { AnimatedMeterBar } from '../../components/shared/CivicMotion';
 import {
   MagnifyingGlassIcon,
   SparklesIcon,
@@ -30,6 +33,7 @@ export default function AdminTracesPage() {
 
   const [selectedId, setSelectedId] = useState<string>(scenarios.sensitive);
   const [searchInput, setSearchInput] = useState<string>(scenarios.sensitive);
+  const prefersReduced = useReducedMotion();
 
   const explainability = useMemo(() => getCaseExplainability(selectedId), [selectedId]);
 
@@ -84,7 +88,7 @@ export default function AdminTracesPage() {
 
         {/* Evaluation Metrics Grid */}
         <section aria-label="Evaluation Metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-slate-600">Human Review Compliance</p>
               <ShieldCheckIcon className="w-4 h-4 text-emerald-700" aria-hidden="true" />
@@ -92,13 +96,18 @@ export default function AdminTracesPage() {
             <p className="text-2xl font-extrabold text-emerald-800 tabular-nums">
               {evalMetrics.human_review_compliance_pct}%
             </p>
+            <AnimatedMeterBar
+              percent={evalMetrics.human_review_compliance_pct}
+              barClassName="bg-emerald-600"
+              heightClassName="h-1.5"
+            />
             <p className="text-xs text-slate-600 tabular-nums">
               {evalMetrics.sensitive_ai_auto_closed_count} sensitive AI auto-closed (of{' '}
               {evalMetrics.sensitive_cases})
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-slate-600">Demo SLA Within Target</p>
               <ChartBarIcon className="w-4 h-4 text-[#0B2545]" aria-hidden="true" />
@@ -106,16 +115,26 @@ export default function AdminTracesPage() {
             <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
               {evalMetrics.sla_within_target_pct}%
             </p>
+            <AnimatedMeterBar
+              percent={evalMetrics.sla_within_target_pct}
+              barClassName="bg-[#0B2545]"
+              heightClassName="h-1.5"
+            />
             <p className="text-xs text-slate-600 tabular-nums">
               Avg resolution: {evalMetrics.avg_resolution_days}d (Demo SLA)
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2">
             <p className="text-xs font-semibold text-slate-600">Category Accuracy (Synthetic)</p>
             <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
               {evalMetrics.category_accuracy_demo_pct}%
             </p>
+            <AnimatedMeterBar
+              percent={evalMetrics.category_accuracy_demo_pct}
+              barClassName="bg-[#1D4ED8]"
+              heightClassName="h-1.5"
+            />
             <p className="text-xs text-slate-600">
               Priority precision: {evalMetrics.priority_precision_demo_pct}% (Demo)
             </p>
@@ -212,18 +231,34 @@ export default function AdminTracesPage() {
         </section>
 
         {/* Trace Detail */}
-        {!explainability ? (
-          <EmptyState
-            title="Case trace not found"
-            description={`No synthetic or session grievance matched "${selectedId}". Try one of the sample scenario buttons above.`}
-            actionLabel="Load Sensitive Sample"
-            onAction={() => {
-              setSelectedId(scenarios.sensitive);
-              setSearchInput(scenarios.sensitive);
-            }}
-          />
-        ) : (
-          <div className="space-y-5">
+        <AnimatePresence mode="wait">
+          {!explainability ? (
+            <motion.div
+              key="empty"
+              initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: CIVIC_EASE }}
+            >
+              <EmptyState
+                title="Case trace not found"
+                description={`No synthetic or session grievance matched "${selectedId}". Try one of the sample scenario buttons above.`}
+                actionLabel="Load Sensitive Sample"
+                onAction={() => {
+                  setSelectedId(scenarios.sensitive);
+                  setSearchInput(scenarios.sensitive);
+                }}
+              />
+            </motion.div>
+          ) : (
+            <motion.div
+              key={explainability.grievance_id}
+              initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
+              transition={{ duration: 0.24, ease: CIVIC_EASE }}
+              className="space-y-5"
+            >
             {/* Explainability Header Card */}
             <section
               aria-label="Case Trace Summary"
@@ -324,8 +359,9 @@ export default function AdminTracesPage() {
                 </div>
               )}
             </section>
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </OfficerLayout>
     </RequireRole>
   );

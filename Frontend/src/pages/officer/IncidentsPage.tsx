@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { motion } from 'motion/react';
+import { CIVIC_SPRING } from '../../lib/motion';
 import {
   ArrowsPointingOutIcon,
   CheckBadgeIcon,
@@ -139,13 +141,23 @@ export default function IncidentsPage() {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setStatusFilter(status)}
-                    className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold border transition-colors ${
+                    className={`relative min-h-[44px] px-4 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#0B2545] text-white border-[#0B2545]'
+                        ? 'text-white border-[#0B2545]'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    {status === 'ALL' ? `All Clusters (${incidents.length})` : status}
+                    {active && (
+                      <motion.span
+                        layoutId="incidents-tab-pill"
+                        transition={CIVIC_SPRING}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-[11px] bg-[#0B2545]"
+                      />
+                    )}
+                    <span className="relative z-10">
+                      {status === 'ALL' ? `All Clusters (${incidents.length})` : status}
+                    </span>
                   </button>
                 );
               }

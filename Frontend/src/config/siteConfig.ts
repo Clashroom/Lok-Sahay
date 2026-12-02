@@ -38,10 +38,15 @@ export interface SiteTranslationSlice {
     brandTitle: string;
     brandSubtitle: string;
     quickLinksTitle: string;
+    supportColumnTitle: string;
     helplineTitle: string;
     helplineTollFree: string;
     helplineHours: string;
+    accessibilityTitle: string;
     accessibilityNote: string;
+    howItWorksLabel: string;
+    officerDeskLabel: string;
+    backToTopLabel: string;
     slogan: string;
     copyright: string;
   };
@@ -113,8 +118,9 @@ export const LANGUAGE_OPTIONS: { code: SiteLanguage; label: string; nativeLabel:
 export const CONTACT_CHANNELS = {
   tollFreeHref: 'tel:18002330244',
   whatsappHref: 'https://wa.me/919152289244',
-  emailHref: 'mailto:support@loksahay.gov.in',
+  emailHref: 'mailto:clashroom.dev@gmail.com',
   emergencyHref: 'tel:112',
+  githubRepoHref: 'https://github.com/Clashroom/Lok-Sahay',
 } as const;
 
 export const SITE_SETTINGS = {
@@ -155,11 +161,16 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
     footer: {
       brandTitle: 'Lok Sahay',
       brandSubtitle: 'Intelligent Municipal & District Grievance Redressal System',
-      quickLinksTitle: 'Quick Navigation',
+      quickLinksTitle: 'Citizen Services',
+      supportColumnTitle: 'Help & Governance',
       helplineTitle: '24×7 Citizen Helpdesk',
-      helplineTollFree: 'Toll-Free: 1800-233-0244',
+      helplineTollFree: 'Toll-Free: 1800-XXX-0244',
       helplineHours: 'Available Monday to Sunday (24×7)',
+      accessibilityTitle: 'Portal Languages',
       accessibilityNote: 'Accessible portal supporting English, हिन्दी & मराठी with text scaling.',
+      howItWorksLabel: 'How It Works',
+      officerDeskLabel: 'Officer Console',
+      backToTopLabel: 'Back to Top',
       slogan: 'Satyameva Jayate • Responsive Governance for Every Citizen',
       copyright: '© 2026 Lok Sahay Civic Redressal Portal. All rights reserved.',
     },
@@ -192,13 +203,13 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
         subtitle: 'Reach our 24×7 municipal grievance assistance desk through any channel below:',
         tollFreeLabel: 'Toll-Free Helpline',
         tollFreeHours: 'Mon–Sun • 24×7 Assistance',
-        tollFreeNumber: '1800-233-0244',
+        tollFreeNumber: '1800-XXX-0244',
         whatsappLabel: 'WhatsApp Grievance Bot',
         whatsappHint: 'Send text, photo, or voice note',
-        whatsappNumber: '+91 91522-89244',
+        whatsappNumber: '+91 915XX-XX244',
         emailLabel: 'Email Support',
         emailHint: 'Official escalation & audit',
-        emailAddress: 'support@loksahay.gov.in',
+        emailAddress: 'clashroom.dev@gmail.com',
         emergencyLabel: 'Emergency Civic Control Room',
         emergencyDesc: 'For urgent water main bursts, fallen power lines, or flood hazards',
         emergencyNumber: '1916 / 112',
@@ -265,11 +276,16 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
     footer: {
       brandTitle: 'लोक सहाय',
       brandSubtitle: 'स्मार्ट नगरपालिका एवं जिला शिकायत निवारण प्रणाली',
-      quickLinksTitle: 'त्वरित लिंक',
+      quickLinksTitle: 'नागरिक सेवाएँ',
+      supportColumnTitle: 'सहायता व पारदर्शिता',
       helplineTitle: '24×7 नागरिक हेल्पडेस्क',
-      helplineTollFree: 'टोल-फ्री: 1800-233-0244',
+      helplineTollFree: 'टोल-फ्री: 1800-XXX-0244',
       helplineHours: 'सोमवार से रविवार (24×7 उपलब्ध)',
+      accessibilityTitle: 'पोर्टल भाषाएँ',
       accessibilityNote: 'अंग्रेजी, हिन्दी और मराठी भाषाओं तथा टेक्स्ट आकार नियंत्रण के साथ सुलभ पोर्टल।',
+      howItWorksLabel: 'कार्यप्रणाली जानें',
+      officerDeskLabel: 'अधिकारी डेस्क',
+      backToTopLabel: 'शीर्ष पर जाएँ',
       slogan: 'सत्यमेव जयते • हर नागरिक के लिए उत्तरदायी शासन',
       copyright: '© 2026 लोक सहाय नागरिक शिकायत निवारण पोर्टल। सर्वाधिकार सुरक्षित।',
     },
@@ -302,13 +318,13 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
         subtitle: 'नीचे दिए गए किसी भी माध्यम से हमारी 24×7 नगर सहायता टीम से संपर्क करें:',
         tollFreeLabel: 'टोल-फ्री हेल्पलाइन',
         tollFreeHours: 'सोम–रवि • 24×7 सहायता',
-        tollFreeNumber: '1800-233-0244',
+        tollFreeNumber: '1800-XXX-0244',
         whatsappLabel: 'व्हाट्सएप शिकायत बॉट',
         whatsappHint: 'संदेश, फोटो या वॉइस नोट भेजें',
-        whatsappNumber: '+91 91522-89244',
+        whatsappNumber: '+91 915XX-XX244',
         emailLabel: 'ईमेल सहायता',
         emailHint: 'आधिकारिक एस्केलेशन एवं ऑडिट',
-        emailAddress: 'support@loksahay.gov.in',
+        emailAddress: 'clashroom.dev@gmail.com',
         emergencyLabel: 'आपातकालीन नागरिक नियंत्रण कक्ष',
         emergencyDesc: 'मुख्य पाइपलाइन फटने, बिजली के तार गिरने या बाढ़ की आपात स्थिति के लिए',
         emergencyNumber: '1916 / 112',
@@ -375,11 +391,16 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
     footer: {
       brandTitle: 'लोक सहाय',
       brandSubtitle: 'स्मार्ट महानगरपालिका व जिल्हा तक्रार निवारण प्रणाली',
-      quickLinksTitle: 'महत्त्वाचे दुवे',
+      quickLinksTitle: 'नागरी सेवा',
+      supportColumnTitle: 'मदत व पारदर्शकता',
       helplineTitle: '२४×७ नागरिक हेल्पडेस्क',
-      helplineTollFree: 'टोल-फ्री: 1800-233-0244',
+      helplineTollFree: 'टोल-फ्री: 1800-XXX-0244',
       helplineHours: 'सोमवार ते रविवार (२४ तास सेवा)',
+      accessibilityTitle: 'पोर्टल भाषा',
       accessibilityNote: 'मराठी, हिंदी आणि इंग्रजी भाषा तसेच अक्षर आकार नियंत्रणासह सुलभ पोर्टल.',
+      howItWorksLabel: 'कार्यपद्धती पहा',
+      officerDeskLabel: 'अधिकारी कक्ष',
+      backToTopLabel: 'वर जा',
       slogan: 'सत्यमेव जयते • प्रत्येक नागरिकासाठी जबाबदार प्रशासन',
       copyright: '© २०२६ लोक सहाय नागरी तक्रार निवारण पोर्टल. सर्व हक्क राखीव.',
     },
@@ -412,13 +433,13 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
         subtitle: 'खालील कोणत्याही माध्यमातून आमच्या २४×७ महानगरपालिका मदत कक्षाशी संपर्क साधा:',
         tollFreeLabel: 'टोल-फ्री हेल्पलाइन',
         tollFreeHours: 'सोम–रवि • २४×७ मदत सेवा',
-        tollFreeNumber: '1800-233-0244',
+        tollFreeNumber: '1800-XXX-0244',
         whatsappLabel: 'व्हॉट्सॲप तक्रार बॉट',
         whatsappHint: 'मजकूर, फोटो किंवा व्हॉईस नोट पाठवा',
-        whatsappNumber: '+91 91522-89244',
+        whatsappNumber: '+91 915XX-XX244',
         emailLabel: 'ईमेल मदत',
         emailHint: 'अधिकृत पाठपुरावा व तपासणी',
-        emailAddress: 'support@loksahay.gov.in',
+        emailAddress: 'clashroom.dev@gmail.com',
         emergencyLabel: 'आपत्कालीन नागरी नियंत्रण कक्ष',
         emergencyDesc: 'मुख्य जलवाहिनी फुटणे, विद्युत तारा तुटणे किंवा पूरसदृश स्थितीसाठी',
         emergencyNumber: '1916 / 112',

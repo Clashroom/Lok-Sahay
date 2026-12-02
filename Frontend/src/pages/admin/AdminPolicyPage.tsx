@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import {
   MagnifyingGlassIcon,
   ShieldCheckIcon,
@@ -25,6 +27,7 @@ export default function AdminPolicyPage() {
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<CategoryFilter>('all');
   const [catPage, setCatPage] = useState(1);
+  const prefersReduced = useReducedMotion();
 
   const categories = useMemo(() => getCategories(), []);
   const departments = useMemo(() => getDepartments(), []);
@@ -118,7 +121,7 @@ export default function AdminPolicyPage() {
       header: 'Demo SLA & Priority',
       render: (row) => (
         <div className="space-y-1">
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-800 border border-slate-200 tabular-nums">
+          <span className="inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-semibold bg-slate-100 text-slate-800 border border-slate-300 tabular-nums">
             {row.sla_days}d (Demo SLA)
           </span>
           <p className="text-xs font-bold text-slate-700">{row.default_priority}</p>
@@ -201,7 +204,7 @@ export default function AdminPolicyPage() {
       render: (row) => (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-mono text-xs text-slate-800">{row.mock_webhook_id}</span>
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold uppercase tracking-wide">
+          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-mono text-xs font-bold uppercase tracking-wide">
             mock
           </span>
         </div>
@@ -275,28 +278,44 @@ export default function AdminPolicyPage() {
                 role="tab"
                 aria-selected={activeTab === 'categories'}
                 onClick={() => setActiveTab('categories')}
-                className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
+                className={`relative min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                   activeTab === 'categories'
-                    ? 'bg-[#0B2545] text-white shadow-xs'
+                    ? 'text-white'
                     : 'text-slate-700 hover:text-[#0B2545]'
                 }`}
               >
-                <ShieldCheckIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Category Master ({categories.length})</span>
+                {activeTab === 'categories' && (
+                  <motion.span
+                    layoutId="policy-tab-pill"
+                    transition={CIVIC_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-lg bg-[#0B2545] shadow-xs"
+                  />
+                )}
+                <ShieldCheckIcon className="relative z-10 w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="relative z-10">Category Master ({categories.length})</span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'departments'}
                 onClick={() => setActiveTab('departments')}
-                className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
+                className={`relative min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                   activeTab === 'departments'
-                    ? 'bg-[#0B2545] text-white shadow-xs'
+                    ? 'text-white'
                     : 'text-slate-700 hover:text-[#0B2545]'
                 }`}
               >
-                <BuildingOffice2Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Department Directory ({departments.length})</span>
+                {activeTab === 'departments' && (
+                  <motion.span
+                    layoutId="policy-tab-pill"
+                    transition={CIVIC_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-lg bg-[#0B2545] shadow-xs"
+                  />
+                )}
+                <BuildingOffice2Icon className="relative z-10 w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="relative z-10">Department Directory ({departments.length})</span>
               </button>
             </div>
 
@@ -355,79 +374,89 @@ export default function AdminPolicyPage() {
         </div>
 
         {/* Table */}
-        {activeTab === 'categories' ? (
-          <div className="space-y-4">
-            <AccessibleDataTable<CategoryMasterRow>
-              columns={categoryColumns}
-              data={paginatedCategories}
-              rowKey={(row) => row.category_id}
-              caption="Category Master Policy Table"
-              mobileTitle={(row) => `${row.category_id} — ${row.subcategory}`}
-              emptyState={
-                <EmptyState
-                  title="No matching category rules"
-                  description="Try clearing your search term or switching the policy filter."
-                  actionLabel="Reset Filters"
-                  onAction={() => {
-                    setSearch('');
-                    setCatFilter('all');
-                    setCatPage(1);
-                  }}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: CIVIC_EASE }}
+          >
+            {activeTab === 'categories' ? (
+              <div className="space-y-4">
+                <AccessibleDataTable<CategoryMasterRow>
+                  columns={categoryColumns}
+                  data={paginatedCategories}
+                  rowKey={(row) => row.category_id}
+                  caption="Category Master Policy Table"
+                  mobileTitle={(row) => `${row.category_id} — ${row.subcategory}`}
+                  emptyState={
+                    <EmptyState
+                      title="No matching category rules"
+                      description="Try clearing your search term or switching the policy filter."
+                      actionLabel="Reset Filters"
+                      onAction={() => {
+                        setSearch('');
+                        setCatFilter('all');
+                        setCatPage(1);
+                      }}
+                    />
+                  }
                 />
-              }
-            />
 
-            {filteredCategories.length > CATEGORY_PAGE_SIZE && (
-              <nav
-                aria-label="Category Master pagination"
-                className="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-              >
-                <p className="text-xs font-semibold text-slate-700 tabular-nums">
-                  Showing {(safeCatPage - 1) * CATEGORY_PAGE_SIZE + 1}–
-                  {Math.min(safeCatPage * CATEGORY_PAGE_SIZE, filteredCategories.length)} of{' '}
-                  {filteredCategories.length} categories
-                </p>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={safeCatPage <= 1}
-                    onClick={() => setCatPage((p) => Math.max(1, p - 1))}
-                    className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0B2545] hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                {filteredCategories.length > CATEGORY_PAGE_SIZE && (
+                  <nav
+                    aria-label="Category Master pagination"
+                    className="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3"
                   >
-                    Previous
-                  </button>
-                  <span className="px-2 text-xs font-bold text-slate-700 tabular-nums">
-                    Page {safeCatPage} of {totalCatPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={safeCatPage >= totalCatPages}
-                    onClick={() => setCatPage((p) => Math.min(totalCatPages, p + 1))}
-                    className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0B2545] hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    Next
-                  </button>
-                </div>
-              </nav>
-            )}
-          </div>
-        ) : (
-          <AccessibleDataTable<DepartmentDirectoryRow>
-            columns={departmentColumns}
-            data={filteredDepartments}
-            rowKey={(row) => row.department_id}
-            caption="Synthetic Department Directory Table"
-            mobileTitle={(row) => `${row.department_id} — ${row.department_name}`}
-            emptyState={
-              <EmptyState
-                title="No matching departments"
-                description="Try searching with a different department ID, name, or scope."
-                actionLabel="Clear Search"
-                onAction={() => setSearch('')}
+                    <p className="text-xs font-semibold text-slate-700 tabular-nums">
+                      Showing {(safeCatPage - 1) * CATEGORY_PAGE_SIZE + 1}–
+                      {Math.min(safeCatPage * CATEGORY_PAGE_SIZE, filteredCategories.length)} of{' '}
+                      {filteredCategories.length} categories
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safeCatPage <= 1}
+                        onClick={() => setCatPage((p) => Math.max(1, p - 1))}
+                        className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0B2545] hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        Previous
+                      </button>
+                      <span className="px-2 text-xs font-bold text-slate-700 tabular-nums">
+                        Page {safeCatPage} of {totalCatPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeCatPage >= totalCatPages}
+                        onClick={() => setCatPage((p) => Math.min(totalCatPages, p + 1))}
+                        className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-[#0B2545] hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </nav>
+                )}
+              </div>
+            ) : (
+              <AccessibleDataTable<DepartmentDirectoryRow>
+                columns={departmentColumns}
+                data={filteredDepartments}
+                rowKey={(row) => row.department_id}
+                caption="Synthetic Department Directory Table"
+                mobileTitle={(row) => `${row.department_id} — ${row.department_name}`}
+                emptyState={
+                  <EmptyState
+                    title="No matching departments"
+                    description="Try searching with a different department ID, name, or scope."
+                    actionLabel="Clear Search"
+                    onAction={() => setSearch('')}
+                  />
+                }
               />
-            }
-          />
-        )}
+            )}
+          </motion.div>
+        </AnimatePresence>
       </OfficerLayout>
     </RequireRole>
   );

@@ -94,6 +94,11 @@ export interface HistoryCaseRow {
     comment?: string;
     timestamp: string;
   };
+  rating_feedback?: {
+    score: number;
+    comment?: string;
+    timestamp: string;
+  };
 }
 
 export interface SeedMeta {
@@ -155,6 +160,7 @@ export interface AuditLogEntry {
     | 'MERGE_INCIDENT'
     | 'CITIZEN_CONFIRM_CLOSURE'
     | 'CITIZEN_REOPEN_CASE'
+    | 'CITIZEN_FEEDBACK'
     | 'INTAKE_SUBMIT'
     | 'DEMO_CLOCK_RESET';
   target_id: string;

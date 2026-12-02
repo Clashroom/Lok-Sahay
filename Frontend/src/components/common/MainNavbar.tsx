@@ -7,6 +7,7 @@ import { LANDING_ROUTES } from '../../config/landingConfig';
 import { getSession, logout, subscribeSession } from '../../services/authSession';
 import type { UserSession } from '../../types/domain';
 import GlobalModals from './GlobalModals';
+import StarBorder from '../shared/StarBorder';
 import lokSahayIcon from '../../assets/lok-sahay-icon.png';
 import lokSahayWordmark from '../../assets/lok-sahay-wordmark.png';
 
@@ -69,13 +70,21 @@ export default function MainNavbar() {
     if (pathname === '/') {
       document.getElementById('faqs')?.scrollIntoView({ behavior: 'smooth' });
     } else {
-      openModal('faqs');
+      navigate(`/${LANDING_ROUTES.faqsHash}`);
+    }
+  };
+
+  const handleContactClick = () => {
+    if (pathname === '/') {
+      document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' });
+    } else {
+      navigate(`/${LANDING_ROUTES.contactHash}`);
     }
   };
 
   const modalLinks: { label: string; onClick: () => void; key: 'faqs' | 'contact' }[] = [
     { label: t.nav.faqs, onClick: handleFaqClick, key: 'faqs' },
-    { label: t.nav.contactUs, onClick: () => openModal('contact'), key: 'contact' },
+    { label: t.nav.contactUs, onClick: handleContactClick, key: 'contact' },
   ];
 
   const handleLogout = () => {
@@ -172,7 +181,7 @@ export default function MainNavbar() {
                 key={link.to}
                 to={link.to}
                 aria-current={link.isActive ? 'page' : undefined}
-                className={`relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-1 py-2 text-sm xl:text-[15px] font-medium transition-colors whitespace-nowrap ${
+                className={`relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-1 py-2 text-sm xl:text-[15px] font-medium transition-colors duration-[260ms] ease-in-out whitespace-nowrap ${
                   link.isActive
                     ? 'text-[#0B2545] font-semibold'
                     : 'text-slate-700 hover:text-[#C2410C]'
@@ -190,7 +199,7 @@ export default function MainNavbar() {
                 key={item.key}
                 type="button"
                 onClick={item.onClick}
-                className="relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-1.5 py-2 text-sm xl:text-[15px] font-medium text-slate-700 hover:text-[#C2410C] transition-colors whitespace-nowrap cursor-pointer"
+                className="relative min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-1.5 py-2 text-sm xl:text-[15px] font-medium text-slate-700 hover:text-[#C2410C] transition-colors duration-[260ms] ease-in-out whitespace-nowrap cursor-pointer"
               >
                 {item.label}
               </button>
@@ -200,14 +209,29 @@ export default function MainNavbar() {
             {isStaffSession ? (
               renderStaffUserMenu(false)
             ) : (
-              <button
-                type="button"
+              <StarBorder
+                theme="light"
+                backgroundColor="#ffffff"
+                textColor="#0B2545"
+                borderColor="rgba(194, 65, 12, 0.28)"
+                color="#C2410C"
+                trailColor="#EA580C"
+                duration={4}
+                direction="clockwise"
+                stars={1}
+                trailLength={0.32}
+                thickness={1.35}
+                radius={12}
+                glow={0.75}
+                sparkle={false}
+                hover="lap"
+                clickPulse
                 onClick={() => openModal('login')}
-                className="min-h-[44px] flex items-center space-x-2 px-5 py-2 rounded-full border-[1.5px] border-[#0B2545] text-[#0B2545] font-semibold text-sm hover:bg-[#0B2545] hover:text-white transition-all duration-200 shadow-sm whitespace-nowrap cursor-pointer"
+                className="min-h-[44px] px-5 py-2 font-semibold text-sm shadow-xs hover:bg-orange-50/50 active:scale-[0.98] transition-[background-color,transform] duration-[260ms] ease-in-out whitespace-nowrap"
               >
-                <UserGovIcon className="w-4 h-4" />
+                <UserGovIcon className="w-4 h-4 shrink-0" />
                 <span>{t.nav.login}</span>
-              </button>
+              </StarBorder>
             )}
           </nav>
 
@@ -216,14 +240,29 @@ export default function MainNavbar() {
             {isStaffSession ? (
               renderStaffUserMenu(true)
             ) : (
-              <button
-                type="button"
+              <StarBorder
+                theme="light"
+                backgroundColor="#ffffff"
+                textColor="#0B2545"
+                borderColor="rgba(194, 65, 12, 0.28)"
+                color="#C2410C"
+                trailColor="#EA580C"
+                duration={4}
+                direction="clockwise"
+                stars={1}
+                trailLength={0.32}
+                thickness={1.35}
+                radius={12}
+                glow={0.7}
+                sparkle={false}
+                hover="lap"
+                clickPulse
                 onClick={() => openModal('login')}
-                className="min-h-[44px] min-w-[44px] flex items-center space-x-1.5 px-3.5 py-2 rounded-full border border-[#0B2545] text-[#0B2545] hover:bg-[#0B2545] hover:text-white font-semibold text-xs transition-colors cursor-pointer"
+                className="min-h-[44px] min-w-[44px] px-3.5 py-2 font-semibold text-xs shadow-xs hover:bg-orange-50/50 active:scale-[0.98] transition-[background-color,transform] duration-[260ms] ease-in-out"
               >
-                <UserGovIcon className="w-4 h-4" />
+                <UserGovIcon className="w-4 h-4 shrink-0" />
                 <span>{t.nav.login}</span>
-              </button>
+              </StarBorder>
             )}
             <button
               type="button"

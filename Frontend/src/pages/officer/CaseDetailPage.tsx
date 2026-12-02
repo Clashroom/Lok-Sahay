@@ -360,7 +360,7 @@ export default function CaseDetailPage() {
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-base font-extrabold text-[#0B2545]">Complainant Identity & Privacy</h2>
                   {caseRow.identity_hiding && (
-                    <span className="text-xs font-bold text-[#9A3412] bg-orange-50 border border-orange-200 px-2.5 py-1 rounded-full">
+                    <span className="text-xs font-bold text-[#9A3412] bg-orange-50 border border-orange-200 px-2.5 py-1 rounded">
                       Protected Filing (Identity Hidden)
                     </span>
                   )}
@@ -432,7 +432,7 @@ export default function CaseDetailPage() {
                       {explainability.matched_keywords.map((kw) => (
                         <span
                           key={kw}
-                          className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700"
+                          className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono text-xs font-medium text-slate-800"
                         >
                           {kw}
                         </span>

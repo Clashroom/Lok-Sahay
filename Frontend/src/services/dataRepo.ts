@@ -1248,6 +1248,50 @@ export function submitCitizenClosure(
   return updated;
 }
 
+/**
+ * Persists a 1-10 citizen satisfaction rating for eligible (Resolved or Closed) grievances.
+ */
+export function submitCitizenFeedback(
+  id: string,
+  score: number,
+  comment?: string
+): HistoryCaseRow | null {
+  const current = getCaseById(id);
+  if (!current) return null;
+  if (current.status !== 'Resolved' && current.status !== 'Closed') {
+    return null;
+  }
+
+  const clampedScore = Math.min(10, Math.max(1, Math.round(score)));
+  const cleanComment = comment?.trim() || undefined;
+  const today = getTodayIso();
+
+  const updated = saveCasePatch(current.grievance_id, {
+    citizen_feedback: `${clampedScore}/10`,
+    rating_feedback: {
+      score: clampedScore,
+      comment: cleanComment,
+      timestamp: today,
+    },
+  });
+
+  if (updated) {
+    appendAuditLog({
+      actor_id: 'CITIZEN_PORTAL',
+      actor_role: 'citizen',
+      action: 'CITIZEN_FEEDBACK',
+      target_id: updated.grievance_id,
+      target_type: 'case',
+      category_id: updated.category_id,
+      department_id: updated.department_id,
+      sensitive_flag: updated.sensitive,
+      details_summary: `Citizen submitted rating ${clampedScore}/10.`,
+    });
+  }
+
+  return updated;
+}
+
 export function getAlerts(): {
   slaAlerts: SlaAlertItem[];
   hotspots: HotspotItem[];

@@ -12,8 +12,9 @@ import {
   type FaqConfigItem,
   type SiteFontSize,
   type SiteLanguage,
+  type SiteTranslationSlice,
 } from '../config/siteConfig';
-import { landingTranslations } from '../config/landingConfig';
+import { landingTranslations, type LandingHeroTranslation } from '../config/landingConfig';
 import { intakeTranslations } from '../config/intakeConfig';
 import { trackerTranslations } from '../config/trackerConfig';
 import { notFoundTranslations } from '../config/notFoundConfig';
@@ -55,17 +56,7 @@ export interface Translations {
     openMenu: string;
     closeMenu: string;
   };
-  footer: {
-    brandTitle: string;
-    brandSubtitle: string;
-    quickLinksTitle: string;
-    helplineTitle: string;
-    helplineTollFree: string;
-    helplineHours: string;
-    accessibilityNote: string;
-    slogan: string;
-    copyright: string;
-  };
+  footer: SiteTranslationSlice['footer'];
   modals: {
     faqs: {
       title: string;
@@ -117,20 +108,7 @@ export interface Translations {
       closeBtn: string;
     };
   };
-  hero: {
-    headlinePrefix: string;
-    headlineHighlight: string;
-    subtitle: string;
-    primaryCta: string;
-    secondaryCta: string;
-    trustLine: string;
-    keyFeaturesTitle: string;
-    features: {
-      file: { title: string; description: string };
-      track: { title: string; description: string };
-      participate: { title: string; description: string };
-    };
-  };
+  hero: LandingHeroTranslation;
   notFound: {
     badge: string;
     code: string;

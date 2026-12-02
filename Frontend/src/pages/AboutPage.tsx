@@ -7,9 +7,11 @@ import {
   DocumentTextIcon,
   ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline';
+import { motion, useReducedMotion } from 'motion/react';
 import TopGovBar from '../components/common/TopGovBar';
 import MainNavbar from '../components/common/MainNavbar';
 import BottomFooterStrip from '../components/common/BottomFooterStrip';
+import { CIVIC_EASE, CIVIC_VIEWPORT } from '../lib/motion';
 import {
   ArrowLeftGovIcon,
   DocumentGovIcon,
@@ -48,6 +50,8 @@ const PIPELINE_STEPS = [
 ];
 
 export default function AboutPage() {
+  const prefersReduced = useReducedMotion();
+
   return (
     <div className="min-h-screen bg-[#F7F9FC] flex flex-col font-sans text-slate-900">
       <TopGovBar />
@@ -66,13 +70,24 @@ export default function AboutPage() {
         </div>
 
         {/* Hero Section */}
-        <section
+        <motion.section
           aria-labelledby="about-heading"
-          className="rounded-3xl bg-[#0B2545] text-white p-6 sm:p-10 shadow-sm space-y-4"
+          initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, ease: CIVIC_EASE }}
+          className="relative overflow-hidden rounded-3xl bg-[#0B2545] text-white p-6 sm:p-10 shadow-sm space-y-4"
         >
-          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-xs font-bold tracking-wide uppercase text-orange-200">
+          <motion.span
+            aria-hidden="true"
+            initial={prefersReduced ? false : { scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: 0.7, ease: CIVIC_EASE, delay: 0.15 }}
+            className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#EA580C] via-[#FDBA74] to-[#047857] origin-left"
+          />
+
+          <p className="inline-flex items-center gap-2 border-l-2 border-[#EA580C] pl-3 text-xs font-bold tracking-wide uppercase text-orange-200">
             Lok Sahay • Public Grievance Redressal Prototype
-          </span>
+          </p>
           <h1 id="about-heading" className="text-2xl sm:text-4xl font-extrabold tracking-tight">
             Policy-First, Multilingual Civic Grievance Resolution
           </h1>
@@ -84,20 +99,20 @@ export default function AboutPage() {
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <Link
               to="/intake"
-              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-bold transition-colors"
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] active:scale-[0.98] text-white text-sm font-bold transition-[background-color,transform] duration-150"
             >
               <DocumentGovIcon className="w-4 h-4" />
               <span>File a Grievance</span>
             </Link>
             <Link
               to="/tracker"
-              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-[#0B2545] hover:bg-slate-100 text-sm font-bold transition-colors"
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-[#0B2545] hover:bg-slate-100 active:scale-[0.98] text-sm font-bold transition-[background-color,transform] duration-150"
             >
               <SearchGovIcon className="w-4 h-4" />
               <span>Track Ticket Status</span>
             </Link>
           </div>
-        </section>
+        </motion.section>
 
         {/* 4-Step Pipeline */}
         <section aria-labelledby="pipeline-heading" className="space-y-4">
@@ -105,18 +120,26 @@ export default function AboutPage() {
             How Lok Sahay Works
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {PIPELINE_STEPS.map((item) => {
+            {PIPELINE_STEPS.map((item, idx) => {
               const Icon = item.icon;
               return (
-                <article
+                <motion.article
                   key={item.step}
-                  className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3 shadow-2xs"
+                  initial={prefersReduced ? false : { y: 12 }}
+                  whileInView={{ y: 0 }}
+                  viewport={CIVIC_VIEWPORT}
+                  transition={{ duration: 0.45, ease: CIVIC_EASE, delay: idx * 0.07 }}
+                  className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 space-y-3 shadow-2xs hover:border-[#0B2545]/40 transition-colors duration-200"
                 >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0 inset-x-0 h-[2px] bg-[#C2410C] scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-300"
+                  />
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-xs font-extrabold text-[#C2410C]">
                       STEP {item.step}
                     </span>
-                    <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center text-[#0B2545]">
+                    <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center text-[#0B2545] transition-transform duration-200 group-hover:scale-105">
                       <Icon className="w-5 h-5" aria-hidden="true" />
                     </div>
                   </div>
@@ -124,7 +147,7 @@ export default function AboutPage() {
                   <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
                     {item.description}
                   </p>
-                </article>
+                </motion.article>
               );
             })}
           </div>
@@ -135,7 +158,13 @@ export default function AboutPage() {
           aria-labelledby="safety-heading"
           className="grid grid-cols-1 md:grid-cols-2 gap-5"
         >
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3 shadow-2xs">
+          <motion.div
+            initial={prefersReduced ? false : { y: 10 }}
+            whileInView={{ y: 0 }}
+            viewport={CIVIC_VIEWPORT}
+            transition={{ duration: 0.45, ease: CIVIC_EASE }}
+            className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3 shadow-2xs"
+          >
             <div className="flex items-center gap-2.5">
               <LockClosedIcon className="w-5 h-5 text-[#C2410C]" aria-hidden="true" />
               <h2 id="safety-heading" className="text-lg font-extrabold text-[#0B2545]">
@@ -154,9 +183,15 @@ export default function AboutPage() {
                 Administrative audit logs store operational metadata only—never complaint text.
               </li>
             </ul>
-          </div>
+          </motion.div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3 shadow-2xs">
+          <motion.div
+            initial={prefersReduced ? false : { y: 10 }}
+            whileInView={{ y: 0 }}
+            viewport={CIVIC_VIEWPORT}
+            transition={{ duration: 0.45, ease: CIVIC_EASE, delay: 0.08 }}
+            className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3 shadow-2xs"
+          >
             <div className="flex items-center gap-2.5">
               <ShieldCheckIcon className="w-5 h-5 text-emerald-700" aria-hidden="true" />
               <h2 className="text-lg font-extrabold text-[#0B2545]">
@@ -177,7 +212,7 @@ export default function AboutPage() {
                 details.
               </li>
             </ul>
-          </div>
+          </motion.div>
         </section>
 
         {/* Synthetic Demo Disclaimer */}

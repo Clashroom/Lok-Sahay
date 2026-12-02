@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import {
   CheckCircleIcon,
   ShieldExclamationIcon,
@@ -34,6 +36,7 @@ export default function ReviewQueuePage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [reassignTargetId, setReassignTargetId] = useState<string | null>(null);
   const [reassignDeptId, setReassignDeptId] = useState<string>('D001');
+  const prefersReduced = useReducedMotion();
 
   const departments = useMemo(() => getDepartments(), []);
   const session = getSession();
@@ -225,34 +228,40 @@ export default function ReviewQueuePage() {
           )}
 
           {/* Batch Approve Bar */}
-          {selectedIds.size > 0 && (
-            <div
-              role="region"
-              aria-label="Batch triage actions"
-              className="rounded-xl border border-[#0B2545]/20 bg-[#0B2545] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-sm"
-            >
-              <span className="text-sm font-semibold">
-                {selectedIds.size} non-sensitive {selectedIds.size === 1 ? 'case' : 'cases'} selected
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleBatchApprove}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
-                >
-                  <CheckCircleIcon className="w-4 h-4" aria-hidden="true" />
-                  Approve Selected ({selectedIds.size})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedIds(new Set())}
-                  className="min-h-[44px] px-3 rounded-xl border border-white/30 hover:bg-white/10 text-xs font-semibold text-white"
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
-          )}
+          <AnimatePresence>
+            {selectedIds.size > 0 && (
+              <motion.div
+                role="region"
+                aria-label="Batch triage actions"
+                initial={prefersReduced ? false : { opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReduced ? undefined : { opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: CIVIC_EASE }}
+                className="rounded-xl border border-[#0B2545]/20 bg-[#0B2545] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+              >
+                <span className="text-sm font-semibold">
+                  {selectedIds.size} non-sensitive {selectedIds.size === 1 ? 'case' : 'cases'} selected
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleBatchApprove}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs font-bold transition-[background-color,transform] duration-150 cursor-pointer"
+                  >
+                    <CheckCircleIcon className="w-4 h-4" aria-hidden="true" />
+                    Approve Selected ({selectedIds.size})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds(new Set())}
+                    className="min-h-[44px] px-3 rounded-xl border border-white/30 hover:bg-white/10 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Filter Tabs */}
           <div role="tablist" aria-label="Review queue categories" className="flex flex-wrap gap-2">
@@ -265,13 +274,23 @@ export default function ReviewQueuePage() {
                   type="button"
                   aria-selected={selected}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold border transition-colors ${
+                  className={`relative min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${
                     selected
-                      ? 'bg-[#0B2545] text-white border-[#0B2545]'
+                      ? 'text-white border-[#0B2545]'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  {tab.label} ({tab.count})
+                  {selected && (
+                    <motion.span
+                      layoutId="review-tab-pill"
+                      transition={CIVIC_SPRING}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-[11px] bg-[#0B2545]"
+                    />
+                  )}
+                  <span className="relative z-10">
+                    {tab.label} ({tab.count})
+                  </span>
                 </button>
               );
             })}

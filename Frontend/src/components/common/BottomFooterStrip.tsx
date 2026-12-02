@@ -1,130 +1,232 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowUpIcon, EnvelopeIcon } from '@heroicons/react/24/outline';
+import { motion, useReducedMotion } from 'motion/react';
 import { PhoneCallGovIcon } from '../icons/GovIcons';
 import { useApp } from '../../context/AppContext';
-import { CONTACT_CHANNELS } from '../../config/siteConfig';
+import { CONTACT_CHANNELS, LANGUAGE_OPTIONS } from '../../config/siteConfig';
 import { LANDING_ROUTES } from '../../config/landingConfig';
+import { CIVIC_EASE, CIVIC_VIEWPORT } from '../../lib/motion';
+import lokSahayIcon from '../../assets/lok-sahay-icon.png';
 import monumentsFooterSilhouette from '../../assets/monuments-footer-silhouette.png';
-import tricolorFooterWave from '../../assets/tricolor-footer-wave-clean.png';
 
 export default function BottomFooterStrip() {
   const { pathname } = useLocation();
-  const { openModal, t } = useApp();
+  const navigate = useNavigate();
+  const { language, setLanguage, t } = useApp();
+  const prefersReduced = useReducedMotion();
 
   const handleFaqClick = () => {
     if (pathname === '/') {
       document.getElementById('faqs')?.scrollIntoView({ behavior: 'smooth' });
     } else {
-      openModal('faqs');
+      navigate(`/${LANDING_ROUTES.faqsHash}`);
     }
   };
 
+  const handleContactClick = () => {
+    if (pathname === '/') {
+      document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' });
+    } else {
+      navigate(`/${LANDING_ROUTES.contactHash}`);
+    }
+  };
+
+  const handleScrollTop = () => {
+    window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
+  };
+
+  const focusClass =
+    'transition-colors duration-300 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300 rounded';
+
   return (
-    <footer className="relative bg-[#102E54] text-white overflow-hidden border-t border-[#1b3e6d] shrink-0 w-full">
-      {/* Background Monument Silhouette Overlay on the left */}
+    <footer className="relative bg-[#0B2545] text-white font-sans border-t-4 border-[#C2410C] overflow-hidden shrink-0 w-full">
+      {/* Subtle Monument Skyline Watermark */}
       <div
-        className="absolute left-0 bottom-0 w-3/5 sm:w-2/5 h-28 pointer-events-none overflow-hidden select-none"
+        className="pointer-events-none select-none absolute inset-x-0 bottom-0 h-28 opacity-[0.06] bg-bottom bg-repeat-x"
+        style={{
+          backgroundImage: `url(${monumentsFooterSilhouette})`,
+          backgroundSize: 'auto 100%',
+        }}
         aria-hidden="true"
-      >
-        <div
-          className="w-full h-full opacity-15 bg-left-bottom bg-no-repeat"
-          style={{
-            backgroundImage: `url(${monumentsFooterSilhouette})`,
-            backgroundSize: 'contain',
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-transparent via-[#102E54]/40 to-[#102E54]" />
-        <div className="absolute inset-0 bg-gradient-to-l from-[#102E54] via-transparent to-transparent" />
-      </div>
+      />
 
-      {/* Right Corner: Flowing Indian Tricolour Ribbon Wave with seamless navy fade */}
-      <div
-        className="hidden sm:block absolute right-0 bottom-0 h-16 w-56 pointer-events-none overflow-hidden select-none"
-        aria-hidden="true"
-      >
-        <img
-          src={tricolorFooterWave}
-          alt=""
-          className="h-full w-full object-cover object-right-bottom opacity-45"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#102E54] via-[#102E54]/75 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#102E54] via-[#102E54]/65 to-transparent" />
-      </div>
-
-      <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-6 sm:py-7">
+      {/* Fluid edge margins matching TopGovBar and MainNavbar */}
+      <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-5 sm:py-6 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-          {/* Brand Column */}
-          <div className="md:col-span-4 space-y-2">
-            <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-white">
-              {t.footer.brandTitle}
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed max-w-sm">
-              {t.footer.brandSubtitle}
-            </p>
-            <p className="text-xs text-slate-300 font-medium pt-0.5 leading-relaxed">
-              {t.footer.accessibilityNote}
-            </p>
+          {/* Brand Summary */}
+          <div className="md:col-span-4 flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-xs mt-0.5">
+              <img src={lokSahayIcon} alt="Lok Sahay" className="w-full h-full object-contain" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <h2 className="font-sans text-base sm:text-lg font-bold tracking-tight text-white leading-snug">
+                {t.footer.brandTitle}
+              </h2>
+              <p className="text-xs font-medium text-slate-200 leading-relaxed max-w-sm">
+                {t.footer.brandSubtitle}
+              </p>
+              <p className="text-xs font-normal text-slate-300 leading-relaxed max-w-sm">
+                {t.footer.accessibilityNote}
+              </p>
+            </div>
           </div>
 
-          {/* Quick Navigation Links */}
-          <div className="md:col-span-4 space-y-1.5">
-            <h3 className="text-sm font-bold text-white">{t.footer.quickLinksTitle}</h3>
-            <nav
-              aria-label={t.footer.quickLinksTitle}
-              className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs sm:text-sm"
-            >
-              <Link
-                to="/"
-                className="min-h-[44px] inline-flex items-center text-slate-200 hover:text-white hover:underline transition-colors"
-              >
-                {t.nav.home}
-              </Link>
-              <Link
-                to={LANDING_ROUTES.intake}
-                className="min-h-[44px] inline-flex items-center text-slate-200 hover:text-white hover:underline transition-colors"
-              >
-                {t.nav.fileGrievance}
-              </Link>
-              <Link
-                to={LANDING_ROUTES.tracker}
-                className="min-h-[44px] inline-flex items-center text-slate-200 hover:text-white hover:underline transition-colors"
-              >
-                {t.nav.trackStatus}
-              </Link>
-              <button
-                type="button"
-                onClick={handleFaqClick}
-                className="min-h-[44px] inline-flex items-center text-left text-slate-200 hover:text-white hover:underline transition-colors cursor-pointer"
-              >
-                {t.nav.faqs}
-              </button>
-              <button
-                type="button"
-                onClick={() => openModal('contact')}
-                className="min-h-[44px] inline-flex items-center text-left text-slate-200 hover:text-white hover:underline transition-colors cursor-pointer"
-              >
-                {t.nav.contactUs}
-              </button>
-            </nav>
-          </div>
+          {/* Compact Navigation Links (2 sub-columns) */}
+          <nav
+            aria-label={t.footer.quickLinksTitle}
+            className="md:col-span-4 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs sm:text-[13px]"
+          >
+            <div className="space-y-1.5">
+              <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-orange-200 pb-0.5">
+                {t.footer.quickLinksTitle}
+              </h3>
+              <ul className="space-y-1">
+                <li>
+                  <Link
+                    to="/"
+                    className={`inline-flex py-0.5 font-normal text-slate-100 hover:text-orange-200 hover:underline transition-colors ${focusClass}`}
+                  >
+                    {t.nav.home}
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to={LANDING_ROUTES.intake}
+                    className={`inline-flex py-0.5 font-normal text-slate-100 hover:text-orange-200 hover:underline transition-colors ${focusClass}`}
+                  >
+                    {t.nav.fileGrievance}
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    to={LANDING_ROUTES.tracker}
+                    className={`inline-flex py-0.5 font-normal text-slate-100 hover:text-orange-200 hover:underline transition-colors ${focusClass}`}
+                  >
+                    {t.nav.trackStatus}
+                  </Link>
+                </li>
+              </ul>
+            </div>
 
-          {/* Helpline Info */}
-          <div className="md:col-span-4 space-y-1.5 sm:pr-24">
-            <h3 className="text-sm font-bold text-white">{t.footer.helplineTitle}</h3>
-            <a
-              href={CONTACT_CHANNELS.tollFreeHref}
-              className="min-h-[44px] inline-flex items-center gap-2 text-sm font-bold text-white hover:text-orange-200 transition-colors"
+            <div className="space-y-1.5">
+              <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-orange-200 pb-0.5">
+                {t.footer.supportColumnTitle}
+              </h3>
+              <ul className="space-y-1">
+                <li>
+                  <Link
+                    to="/about"
+                    className={`inline-flex py-0.5 font-normal text-slate-100 hover:text-orange-200 hover:underline transition-colors ${focusClass}`}
+                  >
+                    {t.footer.howItWorksLabel}
+                  </Link>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={handleFaqClick}
+                    className={`inline-flex py-0.5 text-left font-normal text-slate-100 hover:text-orange-200 hover:underline transition-colors cursor-pointer ${focusClass}`}
+                  >
+                    {t.nav.faqs}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={handleContactClick}
+                    className={`inline-flex py-0.5 text-left font-normal text-slate-100 hover:text-orange-200 hover:underline transition-colors cursor-pointer ${focusClass}`}
+                  >
+                    {t.nav.contactUs}
+                  </button>
+                </li>
+                <li>
+                  <Link
+                    to="/officer"
+                    className={`inline-flex py-0.5 font-normal text-slate-100 hover:text-orange-200 hover:underline transition-colors ${focusClass}`}
+                  >
+                    {t.footer.officerDeskLabel}
+                  </Link>
+                </li>
+              </ul>
+            </div>
+          </nav>
+
+          {/* Compact Helpline & Language Quick Switch */}
+          <div className="md:col-span-4 md:text-right space-y-2">
+            <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-orange-200">
+              {t.footer.helplineTitle}
+            </h3>
+            <div className="flex flex-col md:items-end gap-1 text-xs sm:text-[13px]">
+              <a
+                href={CONTACT_CHANNELS.tollFreeHref}
+                className={`inline-flex items-center gap-2 font-sans font-semibold tabular-nums text-white hover:text-orange-200 transition-colors ${focusClass}`}
+              >
+                <PhoneCallGovIcon className="w-4 h-4 text-orange-300 shrink-0" />
+                <span>{t.footer.helplineTollFree}</span>
+              </a>
+              <a
+                href={CONTACT_CHANNELS.emailHref}
+                className={`inline-flex items-center gap-2 font-sans font-normal text-xs text-slate-200 hover:text-orange-200 transition-colors ${focusClass}`}
+              >
+                <EnvelopeIcon className="w-3.5 h-3.5 text-orange-300 shrink-0" aria-hidden="true" />
+                <span>clashroom.dev@gmail.com</span>
+              </a>
+            </div>
+
+            <div
+              className="flex flex-wrap md:justify-end gap-1.5 pt-1"
+              role="group"
+              aria-label={t.topBar.languageLabel}
             >
-              <PhoneCallGovIcon className="w-4 h-4 text-orange-300 shrink-0" />
-              <span>{t.footer.helplineTollFree}</span>
-            </a>
-            <p className="text-xs text-slate-200">{t.footer.helplineHours}</p>
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const isSelected = language === opt.code;
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => setLanguage(opt.code)}
+                    aria-pressed={isSelected}
+                    className={`min-h-[30px] px-2.5 py-0.5 rounded text-xs font-semibold border transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-white text-[#0B2545] border-white'
+                        : 'bg-white/5 text-slate-100 border-white/20 hover:bg-white/15'
+                    } ${focusClass}`}
+                  >
+                    {opt.nativeLabel}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Bottom Slogan & Copyright Strip */}
-        <div className="mt-5 pt-4 border-t border-white/15 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-200 sm:pr-24">
-          <p className="italic font-medium tracking-wide text-slate-100">{t.footer.slogan}</p>
-          <p>{t.footer.copyright}</p>
+        {/* Animated Tricolor Hairline */}
+        <motion.div
+          aria-hidden="true"
+          initial={prefersReduced ? false : { scaleX: 0 }}
+          whileInView={{ scaleX: 1 }}
+          viewport={CIVIC_VIEWPORT}
+          transition={{ duration: 1.5, ease: CIVIC_EASE }}
+          className="h-[1.5px] w-full origin-center bg-gradient-to-r from-[#EA580C] via-white/70 to-[#10B981] rounded-full"
+        />
+
+        {/* Compact Legal & Motto Strip */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-200">
+          <p className="font-medium text-orange-200">{t.footer.slogan}</p>
+          <div className="flex items-center gap-3">
+            <p className="text-slate-300 tabular-nums">{t.footer.copyright}</p>
+            <button
+              type="button"
+              onClick={handleScrollTop}
+              className={`group min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-colors cursor-pointer ${focusClass}`}
+            >
+              <span>{t.footer.backToTopLabel}</span>
+              <ArrowUpIcon
+                className="w-3 h-3 transition-transform duration-150 group-hover:-translate-y-0.5"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
         </div>
       </div>
     </footer>

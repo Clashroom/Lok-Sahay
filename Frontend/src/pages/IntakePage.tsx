@@ -38,6 +38,7 @@ import {
   PencilEditGovIcon,
   PhoneCallGovIcon,
   ShieldGovIcon,
+  MapPinGovIcon,
 } from '../components/icons/GovIcons';
 import { useApp, type Language } from '../context/AppContext';
 import {
@@ -45,7 +46,6 @@ import {
   INTAKE_LIMITS,
   QUICK_DEMO_SCENARIOS,
   SAMPLE_VOICE_TRANSCRIPTS,
-  URGENCY_KEYS,
   intakePhase2Copy,
 } from '../config/intakeConfig';
 import {
@@ -53,7 +53,6 @@ import {
   detectLanguageFromText,
   maskPiiInText,
   priorityToUrgency,
-  urgencyToPriority,
   useIntakeDraft,
   type IntakeChatMessage,
 } from '../hooks/useIntakeDraft';
@@ -193,6 +192,50 @@ export default function IntakePage() {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [stepErrors, setStepErrors] = useState<StepErrors>({});
   const [showDemoPanel, setShowDemoPanel] = useState(false);
+  const [geoDetecting, setGeoDetecting] = useState(false);
+  const [geoMessage, setGeoMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
+
+  const handleDetectLocation = () => {
+    if (!navigator.geolocation) {
+      setGeoMessage({
+        type: 'error',
+        text: 'Geolocation is not supported by your browser. Please select Taluka and Locality manually.',
+      });
+      return;
+    }
+
+    setGeoDetecting(true);
+    setGeoMessage(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude.toFixed(4);
+        const lng = pos.coords.longitude.toFixed(4);
+        const fallbackTaluka = talukas[0] || '';
+        const fallbackLocality = localities[0] || '';
+
+        if (!state.taluka && fallbackTaluka) setTaluka(fallbackTaluka);
+        if (!state.locality && fallbackLocality) setLocality(fallbackLocality);
+        setLandmark(`GPS Detected (${lat}, ${lng})`);
+        setStepErrors((errs) => ({ ...errs, taluka: undefined, locality: undefined }));
+        setGeoDetecting(false);
+        setGeoMessage({
+          type: 'success',
+          text: `Location detected (${lat}, ${lng}). You can adjust Taluka or Locality below if needed.`,
+        });
+      },
+      () => {
+        setGeoDetecting(false);
+        setGeoMessage({
+          type: 'error',
+          text: 'Unable to access device location. Please allow location permission or select manually.',
+        });
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   // Submission Success Modal
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
@@ -1016,7 +1059,7 @@ export default function IntakePage() {
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#0B2545]"
                 />
               ) : (
-                <p className="text-sm text-slate-800 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                <p className="text-sm text-slate-800 bg-slate-50 p-2.5 rounded-lg border border-slate-300">
                   {voicePreviewText}
                 </p>
               )}
@@ -1073,11 +1116,40 @@ export default function IntakePage() {
             aria-readonly="true"
             className="w-full min-h-[44px] bg-slate-100 border border-slate-300 rounded-xl px-3.5 pr-28 text-sm font-semibold text-[#0B2545] cursor-default focus:outline-none"
           />
-          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md bg-white border border-slate-200 text-xs font-semibold text-slate-600">
+          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md bg-white border border-slate-300 text-xs font-semibold text-slate-600">
             {p2.districtReadOnlyBadge}
           </span>
         </div>
       </div>
+
+      {/* Alternative Automatic Location Detection */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-50/80 px-3.5 py-2.5">
+        <div className="text-xs text-slate-700 font-medium">
+          Prefer quick fill? Detect your current coordinates automatically.
+        </div>
+        <button
+          type="button"
+          onClick={handleDetectLocation}
+          disabled={geoDetecting}
+          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0B2545] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-semibold transition-colors duration-[260ms] ease-in-out cursor-pointer"
+        >
+          <MapPinGovIcon className="w-3.5 h-3.5 shrink-0" />
+          <span>{geoDetecting ? 'Detecting Location...' : 'Detect Location Automatically'}</span>
+        </button>
+      </div>
+
+      {geoMessage && (
+        <div
+          role="status"
+          className={`rounded-xl border px-3.5 py-2 text-xs font-medium flex items-center gap-2 ${
+            geoMessage.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-300 text-rose-900'
+          }`}
+        >
+          <span>{geoMessage.text}</span>
+        </div>
+      )}
 
       <div className="space-y-2">
         <label
@@ -1099,7 +1171,11 @@ export default function IntakePage() {
             setTaluka(e.target.value);
             if (stepErrors.taluka) setStepErrors((errs) => ({ ...errs, taluka: undefined }));
           }}
-          className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+          className={`w-full min-h-[44px] bg-white border rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-4 ${
+            stepErrors.taluka
+              ? 'border-red-600 focus:border-red-700 focus:ring-red-100'
+              : 'border-slate-300 focus:border-[#0B2545] focus:ring-[#0B2545]/10'
+          }`}
         >
           <option value="">{p2.talukaDefault}</option>
           {talukas.map((tal) => (
@@ -1108,6 +1184,15 @@ export default function IntakePage() {
             </option>
           ))}
         </select>
+        {stepErrors.taluka && (
+          <p
+            role="alert"
+            className="text-xs font-semibold text-red-700 flex items-center gap-1.5"
+          >
+            <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+            <span>{stepErrors.taluka}</span>
+          </p>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -1325,39 +1410,11 @@ export default function IntakePage() {
             )}
           </div>
 
-          {/* Priority / Urgency Suggestion */}
-          <div className="space-y-2 sm:col-span-2">
-            <label
-              htmlFor={idPrefix === 'form' ? 'urgency-select' : `${idPrefix}-urgency`}
-              className="block text-xs sm:text-sm font-bold text-slate-800"
-            >
-              {t.intake.section3.urgencyLabel}
-            </label>
-            <select
-              id={idPrefix === 'form' ? 'urgency-select' : `${idPrefix}-urgency`}
-              value={priorityToUrgency(state.priority)}
-              onChange={(e) => setPriority(urgencyToPriority(e.target.value as UrgencyLevel))}
-              className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
-            >
-              {URGENCY_KEYS.map((level) => {
-                const opt = t.intake.urgencyOptions[level];
-                return (
-                  <option key={level} value={level}>
-                    {opt.label}
-                    {selectedCategory
-                      ? ` — ${p2.demoSlaLabel}: ${selectedCategory.sla_days} ${p2.slaUnitDays}`
-                      : ` — ${opt.sla}`}
-                  </option>
-                );
-              })}
-            </select>
-            <p className="text-xs text-slate-600">{p2.policyPriorityNote}</p>
-          </div>
         </div>
 
         {/* Handled By + Policy Metadata Card */}
         {selectedCategory && (
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs sm:text-sm">
                 <span className="font-semibold text-slate-600">{p2.handledByLabel}: </span>
@@ -1365,9 +1422,6 @@ export default function IntakePage() {
                   {selectedDeptDisplay} ({selectedCategory.responsible_department_id})
                 </span>
               </div>
-              <span className="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-xs font-bold text-[#0B2545] tabular-nums">
-                {p2.demoSlaLabel}: {selectedCategory.sla_days} {p2.slaUnitDays}
-              </span>
             </div>
 
             <PolicyBadge
@@ -1419,7 +1473,7 @@ export default function IntakePage() {
     }
 
     return (
-      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+      <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs sm:text-sm font-bold text-[#0B2545]">{p2.otpSectionTitle}</span>
           <span className="px-2 py-0.5 rounded-md bg-white border border-slate-300 text-xs font-semibold text-slate-700">
@@ -1541,7 +1595,7 @@ export default function IntakePage() {
             <div
               role="tablist"
               aria-label={p2.modeLabel}
-              className="flex flex-wrap sm:inline-flex items-center gap-1.5 w-full sm:w-auto bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs"
+              className="flex flex-wrap sm:inline-flex items-center gap-1.5 w-full sm:w-auto bg-white p-1.5 rounded-xl border border-slate-300 shadow-xs"
             >
               <button
                 ref={chatTabRef}
@@ -1561,15 +1615,6 @@ export default function IntakePage() {
               >
                 <ChatBubbleLeftRightIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{p2.chatTabLabel}</span>
-                <span
-                  className={`px-2 py-0.5 rounded-md text-xs font-bold ${
-                    state.mode === 'chat'
-                      ? 'bg-orange-400/20 text-orange-200 border border-orange-300/30'
-                      : 'bg-orange-50 text-[#C2410C] border border-orange-200'
-                  }`}
-                >
-                  {p2.chatRecommendedBadge}
-                </span>
               </button>
 
               <button
@@ -1631,7 +1676,7 @@ export default function IntakePage() {
                 aria-labelledby="mode-tab-chat"
                 className="space-y-6"
               >
-                <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <section className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden">
                   {/* Top Anonymous Banner */}
                   {state.anonymous && (
                     <div className="px-5 sm:px-7 py-3 bg-[#0B2545] text-white border-b border-[#16284F] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
@@ -1650,7 +1695,7 @@ export default function IntakePage() {
                   )}
 
                   {/* Chat Header with Detected Language Chip */}
-                  <div className="px-5 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+                  <div className="px-5 sm:px-6 py-3.5 border-b border-slate-300 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" aria-hidden="true" />
                       <span className="text-xs sm:text-sm font-bold text-[#0B2545]">
@@ -1696,7 +1741,7 @@ export default function IntakePage() {
                           className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                             msg.sender === 'citizen'
                               ? 'bg-[#0B2545] text-white rounded-br-xs'
-                              : 'bg-white border border-slate-200 text-slate-800 rounded-bl-xs shadow-2xs'
+                              : 'bg-white border border-slate-300 text-slate-800 rounded-bl-xs shadow-2xs'
                           }`}
                         >
                           <p className="whitespace-pre-line">{msg.text}</p>
@@ -1718,7 +1763,7 @@ export default function IntakePage() {
 
                     {chatThinking && (
                       <div className="flex justify-start">
-                        <div className="bg-white border border-slate-200 rounded-2xl rounded-bl-xs px-4 py-3 text-xs sm:text-sm text-slate-700 space-y-2 shadow-2xs">
+                        <div className="bg-white border border-slate-300 rounded-2xl rounded-bl-xs px-4 py-3 text-xs sm:text-sm text-slate-700 space-y-2 shadow-2xs">
                           <div className="flex items-center gap-2">
                             <span className="inline-flex gap-1" aria-hidden="true">
                               <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse" />
@@ -1799,13 +1844,13 @@ export default function IntakePage() {
 
                   {/* Voice drawer inside Chat Mode */}
                   {chatVoiceOpen && (
-                    <div className="px-5 sm:px-6 py-4 border-t border-slate-200 bg-white">
+                    <div className="px-5 sm:px-6 py-4 border-t border-slate-300 bg-white">
                       {renderVoiceRecorderPanel()}
                     </div>
                   )}
 
                   {/* Chat Composer */}
-                  <div className="p-4 sm:p-5 border-t border-slate-200 bg-white space-y-3">
+                  <div className="p-4 sm:p-5 border-t border-slate-300 bg-white space-y-3">
                     {attachmentError && (
                       <p role="alert" className="text-xs font-semibold text-red-700 flex items-center gap-1.5">
                         <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
@@ -1821,7 +1866,7 @@ export default function IntakePage() {
                         {state.attachmentNames.map((fileName) => (
                           <span
                             key={fileName}
-                            className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-800"
+                            className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-xs font-medium text-slate-800"
                           >
                             <span className="max-w-[180px] truncate">{fileName}</span>
                             <button
@@ -1914,9 +1959,9 @@ export default function IntakePage() {
                 <section
                   ref={draftCardRef}
                   aria-labelledby="chat-draft-card-title"
-                  className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-7 space-y-6"
+                  className="bg-white rounded-2xl border border-slate-300 shadow-xs p-5 sm:p-7 space-y-6"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-300 pb-4">
                     <div className="space-y-1.5">
                       <AiSuggestionLabel detail={selectedCategory?.category_id} />
                       <h2 id="chat-draft-card-title" className="text-lg font-extrabold text-[#0B2545]">
@@ -1977,7 +2022,7 @@ export default function IntakePage() {
 
                   {/* Category Master (30 rows) + Nanded Location */}
                   {renderCategoryMasterFields('chat')}
-                  <div className="border-t border-slate-200 pt-5">
+                  <div className="border-t border-slate-300 pt-5">
                     {renderNandedLocationFields('chat')}
                   </div>
 
@@ -1985,10 +2030,10 @@ export default function IntakePage() {
                   {renderOptionalOtpSection('chat')}
 
                   {/* Declaration + Draft / Submit Actions */}
-                  <div className="border-t border-slate-200 pt-5 space-y-4">
+                  <div className="border-t border-slate-300 pt-5 space-y-4">
                     <label
                       htmlFor="chat-declaration-confirm"
-                      className="min-h-[44px] flex items-center gap-2 p-2.5 sm:p-3 rounded-xl border border-slate-200 bg-slate-50 hover:border-slate-300 cursor-pointer select-none"
+                      className="min-h-[44px] flex items-center gap-2 p-2.5 sm:p-3 rounded-xl border border-slate-300 bg-slate-50 hover:border-slate-300 cursor-pointer select-none"
                     >
                       <span className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0">
                         <input
@@ -2051,7 +2096,7 @@ export default function IntakePage() {
                 {/* Stepper */}
                 <nav
                   aria-label={t.intake.stepper.title}
-                  className="bg-white border border-slate-200 rounded-2xl p-4 sm:px-7 sm:py-5 shadow-xs"
+                  className="bg-white border border-slate-300 rounded-2xl p-4 sm:px-7 sm:py-5 shadow-xs"
                 >
                   <div className="flex items-center justify-between gap-3 mb-4">
                     <span className="text-sm font-bold text-[#0B2545]">{t.intake.stepper.title}</span>
@@ -2108,7 +2153,7 @@ export default function IntakePage() {
                 </nav>
 
                 {/* Form Sheet */}
-                <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <section className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden">
                   {state.anonymous && (
                     <div className="px-5 sm:px-7 py-3 bg-[#0B2545] text-white border-b border-[#16284F] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
                       <span className="flex items-center gap-2 font-semibold">
@@ -2139,7 +2184,7 @@ export default function IntakePage() {
                     {/* STEP 1: IDENTITY & DETAILS */}
                     {currentStep === 1 && (
                       <div className="space-y-6">
-                        <div className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-300">
                           <div className="flex items-center gap-2 mb-3">
                             <ShieldGovIcon className="w-4 h-4 text-[#C2410C] shrink-0" />
                             <h2 className="text-sm font-extrabold text-[#0B2545]">
@@ -2159,7 +2204,7 @@ export default function IntakePage() {
                               className={`min-h-[44px] text-left p-3.5 rounded-xl border-2 transition-colors ${
                                 !state.anonymous
                                   ? 'border-[#0B2545] bg-white shadow-xs'
-                                  : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                                  : 'border-slate-300 bg-white/70 hover:border-slate-300'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
@@ -2183,7 +2228,7 @@ export default function IntakePage() {
                               className={`min-h-[44px] text-left p-3.5 rounded-xl border-2 transition-colors ${
                                 state.anonymous
                                   ? 'border-[#0B2545] bg-[#0B2545] text-white shadow-xs'
-                                  : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                                  : 'border-slate-300 bg-white/70 hover:border-slate-300'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
@@ -2226,7 +2271,7 @@ export default function IntakePage() {
                         </div>
 
                         <div
-                          className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-slate-100 border border-slate-200"
+                          className="grid grid-cols-2 gap-2 p-1.5 rounded-xl bg-slate-100 border border-slate-300"
                           role="tablist"
                           aria-label={t.intake.section1.title}
                         >
@@ -2348,7 +2393,7 @@ export default function IntakePage() {
                               htmlFor="attachments-input"
                               className="min-h-[44px] flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100/70 cursor-pointer transition-colors"
                             >
-                              <span className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
+                              <span className="w-9 h-9 rounded-lg bg-white border border-slate-300 flex items-center justify-center text-slate-700 shrink-0">
                                 <DocumentGovIcon className="w-4 h-4" />
                               </span>
                               <span className="flex-1">
@@ -2395,7 +2440,7 @@ export default function IntakePage() {
                                 {state.attachmentNames.map((fileName) => (
                                   <span
                                     key={fileName}
-                                    className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-medium text-slate-800"
+                                    className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-xs font-medium text-slate-800"
                                   >
                                     <span className="max-w-[200px] truncate">{fileName}</span>
                                     <button
@@ -2435,7 +2480,7 @@ export default function IntakePage() {
                           {renderNandedLocationFields('form')}
                         </div>
 
-                        <div className="border-t border-slate-200 pt-7">
+                        <div className="border-t border-slate-300 pt-7">
                           <div className="flex items-start gap-3 mb-5">
                             <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0">
                               <ListBulletIcon className="w-5 h-5" />
@@ -2471,7 +2516,7 @@ export default function IntakePage() {
                           </div>
                         </div>
 
-                        <div className="bg-slate-50 rounded-xl border border-slate-200 divide-y divide-slate-200">
+                        <div className="bg-slate-50 rounded-xl border border-slate-300 divide-y divide-slate-200">
                           <div className="p-4 sm:p-5 space-y-2">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">
@@ -2588,7 +2633,7 @@ export default function IntakePage() {
                         <div className="space-y-2">
                           <label
                             htmlFor="declaration-confirm"
-                            className="min-h-[44px] flex items-center gap-2 p-2.5 sm:p-3 rounded-xl border border-slate-200 bg-white hover:border-slate-300 cursor-pointer select-none"
+                            className="min-h-[44px] flex items-center gap-2 p-2.5 sm:p-3 rounded-xl border border-slate-300 bg-white hover:border-slate-300 cursor-pointer select-none"
                           >
                             <span className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0">
                               <input
@@ -2627,7 +2672,7 @@ export default function IntakePage() {
                     )}
 
                     {/* Wizard Footer Controls */}
-                    <div className="border-t border-slate-200 mt-7 pt-6 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="border-t border-slate-300 mt-7 pt-6 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                         {currentStep > 1 && (
                           <button
@@ -2682,7 +2727,7 @@ export default function IntakePage() {
               RIGHT SIDEBAR (ZERO PURPLE HUES; NAVY + SAFFRON SHIELD)
              ========================================================= */}
           <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-24">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
+            <div className="rounded-2xl border border-slate-300 bg-white p-5 sm:p-6 shadow-xs">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0">
                   <ShieldGovIcon className="w-5 h-5" />
@@ -2718,7 +2763,7 @@ export default function IntakePage() {
               </button>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
+            <div className="rounded-2xl border border-slate-300 bg-white p-5 sm:p-6 shadow-xs">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0B2545] flex items-center justify-center shrink-0">
                   <PhoneCallGovIcon className="w-5 h-5" />
@@ -2752,7 +2797,7 @@ export default function IntakePage() {
                 </button>
               </div>
             ) : (
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="rounded-2xl border border-slate-300 bg-white p-5 shadow-xs">
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <h3 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
                     {t.intake.sidebar.demoTitle}
@@ -2770,7 +2815,7 @@ export default function IntakePage() {
                         applySampleScenario(scenario);
                         setStepErrors({});
                       }}
-                      className="min-h-[44px] w-full text-left rounded-xl border border-slate-200 p-3 hover:border-[#C2410C] hover:bg-orange-50/40 transition-colors group"
+                      className="min-h-[44px] w-full text-left rounded-xl border border-slate-300 p-3 hover:border-[#C2410C] hover:bg-orange-50/40 transition-colors group"
                     >
                       <span className="block text-xs font-bold text-slate-800 group-hover:text-[#0B2545]">
                         {t.intake.sidebar[scenario.titleKey]}
@@ -2812,7 +2857,7 @@ export default function IntakePage() {
             aria-modal="true"
             aria-labelledby="success-modal-title"
             tabIndex={-1}
-            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 text-center space-y-4 focus:outline-none"
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-300 text-center space-y-4 focus:outline-none"
           >
             <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center">
               <CheckCircleGovIcon className="w-7 h-7" />
@@ -2834,7 +2879,7 @@ export default function IntakePage() {
               </p>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
               <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider block">
                 {t.intake.successModal.ticketLabel}
               </span>

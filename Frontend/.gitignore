@@ -42,3 +42,14 @@ test_*.png
 current_render*.png
 kf_heading_ref.png
 card_crop_ref.png
+
+# Agent & Analysis Tooling Artifacts
+.impeccable/
+.planning/
+graphify-out/
+*.tsbuildinfo
+
+# Hosting Platform Local Cache
+.vercel/
+.netlify/
+.firebase/

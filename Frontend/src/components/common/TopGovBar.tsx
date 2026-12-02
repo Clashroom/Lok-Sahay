@@ -13,10 +13,10 @@ export default function TopGovBar() {
   const currentLanguageOption =
     LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? LANGUAGE_OPTIONS[0];
 
-  const fontButtons: { size: FontSize; label: string; ariaLabel: string }[] = [
-    { size: 'sm', label: 'A-', ariaLabel: t.topBar.fontDecreaseLabel },
-    { size: 'md', label: 'A', ariaLabel: t.topBar.fontResetLabel },
-    { size: 'lg', label: 'A+', ariaLabel: t.topBar.fontIncreaseLabel },
+  const fontButtons: { size: FontSize; label: string; ariaLabel: string; textClass: string }[] = [
+    { size: 'sm', label: 'A-', ariaLabel: t.topBar.fontDecreaseLabel, textClass: 'text-sm' },
+    { size: 'md', label: 'A', ariaLabel: t.topBar.fontResetLabel, textClass: 'text-sm sm:text-[15px]' },
+    { size: 'lg', label: 'A+', ariaLabel: t.topBar.fontIncreaseLabel, textClass: 'text-sm sm:text-base' },
   ];
 
   // Close language dropdown on outside click or Escape key
@@ -44,36 +44,36 @@ export default function TopGovBar() {
   }, [isLangOpen]);
 
   return (
-    <div className="relative z-50 bg-[#102E54] text-white text-xs py-1 px-4 sm:px-6 lg:px-10 xl:px-12 border-b border-[#1b3d6b] select-none shrink-0 w-full">
+    <div className="relative z-50 bg-[#102E54] text-white text-xs py-0.5 px-4 sm:px-6 lg:px-10 xl:px-12 border-b border-[#1b3d6b] select-none shrink-0 w-full">
       {/* Accessible Skip Link available at all breakpoints */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:px-4 focus:py-2.5 focus:rounded-lg focus:bg-[#0B2545] focus:text-white focus:font-semibold focus:shadow-lg focus:outline-2 focus:outline-offset-2 focus:outline-orange-300 focus:ring-2 focus:ring-orange-300"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-[#0B2545] focus:text-white focus:font-semibold focus:shadow-lg focus:outline-2 focus:outline-offset-2 focus:outline-orange-300 focus:ring-2 focus:ring-orange-300"
       >
         {t.topBar.skipToContent}
       </a>
 
-      <div className="w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="w-full min-h-[30px] flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
         {/* Left: Indian Flag and Official Portal Identity */}
-        <div className="flex items-center space-x-2.5 min-w-0 py-1">
+        <div className="flex items-center space-x-2 min-w-0">
           <img
             src={flagIndia}
             alt="Flag of India"
-            className="w-5 h-3.5 object-cover rounded-[1px] shadow-sm border border-white/20 shrink-0"
+            className="w-4 h-3 object-cover rounded-[1px] shadow-sm border border-white/20 shrink-0"
           />
           <span className="text-xs font-medium tracking-wide text-slate-100 truncate">
             {t.topBar.brandTitle}
           </span>
         </div>
 
-        {/* Right: Language Dropdown (left of A-/A/A+ so it never occludes Login) & Font Controls */}
-        <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 text-xs w-full sm:w-auto">
+        {/* Right: Language Dropdown & Compact A-/A/A+ Accessibility Controls */}
+        <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-2.5 text-xs w-full sm:w-auto">
           {/* Language Selector Dropdown */}
           <div className="relative z-50" ref={langMenuRef}>
             <button
               type="button"
               onClick={() => setIsLangOpen((prev) => !prev)}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center space-x-1.5 text-slate-100 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300 focus-visible:ring-2 focus-visible:ring-orange-300 rounded-md px-2.5 py-1.5 cursor-pointer"
+              className="min-h-[28px] inline-flex items-center space-x-1.5 text-slate-100 hover:text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300 focus-visible:ring-2 focus-visible:ring-orange-300 rounded px-2 py-0.5 cursor-pointer"
               aria-expanded={isLangOpen}
               aria-haspopup="menu"
               aria-label={t.topBar.languageLabel}
@@ -139,7 +139,7 @@ export default function TopGovBar() {
                   aria-pressed={isActive}
                   aria-label={btn.ariaLabel}
                   title={btn.ariaLabel}
-                  className={`min-h-[44px] min-w-[44px] px-2.5 py-1.5 rounded-md text-xs font-semibold inline-flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300 focus-visible:ring-2 focus-visible:ring-orange-300 cursor-pointer ${
+                  className={`min-h-[28px] min-w-[32px] px-2 py-0.5 rounded font-semibold inline-flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-300 focus-visible:ring-2 focus-visible:ring-orange-300 cursor-pointer ${btn.textClass} ${
                     isActive
                       ? 'bg-white text-[#0B2545] shadow-xs font-bold'
                       : 'text-slate-200 hover:text-white hover:bg-white/10'
