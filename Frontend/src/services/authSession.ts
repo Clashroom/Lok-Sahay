@@ -42,7 +42,7 @@ function readStoredSession(): UserSession | null {
     return memorySession;
   }
   try {
-    const raw = sessionStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    const raw = localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
     if (!raw) {
       return null;
     }
@@ -61,9 +61,9 @@ function writeSession(next: UserSession | null): void {
   memorySession = next;
   try {
     if (next) {
-      sessionStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(next));
     } else {
-      sessionStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+      localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
     }
   } catch {
     // Ignore storage write errors
@@ -120,7 +120,50 @@ export function loginAsOfficer(
   return session;
 }
 
-export function logout(): void {
+export async function syncBackendSession(): Promise<UserSession | null> {
+  try {
+    const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
+    if (!response.ok) {
+      const current = readStoredSession();
+      if (current) writeSession(null);
+      return null;
+    }
+    const payload = await response.json() as {
+      data?: { user?: { id: string; role: 'citizen' | 'officer' | 'admin'; department_id?: string; display_name: string } | null };
+    };
+    const user = payload.data?.user;
+    if (!user) {
+      const current = readStoredSession();
+      if (current) writeSession(null);
+      return null;
+    }
+    if (user.role === 'citizen') {
+      const citizenSession: UserSession = {
+        authenticated: true,
+        role: 'citizen',
+        user_id: user.id,
+        display_name: user.display_name,
+        login_at: new Date().toISOString(),
+        is_demo_session: true,
+      };
+      writeSession(citizenSession);
+      return citizenSession;
+    }
+    return loginAsOfficer(user.id, user.role, user.department_id);
+  } catch {
+    return readStoredSession();
+  }
+}
+
+export async function logout(): Promise<void> {
+  const current = readStoredSession();
+  if (current?.authenticated) {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch {
+      // Clear the local session even if the API cannot be reached.
+    }
+  }
   writeSession(null);
 }
 

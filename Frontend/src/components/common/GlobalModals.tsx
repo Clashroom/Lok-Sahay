@@ -75,6 +75,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
   const [officerId, setOfficerId] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginPending, setLoginPending] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -132,57 +133,102 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
     };
   }, [closeModal]);
 
-  const validateCitizenForm = (): boolean => {
-    const check = isValidCitizenInput(mobile, ticketRef);
-    if (!check.valid) {
-      setLoginError(
-        check.reason === 'mobile'
-          ? t.modals.login.invalidMobileError
-          : t.modals.login.emptyCitizenError,
-      );
-      return false;
+  const handleRequestOtp = async () => {
+    if (!mobile.trim() || !isValidCitizenInput(mobile, '').valid) {
+      setLoginError(t.modals.login.invalidMobileError);
+      return;
     }
+    setLoginPending(true);
     setLoginError(null);
-    return true;
-  };
-
-  const handleRequestOtp = () => {
-    if (validateCitizenForm()) {
+    try {
+      const response = await fetch('/api/citizen/otp/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: mobile }),
+      });
+      const payload = await response.json() as { data?: { sent?: boolean }; error?: { message?: string } };
+      if (!response.ok || !payload.data?.sent) throw new Error(payload.error?.message ?? 'Could not send OTP');
       setOtpRequested(true);
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Could not send OTP');
+    } finally {
+      setLoginPending(false);
     }
   };
 
-  const handleCitizenSubmit = (e: FormEvent) => {
+  const handleCitizenSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!validateCitizenForm()) return;
-
     const cleanTicket = ticketRef.trim().toUpperCase();
-    loginAsCitizen(cleanTicket || undefined, mobile.trim() || undefined);
-    closeModal();
-    navigate(
-      cleanTicket
-        ? `${LANDING_ROUTES.tracker}?id=${encodeURIComponent(cleanTicket)}`
-        : LANDING_ROUTES.tracker,
-    );
+
+    if (cleanTicket && !mobile.trim()) {
+      closeModal();
+      navigate(`${LANDING_ROUTES.tracker}?id=${encodeURIComponent(cleanTicket)}`);
+      return;
+    }
+
+    if (!mobile.trim()) {
+      setLoginError(t.modals.login.emptyCitizenError);
+      return;
+    }
+
+    if (!/^\d{6}$/.test(otp)) {
+      setLoginError(t.modals.login.otpPlaceholder);
+      return;
+    }
+
+    setLoginPending(true);
+    setLoginError(null);
+    try {
+      const response = await fetch('/api/citizen/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: mobile, otp }),
+      });
+      const payload = await response.json() as {
+        data?: { user?: { id: string; role: 'citizen'; display_name: string } };
+        error?: { message?: string };
+      };
+      if (!response.ok || !payload.data?.user) throw new Error(payload.error?.message ?? 'Invalid OTP');
+
+      loginAsCitizen(undefined, mobile.trim());
+      closeModal();
+      navigate(LANDING_ROUTES.tracker);
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Sign-in is unavailable');
+    } finally {
+      setLoginPending(false);
+    }
   };
 
-  const handleOfficerSubmit = (e: FormEvent) => {
+  const handleOfficerSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!officerId.trim() || !password.trim()) {
       setLoginError(t.modals.login.emptyOfficerError);
       return;
     }
     setLoginError(null);
-
-    const normalized = officerId.trim().toUpperCase();
-    const matched = LOCAL_PREVIEW_ACCOUNTS.find((acct) => acct.id.toUpperCase() === normalized);
-    const session = loginAsOfficer(
-      normalized,
-      matched?.role ?? (normalized.startsWith('ADM') ? 'admin' : 'officer'),
-      matched?.department_id,
-    );
-    closeModal();
-    navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
+    setLoginPending(true);
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ officerId, password }),
+      });
+      const payload = await response.json() as {
+        data?: { user?: { id: string; role: 'officer' | 'admin'; department_id: string } };
+      };
+      const user = payload.data?.user;
+      if (!response.ok || !user) {
+        throw new Error('Sign-in failed. Check the demo credentials and API connection.');
+      }
+      const session = loginAsOfficer(user.id, user.role, user.department_id);
+      closeModal();
+      navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Sign-in is unavailable.');
+    } finally {
+      setLoginPending(false);
+    }
   };
 
   const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -678,9 +724,10 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
 
                   <button
                     type="submit"
+                    disabled={loginPending}
                     className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#163B6B] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
                   >
-                    {t.modals.login.officerLoginBtn}
+                    {loginPending ? 'Signing in...' : t.modals.login.officerLoginBtn}
                   </button>
                 </form>
               )}

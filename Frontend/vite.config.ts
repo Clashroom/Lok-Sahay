@@ -8,4 +8,18 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3001',
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyRequest, request) => {
+            if (request.headers.host) {
+              proxyRequest.setHeader('x-forwarded-host', request.headers.host);
+            }
+          });
+        },
+      },
+    },
+  },
 })

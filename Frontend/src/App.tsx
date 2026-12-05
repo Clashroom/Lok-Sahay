@@ -14,8 +14,14 @@ import AdminPolicyPage from './pages/admin/AdminPolicyPage';
 import AdminAuditPage from './pages/admin/AdminAuditPage';
 import AdminTracesPage from './pages/admin/AdminTracesPage';
 import NotFoundPage from './pages/NotFoundPage';
+import { useEffect } from 'react';
+import { syncBackendSession } from './services/authSession';
 
 export default function App() {
+  useEffect(() => {
+    void syncBackendSession();
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
       <AppProvider>

@@ -17,6 +17,7 @@ import {
 } from '../services/dataRepo';
 import type { CaseStatus, HistoryCaseRow } from '../types/domain';
 import { SkeletonCard } from '../components/shared/Skeleton';
+import { getSession } from '../services/authSession';
 import TrackerSidebar from '../components/tracker/TrackerSidebar';
 import TrackerStatusPanel from '../components/tracker/TrackerStatusPanel';
 import TrackerFeedbackCard from '../components/tracker/TrackerFeedbackCard';
@@ -50,6 +51,21 @@ function TrackerContent({
   const [emptySubmitted, setEmptySubmitted] = useState<boolean>(isEmptyQueryParam);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [storeVersion, setStoreVersion] = useState<number>(0);
+  const [phoneGrievances, setPhoneGrievances] = useState<Array<{ id: string; status: string; submittedAt: string; categoryId: string }>>([]);
+
+  useEffect(() => {
+    const session = getSession();
+    if (!session || session.role !== 'citizen') {
+      setPhoneGrievances([]);
+      return;
+    }
+    void fetch('/api/citizen/grievances', { credentials: 'same-origin' })
+      .then(async (response) => response.ok ? response.json() : null)
+      .then((payload: { data?: { grievances?: Array<{ id: string; status: string; submittedAt: string; categoryId: string }> } } | null) => {
+        setPhoneGrievances(payload?.data?.grievances ?? []);
+      })
+      .catch(() => setPhoneGrievances([]));
+  }, []);
 
   const quickChips = useMemo<HistoryCaseRow[]>(() => {
     void storeVersion;
@@ -243,6 +259,29 @@ function TrackerContent({
       id="main-content"
       className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 xl:px-12 py-6 sm:py-8 space-y-6 flex-1"
     >
+      {getSession()?.role === 'citizen' && (
+        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-label="My grievances">
+          <h2 className="text-sm font-bold text-[#0B2545]">My grievances for this phone number</h2>
+          {phoneGrievances.length > 0 ? (
+            <div className="mt-3 grid gap-2">
+              {phoneGrievances.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigateTicket(item.id)}
+                  className="min-h-[44px] w-full text-left rounded-lg border border-slate-200 px-3.5 py-2 hover:bg-slate-50"
+                >
+                  <span className="block text-xs font-bold text-[#0B2545]">{item.id}</span>
+                  <span className="block text-xs text-slate-600">{item.status} • {item.categoryId}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-slate-600">No database-linked grievances found.</p>
+          )}
+        </section>
+      )}
+
       {/* Two-Column Skeleton Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start">
         {/* Left Column: Grievance Summary, Assigned Unit, Grievant Info */}

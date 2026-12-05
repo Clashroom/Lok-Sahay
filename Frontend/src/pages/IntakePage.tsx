@@ -64,6 +64,7 @@ import {
   type UrgencyLevel,
 } from '../services/grievanceStore';
 import type { CategoryMasterRow, PriorityLevel } from '../types/domain';
+import { loginAsCitizen } from '../services/authSession';
 
 interface StepErrors {
   description?: string;
@@ -187,6 +188,7 @@ export default function IntakePage() {
   const [otpSent, setOtpSent] = useState(false);
   const [otpInput, setOtpInput] = useState('');
   const [otpError, setOtpError] = useState<string | null>(null);
+  const [demoOtp, setDemoOtp] = useState<string | null>(null);
 
   // Validation, attachments & demo panel
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -713,24 +715,49 @@ export default function IntakePage() {
   };
 
   // Mock OTP Verification
-  const handleSendDemoOtp = () => {
+  const handleSendDemoOtp = async () => {
     const clean = state.contactPhone.replace(/\D/g, '');
     if (clean.length !== 10) {
       setOtpError(p2.otpInvalidPhoneError);
       return;
     }
     setOtpError(null);
-    setOtpSent(true);
+    try {
+      const response = await fetch('/api/citizen/otp/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: clean }),
+      });
+      const payload = await response.json() as { data?: { sent?: boolean; demoOtp?: string }; error?: { message?: string } };
+      if (!response.ok || !payload.data?.sent) throw new Error(payload.error?.message ?? 'Could not send OTP');
+      setDemoOtp(payload.data.demoOtp ?? null);
+      setOtpSent(true);
+    } catch (error) {
+      setOtpError(error instanceof Error ? error.message : 'Could not send OTP');
+    }
   };
 
-  const handleVerifyDemoOtp = () => {
+  const handleVerifyDemoOtp = async () => {
     const cleanOtp = otpInput.replace(/\D/g, '');
     if (cleanOtp.length < 4 || cleanOtp.length > 6) {
       setOtpError(p2.otpCodeLabel);
       return;
     }
     setOtpError(null);
-    setOtpVerified(true);
+    try {
+      const response = await fetch('/api/citizen/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: state.contactPhone, otp: cleanOtp }),
+      });
+      const payload = await response.json() as { data?: { user?: unknown }; error?: { message?: string } };
+      if (!response.ok || !payload.data?.user) throw new Error(payload.error?.message ?? 'Invalid OTP');
+      loginAsCitizen(undefined, state.contactPhone);
+      setOtpVerified(true);
+      setDemoOtp(null);
+    } catch (error) {
+      setOtpError(error instanceof Error ? error.message : 'Invalid OTP');
+    }
   };
 
   // Form Step Validation
@@ -791,7 +818,7 @@ export default function IntakePage() {
   };
 
   // Final Submit (shared by Chat Draft Card & Form Step 3)
-  const handleFinalSubmit = () => {
+  const handleFinalSubmit = async () => {
     const errs: StepErrors = {};
     if (state.description.trim().length < 10) {
       errs.description = t.intake.validation.descRequiredError;
@@ -825,7 +852,7 @@ export default function IntakePage() {
     const slaDays = selectedCategory?.sla_days ?? 3;
     const urgencyLevel: UrgencyLevel = priorityToUrgency(state.priority);
 
-    const created = submitGrievance({
+    let created = submitGrievance({
       description: state.description,
       district: state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
       ward: state.locality,
@@ -838,6 +865,31 @@ export default function IntakePage() {
       anonymous: isProtected,
       attachmentNames: state.attachmentNames,
     });
+
+    if (state.otpVerified && !isProtected && state.contactPhone) {
+      try {
+        const response = await fetch('/api/grievances', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            description: state.description,
+            categoryId: state.categoryId,
+            taluka: state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
+            locality: state.locality,
+            landmark: state.landmark,
+            language: state.detectedLanguage || language,
+            phone: state.contactPhone,
+            protectedFiling: false,
+          }),
+        });
+        const payload = await response.json() as { data?: { grievance?: { id: string } } };
+        if (response.ok && payload.data?.grievance?.id) {
+          created = { ...created, id: payload.data.grievance.id };
+        }
+      } catch {
+        // The local preview remains available if the database API is unreachable.
+      }
+    }
 
     appendAuditLog({
       actor_id: isProtected ? 'PROTECTED_CITIZEN' : 'CITIZEN_PORTAL',
@@ -1553,6 +1605,9 @@ export default function IntakePage() {
                 <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
                 <span>{otpError || stepErrors.otp}</span>
               </p>
+            )}
+            {demoOtp && (
+              <p className="text-xs font-bold text-[#0B2545]">Demo OTP: {demoOtp}</p>
             )}
             <p className="text-xs text-slate-600">{p2.otpDemoHint}</p>
           </div>
