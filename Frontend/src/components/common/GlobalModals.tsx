@@ -5,7 +5,6 @@ import {
   ChevronDownIcon,
   PhoneIcon,
   EnvelopeIcon,
-  ChatBubbleLeftRightIcon,
   ExclamationTriangleIcon,
   ShieldCheckIcon,
   UserCircleIcon,
@@ -255,6 +254,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                       type="button"
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
                       aria-expanded={isOpen}
+                      aria-controls={`faq-modal-panel-${idx}`}
                       className="w-full min-h-[44px] px-4 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-slate-100/80 transition-colors cursor-pointer"
                     >
                       <span
@@ -271,7 +271,10 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                       />
                     </button>
                     {isOpen && (
-                      <div className="px-4 pb-3.5 pt-2 text-xs sm:text-sm text-slate-700 leading-relaxed border-t border-slate-200/70 bg-white">
+                      <div
+                        id={`faq-modal-panel-${idx}`}
+                        className="px-4 pb-3.5 pt-2 text-xs sm:text-sm text-slate-700 leading-relaxed border-t border-slate-200/70 bg-white"
+                      >
                         {item.a}
                       </div>
                     )}
@@ -336,29 +339,6 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg text-sm sm:text-base font-extrabold text-[#0B2545] hover:text-[#C2410C] hover:bg-white/80 whitespace-nowrap transition-colors"
                 >
                   {t.modals.contact.tollFreeNumber}
-                </a>
-              </div>
-
-              {/* WhatsApp Grievance Bot */}
-              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/60 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-white border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
-                    <ChatBubbleLeftRightIcon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">
-                      {t.modals.contact.whatsappLabel}
-                    </p>
-                    <p className="text-xs text-slate-600">{t.modals.contact.whatsappHint}</p>
-                  </div>
-                </div>
-                <a
-                  href={CONTACT_CHANNELS.whatsappHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg text-xs sm:text-sm font-bold text-emerald-800 hover:text-emerald-950 hover:bg-white/80 whitespace-nowrap transition-colors"
-                >
-                  {t.modals.contact.whatsappNumber}
                 </a>
               </div>
 

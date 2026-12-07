@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ChevronDownIcon } from '@heroicons/react/24/outline';
+import { ChevronDownIcon, CpuChipIcon } from '@heroicons/react/24/outline';
 import { motion, useReducedMotion } from 'motion/react';
-import { CheckCircleGovIcon, ClockGovIcon, SparklesGovIcon } from '../icons/GovIcons';
+import { CheckCircleGovIcon, ClockGovIcon } from '../icons/GovIcons';
 import ConfidenceMeter from './ConfidenceMeter';
 import { CollapsiblePanel } from './CivicMotion';
 import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
@@ -50,7 +50,7 @@ export default function AgentTimeline({
     >
       <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <SparklesGovIcon className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+          <CpuChipIcon className="w-4 h-4 text-[#0B2545] shrink-0" aria-hidden="true" />
           <h3 className="text-sm font-bold text-[#0B2545]">{title}</h3>
         </div>
         <span className="text-xs font-medium text-slate-600">{sampleNotice}</span>

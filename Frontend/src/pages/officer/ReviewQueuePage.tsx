@@ -36,6 +36,7 @@ export default function ReviewQueuePage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [reassignTargetId, setReassignTargetId] = useState<string | null>(null);
   const [reassignDeptId, setReassignDeptId] = useState<string>('D001');
+  const [visibleLimit, setVisibleLimit] = useState(30);
   const prefersReduced = useReducedMotion();
 
   const departments = useMemo(() => getDepartments(), []);
@@ -175,30 +176,6 @@ export default function ReviewQueuePage() {
         subtitle="Verify AI routing suggestions, handle sensitive/protected grievances, and triage reopened cases"
       >
         <div className="space-y-5">
-          {/* Policy Safeguard Banner */}
-          <div
-            role="note"
-            className="rounded-2xl border border-orange-200 bg-orange-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-          >
-            <div className="flex items-start gap-3">
-              <ShieldExclamationIcon className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="space-y-1">
-                <p className="text-sm font-bold text-[#9A3412]">
-                  Mandatory Human Officer Gate on Sensitive & Low-Confidence Cases
-                </p>
-                <p className="text-xs text-slate-700 leading-relaxed">
-                  All AI classifications and priority tags are advisory recommendations only. AI auto-closure is permanently disabled on sensitive or identity-protected grievances.
-                </p>
-              </div>
-            </div>
-            <AiSuggestionLabel
-              text="AI Suggestion"
-              detail="Advisory routing"
-              tone="warning"
-              className="shrink-0"
-            />
-          </div>
-
           {/* Live feedback banner */}
           {statusMessage && (
             <div
@@ -264,16 +241,41 @@ export default function ReviewQueuePage() {
           </AnimatePresence>
 
           {/* Filter Tabs */}
-          <div role="tablist" aria-label="Review queue categories" className="flex flex-wrap gap-2">
+          <div
+            role="tablist"
+            aria-label="Review queue categories"
+            onKeyDown={(e) => {
+              const ids = tabs.map((t) => t.id);
+              const idx = ids.indexOf(activeTab);
+              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                const nextIdx =
+                  e.key === 'ArrowRight'
+                    ? (idx + 1) % ids.length
+                    : (idx - 1 + ids.length) % ids.length;
+                setActiveTab(ids[nextIdx]);
+                setSelectedIds(new Set());
+                setVisibleLimit(30);
+              }
+            }}
+            className="flex flex-wrap gap-2"
+          >
             {tabs.map((tab) => {
               const selected = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  id={`review-tab-${tab.id}`}
                   role="tab"
                   type="button"
                   aria-selected={selected}
-                  onClick={() => setActiveTab(tab.id)}
+                  aria-controls="review-queue-panel"
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setSelectedIds(new Set());
+                    setVisibleLimit(30);
+                  }}
                   className={`relative min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${
                     selected
                       ? 'text-white border-[#0B2545]'
@@ -306,7 +308,7 @@ export default function ReviewQueuePage() {
             />
           ) : (
             <div className="space-y-4">
-              {queueItems.slice(0, 30).map((row) => {
+              {queueItems.slice(0, visibleLimit).map((row) => {
                 const dept = getDepartmentById(row.department_id);
                 const isProtected = row.sensitive || row.identity_hiding;
                 const confidence = row.ai_confidence ?? (isProtected ? 0.84 : 0.72);
@@ -470,8 +472,44 @@ export default function ReviewQueuePage() {
                   </article>
                 );
               })}
+
+              {queueItems.length > visibleLimit && (
+                <div className="flex items-center justify-center pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit((prev) => prev + 30)}
+                    className="min-h-[44px] px-5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-bold text-[#0B2545] transition-colors cursor-pointer"
+                  >
+                    Show More ({queueItems.length - visibleLimit} remaining)
+                  </button>
+                </div>
+              )}
             </div>
           )}
+
+          {/* Policy Safeguard Disclaimer (Bottom of Page) */}
+          <div
+            role="note"
+            className="rounded-2xl border border-orange-200 bg-orange-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-3">
+              <ShieldExclamationIcon className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-[#9A3412]">
+                  Mandatory Human Officer Gate on Sensitive & Low-Confidence Cases
+                </p>
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  All AI classifications and priority tags are advisory recommendations only. AI auto-closure is permanently disabled on sensitive or identity-protected grievances.
+                </p>
+              </div>
+            </div>
+            <AiSuggestionLabel
+              text="AI Suggestion"
+              detail="Advisory routing"
+              tone="warning"
+              className="shrink-0"
+            />
+          </div>
         </div>
       </OfficerLayout>
     </RequireRole>

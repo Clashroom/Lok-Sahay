@@ -1,44 +1,60 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { AppProvider } from './context/AppContext';
-import LandingPage from './pages/LandingPage';
-import IntakePage from './pages/IntakePage';
-import TrackerPage from './pages/TrackerPage';
-import AboutPage from './pages/AboutPage';
-import OfficerDashboardPage from './pages/officer/OfficerDashboardPage';
-import ReviewQueuePage from './pages/officer/ReviewQueuePage';
-import CaseDetailPage from './pages/officer/CaseDetailPage';
-import IncidentsPage from './pages/officer/IncidentsPage';
-import AlertsPage from './pages/officer/AlertsPage';
-import AdminPolicyPage from './pages/admin/AdminPolicyPage';
-import AdminAuditPage from './pages/admin/AdminAuditPage';
-import AdminTracesPage from './pages/admin/AdminTracesPage';
-import NotFoundPage from './pages/NotFoundPage';
+
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const IntakePage = lazy(() => import('./pages/IntakePage'));
+const TrackerPage = lazy(() => import('./pages/TrackerPage'));
+const AboutPage = lazy(() => import('./pages/AboutPage'));
+const OfficerDashboardPage = lazy(() => import('./pages/officer/OfficerDashboardPage'));
+const ReviewQueuePage = lazy(() => import('./pages/officer/ReviewQueuePage'));
+const CaseDetailPage = lazy(() => import('./pages/officer/CaseDetailPage'));
+const IncidentsPage = lazy(() => import('./pages/officer/IncidentsPage'));
+const AlertsPage = lazy(() => import('./pages/officer/AlertsPage'));
+const AdminPolicyPage = lazy(() => import('./pages/admin/AdminPolicyPage'));
+const AdminAuditPage = lazy(() => import('./pages/admin/AdminAuditPage'));
+const AdminTracesPage = lazy(() => import('./pages/admin/AdminTracesPage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="min-h-screen bg-[#F7F9FC] flex items-center justify-center p-6 text-sm font-semibold text-[#0B2545]"
+    >
+      Loading portal…
+    </div>
+  );
+}
 
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AppProvider>
         <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/intake" element={<IntakePage />} />
-            <Route path="/tracker" element={<TrackerPage />} />
-            <Route path="/about" element={<AboutPage />} />
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/intake" element={<IntakePage />} />
+              <Route path="/tracker" element={<TrackerPage />} />
+              <Route path="/about" element={<AboutPage />} />
 
-            <Route path="/officer" element={<OfficerDashboardPage />} />
-            <Route path="/officer/review" element={<ReviewQueuePage />} />
-            <Route path="/officer/cases/:id" element={<CaseDetailPage />} />
-            <Route path="/officer/incidents" element={<IncidentsPage />} />
-            <Route path="/officer/incidents/:id" element={<IncidentsPage />} />
-            <Route path="/officer/alerts" element={<AlertsPage />} />
+              <Route path="/officer" element={<OfficerDashboardPage />} />
+              <Route path="/officer/review" element={<ReviewQueuePage />} />
+              <Route path="/officer/cases/:id" element={<CaseDetailPage />} />
+              <Route path="/officer/incidents" element={<IncidentsPage />} />
+              <Route path="/officer/incidents/:id" element={<IncidentsPage />} />
+              <Route path="/officer/alerts" element={<AlertsPage />} />
 
-            <Route path="/admin/policy" element={<AdminPolicyPage />} />
-            <Route path="/admin/audit" element={<AdminAuditPage />} />
-            <Route path="/admin/traces" element={<AdminTracesPage />} />
+              <Route path="/admin/policy" element={<AdminPolicyPage />} />
+              <Route path="/admin/audit" element={<AdminAuditPage />} />
+              <Route path="/admin/traces" element={<AdminTracesPage />} />
 
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AppProvider>
     </MotionConfig>
