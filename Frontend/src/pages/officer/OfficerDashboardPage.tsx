@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import OfficerLayout from '../../components/layout/OfficerLayout';
 import OfficerDemoDialog from '../../components/officer/OfficerDemoDialog';
+import { useApp } from '../../context/AppContext';
+import { officerTranslations } from '../../config/officerI18n';
 import {
   AccessibleDataTable,
   EmptyState,
@@ -62,6 +64,8 @@ export default function OfficerDashboardPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const prefersReduced = useReducedMotion();
+  const { language } = useApp();
+  const od = officerTranslations[language].dashboard;
 
   const [demoDialogOpen, setDemoDialogOpen] = useState(
     () => searchParams.get('demo') === '1'
@@ -219,7 +223,7 @@ export default function OfficerDashboardPage() {
     () => [
     {
       key: 'id',
-      header: 'Ticket & Policy',
+      header: od.columns.ticketPolicy,
       render: (row) => (
         <div className="space-y-1.5">
           <Link
@@ -240,7 +244,7 @@ export default function OfficerDashboardPage() {
     },
     {
       key: 'category',
-      header: 'Category & Department',
+      header: od.columns.categoryDept,
       render: (row) => {
         const dept = getDepartmentById(row.department_id);
         return (
@@ -255,17 +259,17 @@ export default function OfficerDashboardPage() {
     },
     {
       key: 'location',
-      header: 'Location',
+      header: od.columns.location,
       render: (row) => (
         <div className="text-sm text-slate-700">
           <p className="font-medium text-slate-900">{row.broad_location_locality}</p>
-          <p className="text-xs text-slate-600">{row.broad_location_taluka} Taluka</p>
+          <p className="text-xs text-slate-600">{row.broad_location_taluka} {od.talukaSuffix}</p>
         </div>
       ),
     },
     {
       key: 'priority',
-      header: 'Priority & Status',
+      header: od.columns.priorityStatus,
       render: (row) => {
         const pStyle = PRIORITY_STYLE_MAP[row.priority];
         return (
@@ -283,7 +287,7 @@ export default function OfficerDashboardPage() {
     },
     {
       key: 'sla',
-      header: 'SLA',
+      header: od.columns.sla,
       hideOnMobile: false,
       render: (row) => (
         <div className="min-w-[140px]">
@@ -298,7 +302,7 @@ export default function OfficerDashboardPage() {
     },
     {
       key: 'action',
-      header: 'Action',
+      header: od.columns.action,
       align: 'right',
       render: (row) => (
         <Link
@@ -306,33 +310,33 @@ export default function OfficerDashboardPage() {
           onClick={(e) => e.stopPropagation()}
           className="inline-flex items-center justify-center min-h-[38px] px-3.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors"
         >
-          Inspect
+          {od.inspectBtn}
         </Link>
       ),
     },
   ],
-  [],
+  [od],
   );
 
   return (
     <RequireRole allowedRoles={['officer', 'admin']}>
       <OfficerLayout
-        title="Officer Operations Dashboard"
-        subtitle="Municipal & District Grievance Triage • Nanded Synthetic Demo Dataset"
+        title={od.title}
+        subtitle={od.subtitle}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/officer/review"
               className="min-h-[40px] inline-flex items-center gap-2 px-4 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs sm:text-sm font-semibold transition-colors"
             >
-              <span>Review Queue ({sensitiveOpenCount})</span>
+              <span>{od.reviewQueueBtn} ({sensitiveOpenCount})</span>
             </Link>
             <Link
               to="/officer/alerts"
               className="min-h-[40px] inline-flex items-center gap-2 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs sm:text-sm font-semibold transition-colors"
             >
               <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" aria-hidden="true" />
-              <span>SLA Alerts ({atRiskSlaCount})</span>
+              <span>{od.slaAlertsBtn} ({atRiskSlaCount})</span>
             </Link>
           </div>
         }
@@ -350,14 +354,14 @@ export default function OfficerDashboardPage() {
             >
               <div className="min-w-0">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                  Open Cases
+                  {od.kpiOpenCases}
                 </span>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
                     {metrics.open_cases}
                   </span>
                   <span className="text-xs text-slate-500 truncate">
-                    of {metrics.total_cases} total
+                    {od.ofWord} {metrics.total_cases} {od.kpiOfTotalSuffix}
                   </span>
                 </div>
               </div>
@@ -381,14 +385,14 @@ export default function OfficerDashboardPage() {
             >
               <div className="min-w-0">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                  Human Review
+                  {od.kpiHumanReview}
                 </span>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl font-extrabold text-[#C2410C] tabular-nums">
                     {sensitiveOpenCount}
                   </span>
                   <span className="text-xs text-slate-500 truncate">
-                    {sensitiveOnly ? 'Filtered • Clear' : `${metrics.human_review_compliance_pct}% compliant`}
+                    {sensitiveOnly ? od.kpiFilteredClear : `${metrics.human_review_compliance_pct}% ${od.kpiCompliantSuffix}`}
                   </span>
                 </div>
               </div>
@@ -409,14 +413,14 @@ export default function OfficerDashboardPage() {
             >
               <div className="min-w-0">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                  SLA At-Risk
+                  {od.kpiSlaAtRisk}
                 </span>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl font-extrabold text-red-700 tabular-nums">
                     {atRiskSlaCount}
                   </span>
                   <span className="text-xs text-slate-500 truncate">
-                    {metrics.sla_within_target_pct}% on target
+                    {metrics.sla_within_target_pct}% {od.kpiOnTargetSuffix}
                   </span>
                 </div>
               </div>
@@ -431,14 +435,14 @@ export default function OfficerDashboardPage() {
             >
               <div className="min-w-0">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                  Incident Clusters
+                  {od.kpiIncidentClusters}
                 </span>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
                     {activeIncidentCount}
                   </span>
                   <span className="text-xs font-semibold text-[#C2410C] truncate">
-                    Manage clusters →
+                    {od.kpiManageClusters}
                   </span>
                 </div>
               </div>
@@ -461,13 +465,13 @@ export default function OfficerDashboardPage() {
                   <input
                     id="officer-search"
                     type="search"
-                    aria-label="Search Ticket, Locality, or Keywords"
+                    aria-label={od.searchAria}
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
                       setPage(1);
                     }}
-                    placeholder="Search ticket ID, locality, or keywords..."
+                    placeholder={od.searchPlaceholder}
                     className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B2545]"
                   />
                 </div>
@@ -486,7 +490,7 @@ export default function OfficerDashboardPage() {
                     }`}
                   >
                     <SlidersHorizontal className="w-4 h-4 text-[#0B2545]" aria-hidden="true" />
-                    <span>Filters</span>
+                    <span>{od.filtersBtn}</span>
                     {activeFilterCount > 0 && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 text-[11px] font-bold">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
@@ -512,14 +516,14 @@ export default function OfficerDashboardPage() {
                       >
                         <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                           <p className="text-xs font-bold uppercase tracking-wider text-[#0B2545]">
-                            Triage Filters
+                            {od.triageFiltersTitle}
                           </p>
                           <button
                             type="button"
                             onClick={resetFilters}
                             className="text-xs font-semibold text-[#C2410C] hover:underline cursor-pointer"
                           >
-                            Reset all
+                            {od.resetAll}
                           </button>
                         </div>
 
@@ -528,7 +532,7 @@ export default function OfficerDashboardPage() {
                             htmlFor="officer-dept-filter"
                             className="block text-xs font-semibold text-slate-700 mb-1"
                           >
-                            Department
+                            {od.departmentLabel}
                           </label>
                           <select
                             id="officer-dept-filter"
@@ -539,7 +543,7 @@ export default function OfficerDashboardPage() {
                             }}
                             className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900"
                           >
-                            <option value="ALL">All Departments (20)</option>
+                            <option value="ALL">{od.allDepartments}</option>
                             {departments.map((d) => (
                               <option key={d.department_id} value={d.department_id}>
                                 {d.department_id} — {d.department_name}
@@ -554,7 +558,7 @@ export default function OfficerDashboardPage() {
                               htmlFor="officer-priority-filter"
                               className="block text-xs font-semibold text-slate-700 mb-1"
                             >
-                              Priority
+                              {od.priorityLabel}
                             </label>
                             <select
                               id="officer-priority-filter"
@@ -565,7 +569,7 @@ export default function OfficerDashboardPage() {
                               }}
                               className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900"
                             >
-                              <option value="ALL">All</option>
+                              <option value="ALL">{od.allOption}</option>
                               <option value="CRITICAL">CRITICAL</option>
                               <option value="HIGH">HIGH</option>
                               <option value="MEDIUM">MEDIUM</option>
@@ -578,7 +582,7 @@ export default function OfficerDashboardPage() {
                               htmlFor="officer-status-filter"
                               className="block text-xs font-semibold text-slate-700 mb-1"
                             >
-                              Status
+                              {od.statusLabel}
                             </label>
                             <select
                               id="officer-status-filter"
@@ -589,7 +593,7 @@ export default function OfficerDashboardPage() {
                               }}
                               className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900"
                             >
-                              <option value="ALL">All</option>
+                              <option value="ALL">{od.allOption}</option>
                               <option value="Submitted">Submitted</option>
                               <option value="Received">Received</option>
                               <option value="Assigned">Assigned</option>
@@ -611,7 +615,7 @@ export default function OfficerDashboardPage() {
                             }}
                             className="w-4 h-4 rounded border-slate-300 text-[#C2410C] focus:ring-[#C2410C]"
                           />
-                          <span>Show only Sensitive / Protected cases</span>
+                          <span>{od.sensitiveOnlyLabel}</span>
                         </label>
                       </motion.div>
                     )}
@@ -625,13 +629,13 @@ export default function OfficerDashboardPage() {
                   className="h-10 inline-flex items-center gap-2 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-[#0B2545] transition-colors cursor-pointer"
                 >
                   <FlaskConical className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
-                  <span>Demo Scenarios</span>
+                  <span>{od.demoScenariosBtn}</span>
                 </button>
               </div>
 
               {/* Right: Count summary */}
               <p className="text-xs font-medium text-slate-600 shrink-0 tabular-nums">
-                Showing {pagedCases.length} of {filteredCases.length} grievances
+                {od.showingPrefix} {pagedCases.length} {od.ofWord} {filteredCases.length} {od.grievancesWord}
               </p>
             </div>
 
@@ -648,7 +652,7 @@ export default function OfficerDashboardPage() {
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-xs font-semibold text-[#0B2545] hover:bg-slate-50 cursor-pointer"
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-                    <span>Dept: {selectedDept} ×</span>
+                    <span>{od.deptChipPrefix}: {selectedDept} ×</span>
                   </button>
                 )}
                 {selectedPriority !== 'ALL' && (
@@ -664,7 +668,7 @@ export default function OfficerDashboardPage() {
                       className={`w-1.5 h-1.5 rounded-full ${PRIORITY_STYLE_MAP[selectedPriority].dot}`}
                       aria-hidden="true"
                     />
-                    <span>Priority: {selectedPriority} ×</span>
+                    <span>{od.priorityChipPrefix}: {selectedPriority} ×</span>
                   </button>
                 )}
                 {selectedStatus !== 'ALL' && (
@@ -677,7 +681,7 @@ export default function OfficerDashboardPage() {
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-xs font-semibold text-[#0B2545] hover:bg-slate-50 cursor-pointer"
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-                    <span>Status: {selectedStatus} ×</span>
+                    <span>{od.statusChipPrefix}: {selectedStatus} ×</span>
                   </button>
                 )}
                 {sensitiveOnly && (
@@ -690,7 +694,7 @@ export default function OfficerDashboardPage() {
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-xs font-semibold text-red-900 hover:bg-red-100 cursor-pointer"
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-red-500" aria-hidden="true" />
-                    <span>Sensitive / Protected only ×</span>
+                    <span>{od.sensitiveChip} ×</span>
                   </button>
                 )}
                 <button
@@ -698,7 +702,7 @@ export default function OfficerDashboardPage() {
                   onClick={resetFilters}
                   className="text-xs font-semibold text-[#C2410C] hover:underline px-1.5 cursor-pointer"
                 >
-                  Clear all
+                  {od.clearAll}
                 </button>
               </div>
             )}
@@ -709,7 +713,7 @@ export default function OfficerDashboardPage() {
             columns={columns}
             data={pagedCases}
             rowKey={(row) => row.grievance_id}
-            caption="Municipal Grievance Triage Queue"
+            caption={od.title}
             onRowClick={(row) =>
               navigate(`/officer/cases/${encodeURIComponent(row.grievance_id)}`)
             }
@@ -723,9 +727,9 @@ export default function OfficerDashboardPage() {
             )}
             emptyState={
               <EmptyState
-                title="No matching grievances"
-                description="Try clearing your search query or adjusting the department, priority, or status filters."
-                actionLabel="Reset Filters"
+                title={od.emptyTitle}
+                description={od.emptyDesc}
+                actionLabel={od.emptyResetBtn}
                 onAction={resetFilters}
               />
             }
@@ -738,7 +742,7 @@ export default function OfficerDashboardPage() {
               className="flex items-center justify-between gap-3"
             >
               <p className="text-xs font-medium text-slate-600 tabular-nums">
-                Page {safePage} of {totalPages}
+                {od.pagePrefix} {safePage} {od.ofWord} {totalPages}
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -747,7 +751,7 @@ export default function OfficerDashboardPage() {
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   className="min-h-[40px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0B2545] disabled:opacity-50 hover:bg-slate-50 cursor-pointer"
                 >
-                  Previous
+                  {od.prevBtn}
                 </button>
                 <button
                   type="button"
@@ -755,7 +759,7 @@ export default function OfficerDashboardPage() {
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   className="min-h-[40px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0B2545] disabled:opacity-50 hover:bg-slate-50 cursor-pointer"
                 >
-                  Next
+                  {od.nextBtn}
                 </button>
               </div>
             </nav>

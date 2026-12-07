@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { X } from 'lucide-react';
 import { CIVIC_EASE } from '../../lib/motion';
+import { useApp } from '../../context/AppContext';
+import { officerTranslations } from '../../config/officerI18n';
 
 export interface DemoScenarioIds {
   routine: string;
@@ -24,6 +26,8 @@ export default function OfficerDemoDialog({
   scenarioIds,
 }: OfficerDemoDialogProps) {
   const prefersReduced = useReducedMotion();
+  const { language } = useApp();
+  const dd = officerTranslations[language].demoDialog;
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -43,38 +47,38 @@ export default function OfficerDemoDialog({
   const scenarios = [
     {
       id: scenarioIds.routine,
-      label: 'Routine Municipal Grievance',
+      label: dd.routineLabel,
       dot: 'bg-emerald-500',
       pill: 'bg-emerald-50 text-emerald-900 border-emerald-200',
-      tag: 'On Track',
+      tag: dd.routineTag,
     },
     {
       id: scenarioIds.sensitive,
-      label: 'Sensitive + Identity Protected',
+      label: dd.sensitiveLabel,
       dot: 'bg-red-500',
       pill: 'bg-red-50 text-red-900 border-red-200',
-      tag: 'Human Review',
+      tag: dd.sensitiveTag,
     },
     {
       id: scenarioIds.duplicateCluster,
-      label: 'Clustered Duplicate Incident',
+      label: dd.duplicateLabel,
       dot: 'bg-amber-500',
       pill: 'bg-amber-50 text-amber-950 border-amber-200',
-      tag: 'Grouped',
+      tag: dd.duplicateTag,
     },
     {
       id: scenarioIds.slaBreach,
-      label: 'SLA Deadline Breach',
+      label: dd.slaBreachLabel,
       dot: 'bg-red-500',
       pill: 'bg-red-50 text-red-900 border-red-200',
-      tag: 'Breached',
+      tag: dd.slaBreachTag,
     },
     {
       id: scenarioIds.resolved,
-      label: 'Citizen-Confirmable Resolved',
+      label: dd.resolvedLabel,
       dot: 'bg-emerald-500',
       pill: 'bg-emerald-50 text-emerald-900 border-emerald-200',
-      tag: 'Awaiting Closure',
+      tag: dd.resolvedTag,
     },
   ];
 
@@ -110,16 +114,16 @@ export default function OfficerDemoDialog({
                   id="demo-scenarios-dialog-title"
                   className="text-base font-extrabold text-[#0B2545]"
                 >
-                  Demo Workflow Scenarios
+                  {dd.title}
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Jump directly to 5 curated synthetic grievance presets.
+                  {dd.subtitle}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close demo scenarios dialog"
+                aria-label={dd.closeAria}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-[#0B2545] hover:bg-slate-200/60 cursor-pointer"
               >
                 <X className="w-4 h-4" />

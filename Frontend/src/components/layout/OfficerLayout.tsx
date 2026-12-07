@@ -18,6 +18,8 @@ import {
 } from '@heroicons/react/24/outline';
 import TopGovBar from '../common/TopGovBar';
 import GlobalModals from '../common/GlobalModals';
+import { useApp } from '../../context/AppContext';
+import { officerTranslations } from '../../config/officerI18n';
 import { getSession, logout, subscribeSession } from '../../services/authSession';
 import type { UserSession } from '../../types/domain';
 import lokSahayIcon from '../../assets/lok-sahay-icon.png';
@@ -37,19 +39,6 @@ interface NavItem {
 }
 
 const SIDEBAR_STORAGE_KEY = 'lok_sahay_officer_sidebar_collapsed';
-
-const OPERATIONS_NAV: NavItem[] = [
-  { label: 'Dashboard', to: '/officer', exact: true, icon: Squares2X2Icon },
-  { label: 'Review Queue', to: '/officer/review', icon: InboxStackIcon },
-  { label: 'Incidents', to: '/officer/incidents', icon: RectangleGroupIcon },
-  { label: 'Alerts & SLA', to: '/officer/alerts', icon: BellAlertIcon },
-];
-
-const ADMIN_NAV: NavItem[] = [
-  { label: 'Policy Viewer', to: '/admin/policy', icon: ShieldCheckIcon },
-  { label: 'Audit Log', to: '/admin/audit', icon: ClipboardDocumentListIcon },
-  { label: 'Eval & Traces', to: '/admin/traces', icon: ChartBarIcon },
-];
 
 function formatLiveDate(date: Date): string {
   return date.toLocaleDateString('en-IN', {
@@ -118,6 +107,19 @@ export default function OfficerLayout({
 }: OfficerLayoutProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { language } = useApp();
+  const ol = officerTranslations[language].layout;
+  const operationsNav: NavItem[] = [
+    { label: ol.nav.dashboard, to: '/officer', exact: true, icon: Squares2X2Icon },
+    { label: ol.nav.reviewQueue, to: '/officer/review', icon: InboxStackIcon },
+    { label: ol.nav.incidents, to: '/officer/incidents', icon: RectangleGroupIcon },
+    { label: ol.nav.alertsSla, to: '/officer/alerts', icon: BellAlertIcon },
+  ];
+  const adminNav: NavItem[] = [
+    { label: ol.nav.policyViewer, to: '/admin/policy', icon: ShieldCheckIcon },
+    { label: ol.nav.auditLog, to: '/admin/audit', icon: ClipboardDocumentListIcon },
+    { label: ol.nav.evalTraces, to: '/admin/traces', icon: ChartBarIcon },
+  ];
   const [session, setSession] = useState<UserSession | null>(() => getSession());
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -244,9 +246,9 @@ export default function OfficerLayout({
             <button
               type="button"
               onClick={toggleDesktopSidebar}
-              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={sidebarCollapsed ? ol.expandSidebar : ol.collapseSidebar}
               aria-expanded={!sidebarCollapsed}
-              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? ol.expandSidebar : ol.collapseSidebar}
               className="hidden lg:inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-slate-50/70 text-[#0B2545] hover:bg-slate-100 hover:border-slate-300 transition-colors cursor-pointer"
             >
               {sidebarCollapsed ? (
@@ -267,10 +269,10 @@ export default function OfficerLayout({
               />
               <div className="min-w-0">
                 <p className="text-sm sm:text-base font-extrabold text-[#0B2545] truncate leading-tight">
-                  Lok Sahay Console
+                  {ol.consoleTitle}
                 </p>
                 <p className="text-xs text-slate-600 truncate">
-                  Nanded District • Officer & Governance Desk
+                  {ol.consoleSubtitle}
                 </p>
               </div>
             </Link>
@@ -299,7 +301,7 @@ export default function OfficerLayout({
               to="/"
               className="hidden sm:inline-flex min-h-[40px] items-center px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
             >
-              Citizen Portal
+              {ol.citizenPortal}
             </Link>
 
             <button
@@ -308,7 +310,7 @@ export default function OfficerLayout({
               className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B2545] hover:bg-[#16355C] text-white text-xs font-semibold transition-colors cursor-pointer"
             >
               <ArrowRightOnRectangleIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Logout</span>
+              <span>{ol.logout}</span>
             </button>
           </div>
         </div>
@@ -317,8 +319,8 @@ export default function OfficerLayout({
       {/* Mobile Drawer Navigation */}
       {mobileNavOpen && (
         <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-4 space-y-4 shadow-md shrink-0">
-          {renderNavSection('Operations', OPERATIONS_NAV)}
-          {renderNavSection('Governance & Admin', ADMIN_NAV)}
+          {renderNavSection(ol.operationsHeading, operationsNav)}
+          {renderNavSection(ol.adminHeading, adminNav)}
           <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <LiveClock compact />
             <Link
@@ -326,7 +328,7 @@ export default function OfficerLayout({
               onClick={() => setMobileNavOpen(false)}
               className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
             >
-              Citizen Portal
+              {ol.citizenPortal}
             </Link>
           </div>
         </div>
@@ -341,8 +343,8 @@ export default function OfficerLayout({
             sidebarCollapsed ? 'lg:w-[72px] p-2.5 space-y-4' : 'lg:w-64 p-4 space-y-6'
           }`}
         >
-          {renderNavSection('Operations', OPERATIONS_NAV, sidebarCollapsed)}
-          {renderNavSection('Governance & Admin', ADMIN_NAV, sidebarCollapsed)}
+          {renderNavSection(ol.operationsHeading, operationsNav, sidebarCollapsed)}
+          {renderNavSection(ol.adminHeading, adminNav, sidebarCollapsed)}
 
           {!sidebarCollapsed && (
             <div className="mt-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs text-slate-600">
