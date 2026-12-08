@@ -90,10 +90,9 @@ export default function AccessibleDataTable<T>({
                         : undefined
                     }
                     tabIndex={interactive ? 0 : undefined}
-                    role={interactive ? 'button' : undefined}
                     className={`transition-colors ${
                       interactive
-                        ? 'hover:bg-blue-50/60 focus-visible:outline-2 focus-visible:outline-[#0B2545] focus-visible:-outline-offset-2 focus-visible:bg-blue-50 cursor-pointer'
+                        ? 'hover:bg-blue-50/60 focus-visible:outline-none focus-visible:bg-blue-50 cursor-pointer'
                         : ''
                     }`}
                   >

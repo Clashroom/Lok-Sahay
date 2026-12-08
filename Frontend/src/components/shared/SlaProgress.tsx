@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ClockGovIcon } from '../icons/GovIcons';
 import { AnimatedMeterBar } from './CivicMotion';
 
 export interface SlaProgressProps {
@@ -19,26 +20,6 @@ function formatDurationHours(hours: number): string {
   return `${Math.round(absH * 10) / 10}h`;
 }
 
-const minuteSubscribers = new Set<(now: number) => void>();
-let minuteTimerId: number | null = null;
-
-function subscribeMinuteTick(listener: (now: number) => void): () => void {
-  minuteSubscribers.add(listener);
-  if (minuteTimerId === null && typeof window !== 'undefined') {
-    minuteTimerId = window.setInterval(() => {
-      const now = Date.now();
-      minuteSubscribers.forEach((cb) => cb(now));
-    }, 60_000);
-  }
-  return () => {
-    minuteSubscribers.delete(listener);
-    if (minuteSubscribers.size === 0 && minuteTimerId !== null && typeof window !== 'undefined') {
-      window.clearInterval(minuteTimerId);
-      minuteTimerId = null;
-    }
-  };
-}
-
 export default function SlaProgress({
   slaHours,
   elapsedHours,
@@ -52,7 +33,10 @@ export default function SlaProgress({
 
   useEffect(() => {
     if (elapsedHours !== undefined || (!createdIso && !dueIso)) return;
-    return subscribeMinuteTick(setNowMs);
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => window.clearInterval(timer);
   }, [elapsedHours, createdIso, dueIso]);
 
   const safeSla = Math.max(1, slaHours || 24);
@@ -127,7 +111,8 @@ export default function SlaProgress({
     <div className={`space-y-1.5 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className={`inline-flex items-center gap-1.5 font-semibold ${tier.text}`}>
-          <span className={`w-2 h-2 rounded-full shrink-0 ${tier.dot}`} aria-hidden="true" />
+          <span className={`w-2 h-2 rounded-xs shrink-0 ${tier.dot}`} aria-hidden="true" />
+          <ClockGovIcon className="w-3.5 h-3.5 shrink-0" />
           <span>{tier.label}</span>
         </span>
         <span className="font-mono font-semibold text-slate-700 tabular-nums">{remainingText}</span>

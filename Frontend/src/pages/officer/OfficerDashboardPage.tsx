@@ -1,20 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { CollapsiblePanel } from '../../components/shared/CivicMotion';
 import {
-  AlertTriangle,
-  ChevronDown,
-  FlaskConical,
-  Inbox,
-  Layers,
-  Search,
-  ShieldAlert,
-  SlidersHorizontal,
-} from 'lucide-react';
+  ChevronDownIcon,
+  ExclamationTriangleIcon,
+  FunnelIcon,
+  MagnifyingGlassIcon,
+  RectangleGroupIcon,
+  ShieldExclamationIcon,
+  SparklesIcon,
+} from '@heroicons/react/24/outline';
 import OfficerLayout from '../../components/layout/OfficerLayout';
-import OfficerDemoDialog from '../../components/officer/OfficerDemoDialog';
-import { useApp } from '../../context/AppContext';
-import { officerTranslations } from '../../config/officerI18n';
 import {
   AccessibleDataTable,
   EmptyState,
@@ -24,7 +20,6 @@ import {
   StatusBadge,
   type ColumnDef,
 } from '../../components/shared';
-import { CIVIC_EASE } from '../../lib/motion';
 import {
   getAlerts,
   getDemoScenarioIds,
@@ -38,117 +33,31 @@ import type { CaseStatus, HistoryCaseRow, PriorityLevel } from '../../types/doma
 
 const PAGE_SIZE = 20;
 
-const PRIORITY_STYLE_MAP: Record<
-  PriorityLevel,
-  { pill: string; dot: string }
-> = {
-  CRITICAL: {
-    pill: 'bg-red-50 text-red-900 border-red-200',
-    dot: 'bg-red-500',
-  },
-  HIGH: {
-    pill: 'bg-amber-50 text-amber-950 border-amber-300',
-    dot: 'bg-amber-500',
-  },
-  MEDIUM: {
-    pill: 'bg-amber-50/60 text-amber-900 border-amber-200',
-    dot: 'bg-amber-400',
-  },
-  LOW: {
-    pill: 'bg-emerald-50/70 text-emerald-900 border-emerald-200',
-    dot: 'bg-emerald-500',
-  },
+const PRIORITY_BADGE_MAP: Record<PriorityLevel, string> = {
+  CRITICAL: 'bg-red-50 text-red-800 border-red-200',
+  HIGH: 'bg-orange-50 text-[#C2410C] border-orange-200',
+  MEDIUM: 'bg-amber-50 text-amber-900 border-amber-200',
+  LOW: 'bg-slate-100 text-slate-700 border-slate-300',
 };
 
 export default function OfficerDashboardPage() {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const prefersReduced = useReducedMotion();
-  const { language } = useApp();
-  const od = officerTranslations[language].dashboard;
-
-  const [demoDialogOpen, setDemoDialogOpen] = useState(
-    () => searchParams.get('demo') === '1'
-  );
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersRef = useRef<HTMLDivElement>(null);
-
-  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
-  const [selectedDept, setSelectedDept] = useState(() => searchParams.get('dept') ?? 'ALL');
-  const [selectedPriority, setSelectedPriority] = useState<'ALL' | PriorityLevel>(
-    () => (searchParams.get('priority') as 'ALL' | PriorityLevel) || 'ALL'
-  );
-  const [selectedStatus, setSelectedStatus] = useState<'ALL' | CaseStatus>(
-    () => (searchParams.get('status') as 'ALL' | CaseStatus) || 'ALL'
-  );
-  const [sensitiveOnly, setSensitiveOnly] = useState(
-    () => searchParams.get('sensitive') === '1'
-  );
-  const [page, setPage] = useState(() => {
-    const raw = Number(searchParams.get('page'));
-    return Number.isFinite(raw) && raw >= 1 ? raw : 1;
-  });
-
-  useEffect(() => {
-    const next = new URLSearchParams(searchParams);
-    if (searchQuery) next.set('q', searchQuery);
-    else next.delete('q');
-    if (selectedDept !== 'ALL') next.set('dept', selectedDept);
-    else next.delete('dept');
-    if (selectedPriority !== 'ALL') next.set('priority', selectedPriority);
-    else next.delete('priority');
-    if (selectedStatus !== 'ALL') next.set('status', selectedStatus);
-    else next.delete('status');
-    if (sensitiveOnly) next.set('sensitive', '1');
-    else next.delete('sensitive');
-    if (page > 1) next.set('page', String(page));
-    else next.delete('page');
-    if (next.toString() !== searchParams.toString()) {
-      setSearchParams(next, { replace: true });
-    }
-  }, [
-    searchQuery,
-    selectedDept,
-    selectedPriority,
-    selectedStatus,
-    sensitiveOnly,
-    page,
-    searchParams,
-  ]);
+  const [searchParams] = useSearchParams();
+  const [demoOpen, setDemoOpen] = useState(() => searchParams.get('demo') === '1');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedDept, setSelectedDept] = useState('ALL');
+  const [selectedPriority, setSelectedPriority] = useState<'ALL' | PriorityLevel>('ALL');
+  const [selectedStatus, setSelectedStatus] = useState<'ALL' | CaseStatus>('ALL');
+  const [sensitiveOnly, setSensitiveOnly] = useState(false);
+  const [page, setPage] = useState(1);
 
   const departments = useMemo(() => getDepartments(), []);
   const metrics = useMemo(() => getEvalMetrics(), []);
   const alerts = useMemo(() => getAlerts(), []);
   const incidents = useMemo(() => getIncidentGroups(), []);
   const scenarioIds = useMemo(() => getDemoScenarioIds(), []);
+
   const allCases = useMemo(() => getHistoryCases(), []);
-
-  useEffect(() => {
-    if (!filtersOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (filtersRef.current && !filtersRef.current.contains(e.target as Node)) {
-        setFiltersOpen(false);
-      }
-    };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFiltersOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleEsc);
-    };
-  }, [filtersOpen]);
-
-  useEffect(() => {
-    if (!demoDialogOpen) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDemoDialogOpen(false);
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [demoDialogOpen]);
 
   const filteredCases = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -169,14 +78,6 @@ export default function OfficerDashboardPage() {
     });
   }, [allCases, searchQuery, selectedDept, selectedPriority, selectedStatus, sensitiveOnly]);
 
-  const activeFilterCount =
-    (selectedDept !== 'ALL' ? 1 : 0) +
-    (selectedPriority !== 'ALL' ? 1 : 0) +
-    (selectedStatus !== 'ALL' ? 1 : 0) +
-    (sensitiveOnly ? 1 : 0);
-
-  const hasAnyFilter = activeFilterCount > 0 || searchQuery.trim().length > 0;
-
   const totalPages = Math.max(1, Math.ceil(filteredCases.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pagedCases = useMemo(() => {
@@ -196,17 +97,12 @@ export default function OfficerDashboardPage() {
   );
 
   const atRiskSlaCount = useMemo(
-    () =>
-      alerts.slaAlerts.filter(
-        (a) => a.threshold === '80%' || a.threshold === '100%'
-      ).length,
+    () => alerts.slaAlerts.filter((a) => a.threshold === '80%' || a.threshold === '100%').length,
     [alerts.slaAlerts]
   );
 
   const activeIncidentCount = useMemo(
-    () =>
-      incidents.filter((inc) => inc.status !== 'Resolved' && inc.status !== 'Split')
-        .length,
+    () => incidents.filter((inc) => inc.status !== 'Resolved' && inc.status !== 'Split').length,
     [incidents]
   );
 
@@ -219,17 +115,16 @@ export default function OfficerDashboardPage() {
     setPage(1);
   };
 
-  const columns: ColumnDef<HistoryCaseRow>[] = useMemo(
-    () => [
+  const columns: ColumnDef<HistoryCaseRow>[] = [
     {
       key: 'id',
-      header: od.columns.ticketPolicy,
+      header: 'Ticket & Policy',
       render: (row) => (
-        <div className="space-y-1.5">
+        <div className="space-y-1">
           <Link
             to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center px-1.5 -mx-1.5 py-0.5 rounded-md font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] underline-offset-2 hover:underline"
+            className="min-h-[44px] inline-flex items-center px-1.5 -mx-1.5 rounded-md font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] underline-offset-2 hover:underline"
           >
             {row.grievance_id}
           </Link>
@@ -244,7 +139,7 @@ export default function OfficerDashboardPage() {
     },
     {
       key: 'category',
-      header: od.columns.categoryDept,
+      header: 'Category & Department',
       render: (row) => {
         const dept = getDepartmentById(row.department_id);
         return (
@@ -259,35 +154,31 @@ export default function OfficerDashboardPage() {
     },
     {
       key: 'location',
-      header: od.columns.location,
+      header: 'Location',
       render: (row) => (
         <div className="text-sm text-slate-700">
           <p className="font-medium text-slate-900">{row.broad_location_locality}</p>
-          <p className="text-xs text-slate-600">{row.broad_location_taluka} {od.talukaSuffix}</p>
+          <p className="text-xs text-slate-600">{row.broad_location_taluka} Taluka</p>
         </div>
       ),
     },
     {
       key: 'priority',
-      header: od.columns.priorityStatus,
-      render: (row) => {
-        const pStyle = PRIORITY_STYLE_MAP[row.priority];
-        return (
-          <div className="flex flex-col items-start gap-1.5">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-mono text-xs font-bold border ${pStyle.pill}`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${pStyle.dot}`} aria-hidden="true" />
-              <span>{row.priority}</span>
-            </span>
-            <StatusBadge status={row.status} size="sm" />
-          </div>
-        );
-      },
+      header: 'Priority & Status',
+      render: (row) => (
+        <div className="flex flex-col items-start gap-1.5">
+          <span
+            className={`inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-bold border ${PRIORITY_BADGE_MAP[row.priority]}`}
+          >
+            {row.priority}
+          </span>
+          <StatusBadge status={row.status} size="sm" />
+        </div>
+      ),
     },
     {
       key: 'sla',
-      header: od.columns.sla,
+      header: 'Demo SLA',
       hideOnMobile: false,
       render: (row) => (
         <div className="min-w-[140px]">
@@ -302,410 +193,278 @@ export default function OfficerDashboardPage() {
     },
     {
       key: 'action',
-      header: od.columns.action,
+      header: 'Action',
       align: 'right',
       render: (row) => (
         <Link
           to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center justify-center min-h-[38px] px-3.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors"
+          className="inline-flex items-center justify-center min-h-[44px] px-3.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-semibold transition-colors"
         >
-          {od.inspectBtn}
+          Inspect
         </Link>
       ),
     },
-  ],
-  [od],
-  );
+  ];
 
   return (
     <RequireRole allowedRoles={['officer', 'admin']}>
       <OfficerLayout
-        title={od.title}
-        subtitle={od.subtitle}
+        title="Officer Operations Dashboard"
+        subtitle="Municipal & District Grievance Triage • Nanded Synthetic Demo Dataset"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/officer/review"
-              className="min-h-[40px] inline-flex items-center gap-2 px-4 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs sm:text-sm font-semibold transition-colors"
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-semibold transition-colors"
             >
-              <span>{od.reviewQueueBtn} ({sensitiveOpenCount})</span>
+              <ShieldExclamationIcon className="w-4 h-4" aria-hidden="true" />
+              Review Queue ({sensitiveOpenCount})
             </Link>
             <Link
               to="/officer/alerts"
-              className="min-h-[40px] inline-flex items-center gap-2 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs sm:text-sm font-semibold transition-colors"
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-sm font-semibold transition-colors"
             >
-              <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" aria-hidden="true" />
-              <span>{od.slaAlertsBtn} ({atRiskSlaCount})</span>
+              <ExclamationTriangleIcon className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
+              SLA Alerts ({atRiskSlaCount})
             </Link>
           </div>
         }
       >
-        <div className="space-y-4">
-          {/* Compact 4-Column Hairline KPI Bar with Right-Side Icons */}
-          <section
-            aria-label="Operational KPIs"
-            className="rounded-2xl border border-slate-200 bg-white shadow-2xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 overflow-hidden"
-          >
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="group flex items-center justify-between gap-3 text-left px-4 py-3.5 hover:bg-slate-50/80 transition-colors cursor-pointer"
-            >
-              <div className="min-w-0">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                  {od.kpiOpenCases}
-                </span>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
-                    {metrics.open_cases}
-                  </span>
-                  <span className="text-xs text-slate-500 truncate">
-                    {od.ofWord} {metrics.total_cases} {od.kpiOfTotalSuffix}
-                  </span>
-                </div>
-              </div>
-              <span className="size-10 rounded-xl bg-slate-100 text-[#0B2545] group-hover:bg-[#0B2545] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
-                <Inbox className="w-5 h-5" aria-hidden="true" />
-              </span>
-            </button>
+        <div className="space-y-6">
+          {/* KPI Summary Strip */}
+          <section aria-label="Operational KPIs" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">Open Cases</p>
+              <p className="mt-2 text-3xl font-extrabold text-[#0B2545]">{metrics.open_cases}</p>
+              <p className="mt-1 text-xs text-slate-600">
+                Out of {metrics.total_cases} total records
+              </p>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSensitiveOnly((prev) => !prev);
-                setPage(1);
-              }}
-              aria-pressed={sensitiveOnly}
-              className={`group flex items-center justify-between gap-3 text-left px-4 py-3.5 transition-colors cursor-pointer ${
-                sensitiveOnly
-                  ? 'bg-amber-50/70'
-                  : 'hover:bg-slate-50/80'
-              }`}
-            >
-              <div className="min-w-0">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                  {od.kpiHumanReview}
-                </span>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-extrabold text-[#C2410C] tabular-nums">
-                    {sensitiveOpenCount}
-                  </span>
-                  <span className="text-xs text-slate-500 truncate">
-                    {sensitiveOnly ? od.kpiFilteredClear : `${metrics.human_review_compliance_pct}% ${od.kpiCompliantSuffix}`}
-                  </span>
-                </div>
-              </div>
-              <span
-                className={`size-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                  sensitiveOnly
-                    ? 'bg-[#C2410C] text-white'
-                    : 'bg-amber-50 text-[#C2410C] group-hover:bg-[#C2410C] group-hover:text-white'
-                }`}
+            <div className="rounded-2xl border border-orange-200 bg-orange-50/40 p-5 shadow-xs">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#9A3412]">
+                Sensitive / Human Review
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-[#C2410C]">{sensitiveOpenCount}</p>
+              <p className="mt-1 text-xs text-slate-700">
+                AI auto-close disabled ({metrics.human_review_compliance_pct}% compliant)
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-red-200 bg-red-50/30 p-5 shadow-xs">
+              <p className="text-xs font-bold uppercase tracking-wider text-red-900">
+                SLA At-Risk (80%+ / Breached)
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-red-800">{atRiskSlaCount}</p>
+              <p className="mt-1 text-xs text-slate-700">
+                {metrics.sla_within_target_pct}% within Demo SLA target
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Active Incident Clusters
+              </p>
+              <p className="mt-2 text-3xl font-extrabold text-[#0B2545]">{activeIncidentCount}</p>
+              <Link
+                to="/officer/incidents"
+                className="mt-1 min-h-[44px] inline-flex items-center gap-1.5 px-1.5 -mx-1.5 rounded-md text-xs font-semibold text-[#C2410C] hover:underline"
               >
-                <ShieldAlert className="w-5 h-5" aria-hidden="true" />
-              </span>
-            </button>
-
-            <Link
-              to="/officer/alerts"
-              className="group flex items-center justify-between gap-3 text-left px-4 py-3.5 hover:bg-slate-50/80 transition-colors"
-            >
-              <div className="min-w-0">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                  {od.kpiSlaAtRisk}
-                </span>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-extrabold text-red-700 tabular-nums">
-                    {atRiskSlaCount}
-                  </span>
-                  <span className="text-xs text-slate-500 truncate">
-                    {metrics.sla_within_target_pct}% {od.kpiOnTargetSuffix}
-                  </span>
-                </div>
-              </div>
-              <span className="size-10 rounded-xl bg-red-50 text-red-700 group-hover:bg-red-600 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
-                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
-              </span>
-            </Link>
-
-            <Link
-              to="/officer/incidents"
-              className="group flex items-center justify-between gap-3 text-left px-4 py-3.5 hover:bg-slate-50/80 transition-colors"
-            >
-              <div className="min-w-0">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                  {od.kpiIncidentClusters}
-                </span>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
-                    {activeIncidentCount}
-                  </span>
-                  <span className="text-xs font-semibold text-[#C2410C] truncate">
-                    {od.kpiManageClusters}
-                  </span>
-                </div>
-              </div>
-              <span className="size-10 rounded-xl bg-emerald-50 text-[#047857] group-hover:bg-[#047857] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
-                <Layers className="w-5 h-5" aria-hidden="true" />
-              </span>
-            </Link>
+                <RectangleGroupIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                Manage duplicate clusters
+              </Link>
+            </div>
           </section>
 
-          {/* Compact Toolbar: Search + Filters Dropdown + Demo Scenarios Dialog Trigger */}
-          <section aria-label="Case triage controls" className="space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              {/* Left: Search + Filters Dropdown */}
-              <div className="flex flex-wrap items-center gap-2 flex-1">
-                <div className="relative flex-1 min-w-[220px] max-w-md">
-                  <Search
-                    className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+          {/* Demo Scenario Quick-Jump Strip (Collapsible) */}
+          <section
+            aria-label="Demo scenario shortcuts"
+            className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-expanded={demoOpen}
+                onClick={() => setDemoOpen((prev) => !prev)}
+                className="min-h-[44px] inline-flex items-center gap-2 px-2 -mx-2 rounded-xl text-sm font-bold text-[#0B2545] hover:bg-slate-50 transition-colors"
+              >
+                <SparklesIcon className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
+                <span>Demo Scenarios</span>
+                <ChevronDownIcon
+                  className={`w-4 h-4 text-slate-600 transition-transform ${demoOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+              <span className="text-xs font-medium text-slate-600">
+                Synthetic demo records • Toggle to inspect 5 workflow presets
+              </span>
+            </div>
+            <CollapsiblePanel open={demoOpen}>
+              <div className="flex flex-wrap gap-2 pt-2 pb-1.5 border-t border-slate-100 mt-1">
+                <Link
+                  to={`/officer/cases/${scenarioIds.routine}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#0B2545]"
+                >
+                  Routine: {scenarioIds.routine}
+                </Link>
+                <Link
+                  to={`/officer/cases/${scenarioIds.sensitive}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-orange-300 bg-orange-50 hover:bg-orange-100 text-xs font-semibold text-[#9A3412]"
+                >
+                  Sensitive + Protected: {scenarioIds.sensitive}
+                </Link>
+                <Link
+                  to={`/officer/cases/${scenarioIds.duplicateCluster}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-[#0B2545]"
+                >
+                  Clustered Duplicate: {scenarioIds.duplicateCluster}
+                </Link>
+                <Link
+                  to={`/officer/cases/${scenarioIds.slaBreach}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-900"
+                >
+                  SLA Breach: {scenarioIds.slaBreach}
+                </Link>
+                <Link
+                  to={`/officer/cases/${scenarioIds.resolved}`}
+                  className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900"
+                >
+                  Citizen-Confirmable Resolved: {scenarioIds.resolved}
+                </Link>
+              </div>
+            </CollapsiblePanel>
+          </section>
+
+          {/* Filter Bar */}
+          <section
+            aria-label="Filter cases"
+            className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs space-y-4"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <FunnelIcon className="w-4 h-4 text-[#0B2545]" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-[#0B2545]">Case Triage Filters</h2>
+              </div>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="min-h-[44px] px-3 rounded-lg text-xs font-semibold text-[#C2410C] hover:bg-orange-50 transition-colors"
+              >
+                Reset Filters
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="lg:col-span-2">
+                <label htmlFor="officer-search" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Search Ticket, Locality, or Keywords
+                </label>
+                <div className="relative">
+                  <MagnifyingGlassIcon
+                    className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2"
                     aria-hidden="true"
                   />
                   <input
                     id="officer-search"
                     type="search"
-                    aria-label={od.searchAria}
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
                       setPage(1);
                     }}
-                    placeholder={od.searchPlaceholder}
-                    className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B2545]"
+                    placeholder="e.g. LOK-2026, Degloor, pipeline..."
+                    className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500"
                   />
                 </div>
-
-                {/* Filters Popover Dropdown */}
-                <div className="relative" ref={filtersRef}>
-                  <button
-                    type="button"
-                    onClick={() => setFiltersOpen((prev) => !prev)}
-                    aria-expanded={filtersOpen}
-                    aria-haspopup="true"
-                    className={`h-10 inline-flex items-center gap-2 px-3.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                      activeFilterCount > 0 || filtersOpen
-                        ? 'border-[#0B2545] bg-slate-50 text-[#0B2545]'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-4 h-4 text-[#0B2545]" aria-hidden="true" />
-                    <span>{od.filtersBtn}</span>
-                    {activeFilterCount > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 text-[11px] font-bold">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-                        <span>{activeFilterCount}</span>
-                      </span>
-                    )}
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 text-slate-500 transition-transform ${
-                        filtersOpen ? 'rotate-180' : ''
-                      }`}
-                      aria-hidden="true"
-                    />
-                  </button>
-
-                  <AnimatePresence>
-                    {filtersOpen && (
-                      <motion.div
-                        initial={prefersReduced ? false : { opacity: 0, y: -6, scale: 0.98 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={prefersReduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
-                        transition={{ duration: 0.16, ease: CIVIC_EASE }}
-                        className="absolute right-0 sm:left-0 sm:right-auto mt-2 w-[min(22rem,calc(100vw-2rem))] sm:w-96 rounded-2xl border border-slate-200 bg-white shadow-xl p-4 space-y-3.5 z-30"
-                      >
-                        <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                          <p className="text-xs font-bold uppercase tracking-wider text-[#0B2545]">
-                            {od.triageFiltersTitle}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={resetFilters}
-                            className="text-xs font-semibold text-[#C2410C] hover:underline cursor-pointer"
-                          >
-                            {od.resetAll}
-                          </button>
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="officer-dept-filter"
-                            className="block text-xs font-semibold text-slate-700 mb-1"
-                          >
-                            {od.departmentLabel}
-                          </label>
-                          <select
-                            id="officer-dept-filter"
-                            value={selectedDept}
-                            onChange={(e) => {
-                              setSelectedDept(e.target.value);
-                              setPage(1);
-                            }}
-                            className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900"
-                          >
-                            <option value="ALL">{od.allDepartments}</option>
-                            {departments.map((d) => (
-                              <option key={d.department_id} value={d.department_id}>
-                                {d.department_id} — {d.department_name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label
-                              htmlFor="officer-priority-filter"
-                              className="block text-xs font-semibold text-slate-700 mb-1"
-                            >
-                              {od.priorityLabel}
-                            </label>
-                            <select
-                              id="officer-priority-filter"
-                              value={selectedPriority}
-                              onChange={(e) => {
-                                setSelectedPriority(e.target.value as 'ALL' | PriorityLevel);
-                                setPage(1);
-                              }}
-                              className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900"
-                            >
-                              <option value="ALL">{od.allOption}</option>
-                              <option value="CRITICAL">CRITICAL</option>
-                              <option value="HIGH">HIGH</option>
-                              <option value="MEDIUM">MEDIUM</option>
-                              <option value="LOW">LOW</option>
-                            </select>
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor="officer-status-filter"
-                              className="block text-xs font-semibold text-slate-700 mb-1"
-                            >
-                              {od.statusLabel}
-                            </label>
-                            <select
-                              id="officer-status-filter"
-                              value={selectedStatus}
-                              onChange={(e) => {
-                                setSelectedStatus(e.target.value as 'ALL' | CaseStatus);
-                                setPage(1);
-                              }}
-                              className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900"
-                            >
-                              <option value="ALL">{od.allOption}</option>
-                              <option value="Submitted">Submitted</option>
-                              <option value="Received">Received</option>
-                              <option value="Assigned">Assigned</option>
-                              <option value="In Progress">In Progress</option>
-                              <option value="Resolved">Resolved</option>
-                              <option value="Closed">Closed</option>
-                              <option value="Reopened">Reopened</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <label className="flex items-center gap-2.5 pt-1 cursor-pointer text-xs sm:text-sm font-semibold text-slate-800">
-                          <input
-                            type="checkbox"
-                            checked={sensitiveOnly}
-                            onChange={(e) => {
-                              setSensitiveOnly(e.target.checked);
-                              setPage(1);
-                            }}
-                            className="w-4 h-4 rounded border-slate-300 text-[#C2410C] focus:ring-[#C2410C]"
-                          />
-                          <span>{od.sensitiveOnlyLabel}</span>
-                        </label>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                {/* Demo Scenarios Dialog Button */}
-                <button
-                  type="button"
-                  onClick={() => setDemoDialogOpen(true)}
-                  className="h-10 inline-flex items-center gap-2 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-[#0B2545] transition-colors cursor-pointer"
-                >
-                  <FlaskConical className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
-                  <span>{od.demoScenariosBtn}</span>
-                </button>
               </div>
 
-              {/* Right: Count summary */}
-              <p className="text-xs font-medium text-slate-600 shrink-0 tabular-nums">
-                {od.showingPrefix} {pagedCases.length} {od.ofWord} {filteredCases.length} {od.grievancesWord}
-              </p>
+              <div>
+                <label htmlFor="officer-dept-filter" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Department
+                </label>
+                <select
+                  id="officer-dept-filter"
+                  value={selectedDept}
+                  onChange={(e) => {
+                    setSelectedDept(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
+                >
+                  <option value="ALL">All Depts (20)</option>
+                  {departments.map((d) => (
+                    <option key={d.department_id} value={d.department_id}>
+                      {d.department_id} — {d.department_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="officer-priority-filter" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Priority
+                </label>
+                <select
+                  id="officer-priority-filter"
+                  value={selectedPriority}
+                  onChange={(e) => {
+                    setSelectedPriority(e.target.value as 'ALL' | PriorityLevel);
+                    setPage(1);
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
+                >
+                  <option value="ALL">All Priorities</option>
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="LOW">LOW</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="officer-status-filter" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Status
+                </label>
+                <select
+                  id="officer-status-filter"
+                  value={selectedStatus}
+                  onChange={(e) => {
+                    setSelectedStatus(e.target.value as 'ALL' | CaseStatus);
+                    setPage(1);
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="Submitted">Submitted</option>
+                  <option value="Received">Received</option>
+                  <option value="Assigned">Assigned</option>
+                  <option value="In Progress">In Progress</option>
+                  <option value="Resolved">Resolved</option>
+                  <option value="Closed">Closed</option>
+                  <option value="Reopened">Reopened</option>
+                </select>
+              </div>
             </div>
 
-            {/* Active Filter Pills (Icon-free, dot indicators) — only shown when filters applied */}
-            {hasAnyFilter && (
-              <div className="flex flex-wrap items-center gap-2">
-                {selectedDept !== 'ALL' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedDept('ALL');
-                      setPage(1);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-xs font-semibold text-[#0B2545] hover:bg-slate-50 cursor-pointer"
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-                    <span>{od.deptChipPrefix}: {selectedDept} ×</span>
-                  </button>
-                )}
-                {selectedPriority !== 'ALL' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPriority('ALL');
-                      setPage(1);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-xs font-semibold text-[#0B2545] hover:bg-slate-50 cursor-pointer"
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${PRIORITY_STYLE_MAP[selectedPriority].dot}`}
-                      aria-hidden="true"
-                    />
-                    <span>{od.priorityChipPrefix}: {selectedPriority} ×</span>
-                  </button>
-                )}
-                {selectedStatus !== 'ALL' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedStatus('ALL');
-                      setPage(1);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-xs font-semibold text-[#0B2545] hover:bg-slate-50 cursor-pointer"
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-                    <span>{od.statusChipPrefix}: {selectedStatus} ×</span>
-                  </button>
-                )}
-                {sensitiveOnly && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSensitiveOnly(false);
-                      setPage(1);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-xs font-semibold text-red-900 hover:bg-red-100 cursor-pointer"
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-red-500" aria-hidden="true" />
-                    <span>{od.sensitiveChip} ×</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="text-xs font-semibold text-[#C2410C] hover:underline px-1.5 cursor-pointer"
-                >
-                  {od.clearAll}
-                </button>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2.5 min-h-[44px] px-2 py-2 -mx-2 rounded-xl hover:bg-slate-50 cursor-pointer text-sm font-semibold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={sensitiveOnly}
+                  onChange={(e) => {
+                    setSensitiveOnly(e.target.checked);
+                    setPage(1);
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-[#C2410C] focus:ring-[#C2410C]"
+                />
+                Show only Sensitive / Protected cases
+              </label>
+
+              <p className="text-xs font-medium text-slate-600">
+                Showing {pagedCases.length} of {filteredCases.length} matching grievances
+              </p>
+            </div>
           </section>
 
           {/* Main Triage Table */}
@@ -713,23 +472,19 @@ export default function OfficerDashboardPage() {
             columns={columns}
             data={pagedCases}
             rowKey={(row) => row.grievance_id}
-            caption={od.title}
-            onRowClick={(row) =>
-              navigate(`/officer/cases/${encodeURIComponent(row.grievance_id)}`)
-            }
+            caption="Municipal Grievance Triage Queue"
+            onRowClick={(row) => navigate(`/officer/cases/${encodeURIComponent(row.grievance_id)}`)}
             mobileTitle={(row) => (
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-sm font-bold text-[#0B2545]">
-                  {row.grievance_id}
-                </span>
+                <span className="font-mono text-sm font-bold text-[#0B2545]">{row.grievance_id}</span>
                 <StatusBadge status={row.status} size="sm" />
               </div>
             )}
             emptyState={
               <EmptyState
-                title={od.emptyTitle}
-                description={od.emptyDesc}
-                actionLabel={od.emptyResetBtn}
+                title="No matching grievances"
+                description="Try clearing your search query or adjusting the department, priority, or status filters."
+                actionLabel="Reset Filters"
                 onAction={resetFilters}
               />
             }
@@ -737,40 +492,31 @@ export default function OfficerDashboardPage() {
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <nav
-              aria-label="Case table pagination"
-              className="flex items-center justify-between gap-3"
-            >
-              <p className="text-xs font-medium text-slate-600 tabular-nums">
-                {od.pagePrefix} {safePage} {od.ofWord} {totalPages}
+            <nav aria-label="Case table pagination" className="flex items-center justify-between gap-3">
+              <p className="text-xs font-medium text-slate-600">
+                Page {safePage} of {totalPages}
               </p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="min-h-[40px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0B2545] disabled:opacity-50 hover:bg-slate-50 cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0B2545] disabled:opacity-50 hover:bg-slate-50"
                 >
-                  {od.prevBtn}
+                  Previous
                 </button>
                 <button
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="min-h-[40px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0B2545] disabled:opacity-50 hover:bg-slate-50 cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#0B2545] disabled:opacity-50 hover:bg-slate-50"
                 >
-                  {od.nextBtn}
+                  Next
                 </button>
               </div>
             </nav>
           )}
         </div>
-
-        <OfficerDemoDialog
-          open={demoDialogOpen}
-          onClose={() => setDemoDialogOpen(false)}
-          scenarioIds={scenarioIds}
-        />
       </OfficerLayout>
     </RequireRole>
   );

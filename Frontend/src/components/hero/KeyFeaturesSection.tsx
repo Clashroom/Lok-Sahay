@@ -10,11 +10,7 @@ import { useApp } from '../../context/AppContext';
 import { LANDING_ROUTES } from '../../config/landingConfig';
 import { CIVIC_EASE, CIVIC_VIEWPORT } from '../../lib/motion';
 
-export interface KeyFeaturesSectionProps {
-  embedded?: boolean;
-}
-
-export default function KeyFeaturesSection({ embedded = false }: KeyFeaturesSectionProps) {
+export default function KeyFeaturesSection() {
   const { pathname } = useLocation();
   const { t, openModal } = useApp();
   const { hero } = t;
@@ -83,13 +79,7 @@ export default function KeyFeaturesSection({ embedded = false }: KeyFeaturesSect
   };
 
   return (
-    <section
-      className={
-        embedded
-          ? 'w-full py-2 shrink-0'
-          : 'w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-6 sm:py-8 shrink-0 bg-white'
-      }
-    >
+    <section className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-6 sm:py-8 shrink-0 bg-white">
       <div className="max-w-6xl mx-auto w-full">
         {/* Section Header with Animated Divider Lines */}
         <div className="flex items-center justify-center mb-5 sm:mb-6">

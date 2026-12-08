@@ -13,36 +13,23 @@ export interface LandingPreloaderProps {
  * Tricolor progress bar expands smoothly from center toward both ends, then
  * the navy curtain glides upward in one continuous GPU-composited sweep.
  */
-const PRELOADER_SESSION_KEY = 'lok_sahay_preloader_seen';
-
 export default function LandingPreloader({ onComplete }: LandingPreloaderProps) {
   const prefersReduced = useReducedMotion();
-  const [visible, setVisible] = useState<boolean>(() => {
-    try {
-      return window.sessionStorage.getItem(PRELOADER_SESSION_KEY) !== '1';
-    } catch {
-      return true;
-    }
-  });
+  const [visible, setVisible] = useState(true);
 
   useEffect(() => {
-    if (prefersReduced || !visible) {
+    if (prefersReduced) {
       onComplete?.();
       return;
     }
 
     const timer = window.setTimeout(() => {
-      try {
-        window.sessionStorage.setItem(PRELOADER_SESSION_KEY, '1');
-      } catch {
-        // Ignore storage errors
-      }
       setVisible(false);
       onComplete?.();
-    }, 550);
+    }, 1150);
 
     return () => window.clearTimeout(timer);
-  }, [prefersReduced, visible, onComplete]);
+  }, [prefersReduced, onComplete]);
 
   const shouldRender = visible && !prefersReduced;
 
@@ -53,7 +40,7 @@ export default function LandingPreloader({ onComplete }: LandingPreloaderProps) 
           aria-hidden="true"
           initial={{ y: 0 }}
           exit={{ y: '-100%' }}
-          transition={{ duration: 0.35, ease: CIVIC_EASE }}
+          transition={{ duration: 0.6, ease: CIVIC_EASE }}
           className="fixed inset-0 z-[80] flex flex-col items-center justify-center bg-[#0B2545] text-white px-6 select-none pointer-events-none will-change-transform"
         >
           <motion.div

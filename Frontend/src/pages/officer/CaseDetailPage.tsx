@@ -80,21 +80,6 @@ export default function CaseDetailPage() {
   const [reassignAssignee, setReassignAssignee] = useState<string | null>(null);
 
   const [resolutionText, setResolutionText] = useState('');
-  const [prevDecodedId, setPrevDecodedId] = useState(decodedId);
-
-  if (prevDecodedId !== decodedId) {
-    setPrevDecodedId(decodedId);
-    setOverrideCatId(null);
-    setOverridePriority(null);
-    setOverrideDeptId(null);
-    setOverrideReason('');
-    setReassignDeptId(null);
-    setReassignAssignee(null);
-    setResolutionText('');
-    setActionBanner(null);
-  }
-
-  const isTerminalStatus = caseRow?.status === 'Closed' || caseRow?.status === 'Resolved';
 
   if (!caseRow) {
     return (
@@ -521,8 +506,7 @@ export default function CaseDetailPage() {
                 <button
                   type="button"
                   onClick={handleApprove}
-                  disabled={isTerminalStatus}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-sm font-semibold transition-colors"
                 >
                   <CheckCircleIcon className="w-4 h-4" aria-hidden="true" />
                   Approve Routing & Priority
@@ -705,8 +689,7 @@ export default function CaseDetailPage() {
 
                 <button
                   type="submit"
-                  disabled={isTerminalStatus}
-                  className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors"
                 >
                   Mark Resolved (Human Officer)
                 </button>
