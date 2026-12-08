@@ -26,7 +26,7 @@ import {
 import TopGovBar from '../components/common/TopGovBar';
 import MainNavbar from '../components/common/MainNavbar';
 import BottomFooterStrip from '../components/common/BottomFooterStrip';
-import AiSuggestionLabel from '../components/shared/AiSuggestionLabel';
+import IntakeReviewModal from '../components/intake/IntakeReviewModal';
 import PolicyBadge from '../components/shared/PolicyBadge';
 import {
   ArrowLeftGovIcon,
@@ -36,7 +36,6 @@ import {
   MicrophoneGovIcon,
   PaperAirplaneGovIcon,
   PencilEditGovIcon,
-  PhoneCallGovIcon,
   ShieldGovIcon,
   MapPinGovIcon,
 } from '../components/icons/GovIcons';
@@ -125,8 +124,10 @@ function formatTimeStamp(): string {
   }
 }
 
+const ENABLE_THREE_STEP_FORM = false;
+
 export default function IntakePage() {
-  const { language, openModal, t } = useApp();
+  const { language, t } = useApp();
   const p2 = intakePhase2Copy[language];
   const [searchParams] = useSearchParams();
   const demoUnlockedByUrl = searchParams.get('demo') === '1';
@@ -161,9 +162,16 @@ export default function IntakePage() {
     applySampleScenario,
   } = useIntakeDraft(language);
 
-  // Wizard step for Form Mode (1: Identity & Details, 2: Nanded Location & Category, 3: Review & Submit)
+  // Wizard step for Form Mode (hidden when ENABLE_THREE_STEP_FORM is false; preserved for recovery)
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
   const [formInputMode, setFormInputMode] = useState<'type' | 'voice'>('type');
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
+
+  useEffect(() => {
+    if (!ENABLE_THREE_STEP_FORM && state.mode !== 'chat') {
+      setMode('chat');
+    }
+  }, [state.mode, setMode]);
 
   // Chat Mode transient states
   const [chatInput, setChatInput] = useState('');
@@ -848,6 +856,12 @@ export default function IntakePage() {
     }
 
     setStepErrors({});
+    setReviewDialogOpen(true);
+  };
+
+  // Final Confirmation inside Summary Dialog -> creates Grievance & shows Tracking ID
+  const handleConfirmGrievance = () => {
+    setReviewDialogOpen(false);
     const isProtected = Boolean(state.anonymous || selectedCategory?.identity_hiding);
     const slaDays = selectedCategory?.sla_days ?? 3;
     const urgencyLevel: UrgencyLevel = priorityToUrgency(state.priority);
@@ -1174,18 +1188,15 @@ export default function IntakePage() {
         </div>
       </div>
 
-      {/* Alternative Automatic Location Detection */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-50/80 px-3.5 py-2.5">
-        <div className="text-xs text-slate-700 font-medium">
-          Prefer quick fill? Detect your current coordinates automatically.
-        </div>
+      {/* Automatic Location Detection Button */}
+      <div className="flex items-end">
         <button
           type="button"
           onClick={handleDetectLocation}
           disabled={geoDetecting}
-          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0B2545] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-semibold transition-colors duration-[260ms] ease-in-out cursor-pointer"
+          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] disabled:opacity-60 text-white text-xs font-semibold transition-colors duration-[260ms] ease-in-out cursor-pointer"
         >
-          <MapPinGovIcon className="w-3.5 h-3.5 shrink-0" />
+          <MapPinGovIcon className="w-4 h-4 shrink-0" />
           <span>{geoDetecting ? 'Detecting Location...' : 'Detect Location Automatically'}</span>
         </button>
       </div>
@@ -1645,53 +1656,81 @@ export default function IntakePage() {
             <p className="mt-2 text-sm sm:text-base text-slate-600">{t.intake.subtitle}</p>
           </div>
 
-          <div className="w-full lg:w-auto space-y-1.5">
-            <span className="block text-xs font-semibold text-slate-600">{p2.modeLabel}</span>
-            <div
-              role="tablist"
-              aria-label={p2.modeLabel}
-              className="flex flex-wrap sm:inline-flex items-center gap-1.5 w-full sm:w-auto bg-white p-1.5 rounded-xl border border-slate-300 shadow-xs"
-            >
-              <button
-                ref={chatTabRef}
-                id="mode-tab-chat"
-                type="button"
-                role="tab"
-                aria-selected={state.mode === 'chat'}
-                aria-controls="mode-panel-chat"
-                tabIndex={state.mode === 'chat' ? 0 : -1}
-                onClick={() => setMode('chat')}
-                onKeyDown={handleModeTabKeyDown}
-                className={`min-h-[44px] flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors sm:whitespace-nowrap ${
-                  state.mode === 'chat'
-                    ? 'bg-[#0B2545] text-white shadow-xs'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <ChatBubbleLeftRightIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{p2.chatTabLabel}</span>
-              </button>
+          <div className="w-full lg:w-auto flex flex-col sm:flex-row sm:items-end gap-3">
+            {ENABLE_THREE_STEP_FORM && (
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-slate-600">{p2.modeLabel}</span>
+                <div
+                  role="tablist"
+                  aria-label={p2.modeLabel}
+                  className="flex flex-wrap sm:inline-flex items-center gap-1.5 w-full sm:w-auto sm:h-[52px] bg-white p-1.5 rounded-xl border border-slate-300 shadow-xs"
+                >
+                  <button
+                    ref={chatTabRef}
+                    id="mode-tab-chat"
+                    type="button"
+                    role="tab"
+                    aria-selected={state.mode === 'chat'}
+                    aria-controls="mode-panel-chat"
+                    tabIndex={state.mode === 'chat' ? 0 : -1}
+                    onClick={() => setMode('chat')}
+                    onKeyDown={handleModeTabKeyDown}
+                    className={`h-full min-h-[38px] flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors sm:whitespace-nowrap cursor-pointer ${
+                      state.mode === 'chat'
+                        ? 'bg-[#0B2545] text-white shadow-xs'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <ChatBubbleLeftRightIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{p2.chatTabLabel}</span>
+                  </button>
 
-              <button
-                ref={formTabRef}
-                id="mode-tab-form"
-                type="button"
-                role="tab"
-                aria-selected={state.mode === 'form'}
-                aria-controls="mode-panel-form"
-                tabIndex={state.mode === 'form' ? 0 : -1}
-                onClick={() => setMode('form')}
-                onKeyDown={handleModeTabKeyDown}
-                className={`min-h-[44px] flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors sm:whitespace-nowrap ${
-                  state.mode === 'form'
-                    ? 'bg-[#0B2545] text-white shadow-xs'
-                    : 'text-slate-700 hover:bg-slate-100'
+                  <button
+                    ref={formTabRef}
+                    id="mode-tab-form"
+                    type="button"
+                    role="tab"
+                    aria-selected={state.mode === 'form'}
+                    aria-controls="mode-panel-form"
+                    tabIndex={state.mode === 'form' ? 0 : -1}
+                    onClick={() => setMode('form')}
+                    onKeyDown={handleModeTabKeyDown}
+                    className={`h-full min-h-[38px] flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors sm:whitespace-nowrap cursor-pointer ${
+                      state.mode === 'form'
+                        ? 'bg-[#0B2545] text-white shadow-xs'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <DocumentTextIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{p2.formTabLabel}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Alternative Anonymous Filing Button — fixed width & height so toggling never resizes */}
+            <button
+              type="button"
+              onClick={() => setAnonymous((prev) => !prev)}
+              aria-pressed={state.anonymous}
+              className={`h-[48px] w-full sm:w-[248px] px-4 rounded-xl border text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                state.anonymous
+                  ? 'bg-[#C2410C] border-[#C2410C] text-white shadow-xs'
+                  : 'bg-orange-50/80 border-orange-300 text-[#9A3412] hover:bg-orange-100/80'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  state.anonymous ? 'bg-emerald-300' : 'bg-[#C2410C]'
                 }`}
-              >
-                <DocumentTextIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{p2.formTabLabel}</span>
-              </button>
-            </div>
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                {state.anonymous
+                  ? t.intake.sidebar.anonymousActiveBtn
+                  : t.intake.sidebar.anonymousBtn}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -1716,22 +1755,24 @@ export default function IntakePage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-7 items-start">
+        {/* 3:2 Horizontal Split */}
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
           {/* =========================================================
-              LEFT PRIMARY WORKSPACE (CHAT MODE OR FORM MODE)
+              LEFT 3 COLUMNS: CHAT ASSISTANT -> DESCRIBE (TYPE + VOICE) -> IMAGES + SUPPORTING FILES
              ========================================================= */}
-          <div className="lg:col-span-8 space-y-6">
+          <div className="lg:col-span-3 space-y-5">
             {/* =======================================================
-                CHAT MODE (RECOMMENDED)
+                CHAT / VOICE MODE
                ======================================================= */}
-            {state.mode === 'chat' && (
+            {(!ENABLE_THREE_STEP_FORM || state.mode === 'chat') && (
               <div
                 role="tabpanel"
                 id="mode-panel-chat"
                 aria-labelledby="mode-tab-chat"
-                className="space-y-6"
+                className="space-y-5"
               >
-                <section className="bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden">
+                {/* 1. Chat Assistant Card */}
+                <section className="flex flex-col bg-white rounded-2xl border border-slate-300 shadow-xs overflow-hidden">
                   {/* Top Anonymous Banner */}
                   {state.anonymous && (
                     <div className="px-5 sm:px-7 py-3 bg-[#0B2545] text-white border-b border-[#16284F] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
@@ -1749,27 +1790,24 @@ export default function IntakePage() {
                     </div>
                   )}
 
-                  {/* Chat Header with Detected Language Chip */}
-                  <div className="px-5 sm:px-6 py-3.5 border-b border-slate-300 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" aria-hidden="true" />
-                      <span className="text-xs sm:text-sm font-bold text-[#0B2545]">
+                  {/* Chat Header with Detected Language inline */}
+                  <div className="px-5 sm:px-6 py-3.5 border-b border-slate-300 bg-slate-50 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0" aria-hidden="true" />
+                      <span className="text-base sm:text-lg font-extrabold text-[#0B2545] truncate">
                         {p2.chatTabLabel}
-                      </span>
-                      <span className="text-xs text-slate-600 hidden sm:inline">
-                        • {p2.chatPiiNotice}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <label htmlFor="chat-detected-lang" className="text-xs font-semibold text-slate-600">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label htmlFor="chat-detected-lang" className="text-xs font-semibold text-slate-600 whitespace-nowrap">
                         {p2.chatDetectedLangLabel}:
                       </label>
                       <select
                         id="chat-detected-lang"
                         value={state.detectedLanguage}
                         onChange={(e) => setDetectedLanguage(e.target.value as Language)}
-                        className="min-h-[44px] min-w-[104px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-[#0B2545] focus:outline-none focus:border-[#0B2545]"
+                        className="h-9 min-w-[104px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-[#0B2545] focus:outline-none focus:border-[#0B2545]"
                       >
                         <option value="en">English</option>
                         <option value="hi">हिन्दी</option>
@@ -1783,7 +1821,7 @@ export default function IntakePage() {
                     role="log"
                     aria-live="polite"
                     aria-label={p2.chatTabLabel}
-                    className="p-5 sm:p-6 space-y-4 max-h-[420px] overflow-y-auto bg-[#F8FAFC]"
+                    className="min-h-[220px] max-h-[300px] p-5 sm:p-6 space-y-4 overflow-y-auto bg-[#F8FAFC]"
                   >
                     {effectiveChatMessages.map((msg) => (
                       <div
@@ -1897,251 +1935,161 @@ export default function IntakePage() {
                     <div ref={chatEndRef} />
                   </div>
 
-                  {/* Voice drawer inside Chat Mode */}
-                  {chatVoiceOpen && (
-                    <div className="px-5 sm:px-6 py-4 border-t border-slate-300 bg-white">
-                      {renderVoiceRecorderPanel()}
-                    </div>
-                  )}
-
                   {/* Chat Composer */}
-                  <div className="p-4 sm:p-5 border-t border-slate-300 bg-white space-y-3">
-                    {attachmentError && (
-                      <p role="alert" className="text-xs font-semibold text-red-700 flex items-center gap-1.5">
-                        <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
-                        <span>{attachmentError}</span>
-                      </p>
-                    )}
-
-                    {state.attachmentNames.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-semibold text-slate-600">
-                          {state.attachmentNames.length} {t.intake.attachments.selectedCountLabel}:
-                        </span>
-                        {state.attachmentNames.map((fileName) => (
-                          <span
-                            key={fileName}
-                            className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-xs font-medium text-slate-800"
-                          >
-                            <span className="max-w-[180px] truncate">{fileName}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveAttachment(fileName)}
-                              aria-label={`${t.intake.attachments.removeBtn} ${fileName}`}
-                              className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded hover:bg-slate-200 text-slate-600 hover:text-red-700"
-                            >
-                              <XMarkIcon className="w-3.5 h-3.5" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
+                  <div className="p-4 sm:p-5 border-t border-slate-300 bg-white">
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
                         sendChatTurn(chatInput);
                       }}
-                      className="space-y-2.5"
+                      className="flex items-center gap-2.5"
                     >
-                      <div>
-                        <label htmlFor="chat-composer-input" className="sr-only">
-                          {p2.chatPlaceholder}
-                        </label>
-                        <input
-                          id="chat-composer-input"
-                          type="text"
-                          value={chatInput}
-                          onChange={(e) => setChatInput(e.target.value)}
-                          placeholder={p2.chatPlaceholder}
-                          className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setChatVoiceOpen((v) => !v)}
-                            aria-label={t.intake.section1.voiceTab}
-                            aria-expanded={chatVoiceOpen}
-                            className={`min-w-[44px] min-h-[44px] px-3 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-bold shrink-0 transition-colors ${
-                              chatVoiceOpen
-                                ? 'bg-[#C2410C] text-white border-[#C2410C]'
-                                : 'bg-slate-50 text-[#0B2545] border-slate-300 hover:bg-slate-100'
-                            }`}
-                          >
-                            <MicrophoneGovIcon className="w-5 h-5 shrink-0" />
-                            <span className="hidden sm:inline">{t.intake.voice.title}</span>
-                          </button>
-
-                          <label
-                            htmlFor="chat-attachments-input"
-                            className="min-w-[44px] min-h-[44px] px-3 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B2545] inline-flex items-center justify-center gap-1.5 text-xs font-bold shrink-0 cursor-pointer transition-colors"
-                            title={t.intake.attachments.chooseBtn}
-                          >
-                            <PaperClipIcon className="w-5 h-5 shrink-0" aria-hidden="true" />
-                            <span className="hidden sm:inline">{t.intake.attachments.chooseBtn}</span>
-                            <span className="sr-only sm:hidden">{t.intake.attachments.chooseBtn}</span>
-                            <input
-                              id="chat-attachments-input"
-                              ref={fileInputRef}
-                              type="file"
-                              multiple
-                              accept="image/*,.pdf,.doc,.docx"
-                              onChange={handleFilesSelected}
-                              className="sr-only"
-                            />
-                          </label>
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={!chatInput.trim() || chatThinking}
-                          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
-                        >
-                          <span>{p2.chatSendBtn}</span>
-                          <PaperAirplaneGovIcon className="w-4 h-4 shrink-0" />
-                        </button>
-                      </div>
+                      <label htmlFor="chat-composer-input" className="sr-only">
+                        {p2.chatPlaceholder}
+                      </label>
+                      <input
+                        id="chat-composer-input"
+                        type="text"
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        placeholder={p2.chatPlaceholder}
+                        className="flex-1 min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!chatInput.trim() || chatThinking}
+                        className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <span>{p2.chatSendBtn}</span>
+                        <PaperAirplaneGovIcon className="w-4 h-4 shrink-0" />
+                      </button>
                     </form>
                   </div>
                 </section>
 
-                {/* =====================================================
-                    AI-SUGGESTED DRAFT CARD (EDITABLE IN CHAT MODE)
-                   ===================================================== */}
-                <section
-                  ref={draftCardRef}
-                  aria-labelledby="chat-draft-card-title"
-                  className="bg-white rounded-2xl border border-slate-300 shadow-xs p-5 sm:p-7 space-y-6"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-300 pb-4">
-                    <div className="space-y-1.5">
-                      <AiSuggestionLabel detail={selectedCategory?.category_id} />
-                      <h2 id="chat-draft-card-title" className="text-lg font-extrabold text-[#0B2545]">
-                        {p2.draftCardTitle}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-slate-600">{p2.draftCardSubtitle}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setMode('form')}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-[#0B2545] whitespace-nowrap self-start sm:self-auto"
-                    >
-                      {p2.switchToFormBtn}
-                    </button>
-                  </div>
-
-                  {hasValidationErrors && (
-                    <div
-                      role="alert"
-                      className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs sm:text-sm font-semibold flex items-center gap-2.5"
-                    >
-                      <ExclamationCircleIcon className="w-5 h-5 text-red-700 shrink-0" />
-                      <span>{t.intake.validation.validationBanner}</span>
-                    </div>
-                  )}
-
-                  {/* Editable Description */}
-                  <div className="space-y-2">
+                {/* 2. Describe {Type + Voice} Card */}
+                <section className="bg-white rounded-2xl border border-slate-300 shadow-xs p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label
                       htmlFor="chat-draft-desc"
-                      className="block text-xs sm:text-sm font-bold text-slate-800"
+                      className="block text-sm font-bold text-[#0B2545]"
                     >
                       {t.intake.section1.descLabel}{' '}
                       <span className="text-[#C2410C]" aria-hidden="true">
                         *
                       </span>
                     </label>
-                    <textarea
-                      id="chat-draft-desc"
-                      rows={3}
-                      maxLength={INTAKE_LIMITS.maxDescriptionChars}
-                      value={state.description}
-                      onChange={(e) => {
-                        setDescription(e.target.value);
-                        if (stepErrors.description && e.target.value.trim().length >= 10) {
-                          setStepErrors((errs) => ({ ...errs, description: undefined }));
-                        }
-                      }}
-                      placeholder={t.intake.section1.descPlaceholder}
-                      className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
-                    />
-                    {stepErrors.description && (
-                      <p role="alert" className="text-xs font-semibold text-red-700">
-                        {stepErrors.description}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Category Master (30 rows) + Nanded Location */}
-                  {renderCategoryMasterFields('chat')}
-                  <div className="border-t border-slate-300 pt-5">
-                    {renderNandedLocationFields('chat')}
-                  </div>
-
-                  {/* Optional Contact Verification */}
-                  {renderOptionalOtpSection('chat')}
-
-                  {/* Declaration + Draft / Submit Actions */}
-                  <div className="border-t border-slate-300 pt-5 space-y-4">
-                    <label
-                      htmlFor="chat-declaration-confirm"
-                      className="min-h-[44px] flex items-center gap-2 p-2.5 sm:p-3 rounded-xl border border-slate-300 bg-slate-50 hover:border-slate-300 cursor-pointer select-none"
+                    <button
+                      type="button"
+                      onClick={() => setChatVoiceOpen((v) => !v)}
+                      aria-label={t.intake.section1.voiceTab}
+                      aria-expanded={chatVoiceOpen}
+                      className={`min-h-[40px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-bold shrink-0 transition-colors cursor-pointer ${
+                        chatVoiceOpen
+                          ? 'bg-[#C2410C] text-white border-[#C2410C]'
+                          : 'bg-slate-50 text-[#0B2545] border-slate-300 hover:bg-slate-100'
+                      }`}
                     >
-                      <span className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center shrink-0">
-                        <input
-                          id="chat-declaration-confirm"
-                          type="checkbox"
-                          checked={state.isConfirmed}
-                          onChange={(e) => {
-                            setIsConfirmed(e.target.checked);
-                            if (e.target.checked && stepErrors.confirm) {
-                              setStepErrors((errs) => ({ ...errs, confirm: undefined }));
-                            }
-                          }}
-                          className="w-6 h-6 rounded accent-[#0B2545] border-slate-400 cursor-pointer"
-                        />
-                      </span>
-                      <span className="text-xs sm:text-sm text-slate-800 font-medium leading-relaxed pr-2">
-                        {t.intake.declaration.confirmText}
-                      </span>
-                    </label>
-                    {stepErrors.confirm && (
-                      <p role="alert" className="text-xs font-semibold text-red-700">
-                        {stepErrors.confirm}
-                      </p>
-                    )}
-
-                    <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => persistDraftNow(true)}
-                        className="min-h-[44px] shrink-0 whitespace-nowrap py-2.5 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm transition-colors flex items-center justify-center gap-2"
-                      >
-                        <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
-                        <span>{t.intake.declaration.saveDraftBtn}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleFinalSubmit}
-                        className="min-h-[44px] w-full sm:w-auto sm:min-w-[240px] py-3 px-6 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap"
-                      >
-                        <span>{t.intake.reviewModal.submitBtn}</span>
-                        <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
-                      </button>
-                    </div>
+                      <MicrophoneGovIcon className="w-4 h-4 shrink-0" />
+                      <span>{t.intake.voice.title}</span>
+                    </button>
                   </div>
+
+                  {chatVoiceOpen && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      {renderVoiceRecorderPanel()}
+                    </div>
+                  )}
+
+                  <textarea
+                    id="chat-draft-desc"
+                    rows={4}
+                    maxLength={INTAKE_LIMITS.maxDescriptionChars}
+                    value={state.description}
+                    onChange={(e) => {
+                      setDescription(e.target.value);
+                      if (stepErrors.description && e.target.value.trim().length >= 10) {
+                        setStepErrors((errs) => ({ ...errs, description: undefined }));
+                      }
+                    }}
+                    placeholder={t.intake.section1.descPlaceholder}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+                  />
+                  {stepErrors.description && (
+                    <p role="alert" className="text-xs font-semibold text-red-700">
+                      {stepErrors.description}
+                    </p>
+                  )}
+                </section>
+
+                {/* 3. Images + Supporting Files Card */}
+                <section className="bg-white rounded-2xl border border-slate-300 shadow-xs p-5 sm:p-6 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#0B2545]">
+                        {t.intake.attachments.title}
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        {t.intake.attachments.subtitle}
+                      </p>
+                    </div>
+                    <label
+                      htmlFor="chat-attachments-input"
+                      className="min-h-[42px] px-4 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B2545] inline-flex items-center justify-center gap-2 text-xs font-bold shrink-0 cursor-pointer transition-colors"
+                      title={t.intake.attachments.chooseBtn}
+                    >
+                      <PaperClipIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{t.intake.attachments.chooseBtn}</span>
+                      <input
+                        id="chat-attachments-input"
+                        ref={fileInputRef}
+                        type="file"
+                        multiple
+                        accept="image/*,.pdf,.doc,.docx"
+                        onChange={handleFilesSelected}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+
+                  {attachmentError && (
+                    <p role="alert" className="text-xs font-semibold text-red-700 flex items-center gap-1.5">
+                      <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+                      <span>{attachmentError}</span>
+                    </p>
+                  )}
+
+                  {state.attachmentNames.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="text-xs font-semibold text-slate-600">
+                        {state.attachmentNames.length} {t.intake.attachments.selectedCountLabel}:
+                      </span>
+                      {state.attachmentNames.map((fileName) => (
+                        <span
+                          key={fileName}
+                          className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-xs font-medium text-slate-800"
+                        >
+                          <span className="max-w-[180px] truncate">{fileName}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAttachment(fileName)}
+                            aria-label={`${t.intake.attachments.removeBtn} ${fileName}`}
+                            className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded hover:bg-slate-200 text-slate-600 hover:text-red-700"
+                          >
+                            <XMarkIcon className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </section>
               </div>
             )}
 
             {/* =======================================================
-                FORM MODE (3-STEP GUIDED WIZARD)
+                FORM MODE (3-STEP GUIDED WIZARD — HIDDEN VIA ENABLE_THREE_STEP_FORM)
                ======================================================= */}
-            {state.mode === 'form' && (
+            {ENABLE_THREE_STEP_FORM && state.mode === 'form' && (
               <div
                 role="tabpanel"
                 id="mode-panel-form"
@@ -2767,7 +2715,13 @@ export default function IntakePage() {
                           onClick={handleFinalSubmit}
                           className="min-h-[44px] w-full sm:w-auto sm:min-w-[240px] py-3 px-6 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap"
                         >
-                          <span>{t.intake.reviewModal.submitBtn}</span>
+                          <span>
+                        {language === 'hi'
+                          ? 'समीक्षा करें और सबमिट करें'
+                          : language === 'mr'
+                            ? 'तपासा आणि सबमिट करा'
+                            : 'Submit and Review'}
+                      </span>
                           <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
                         </button>
                       )}
@@ -2779,120 +2733,257 @@ export default function IntakePage() {
           </div>
 
           {/* =========================================================
-              RIGHT SIDEBAR (ZERO PURPLE HUES; NAVY + SAFFRON SHIELD)
+              RIGHT 2 COLUMNS: GRIEVANCE DETAILS
              ========================================================= */}
-          <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-24">
-            <div className="rounded-2xl border border-slate-300 bg-white p-5 sm:p-6 shadow-xs">
-              <div className="flex items-center gap-3 mb-3">
-                <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0">
-                  <ShieldGovIcon className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-extrabold text-[#0B2545]">
-                    {t.intake.sidebar.sensitiveTitle}
-                  </h3>
-                  <span className="text-xs font-semibold text-[#C2410C]">
-                    {t.intake.sidebar.privacyBadge}
-                  </span>
-                </div>
-              </div>
-              <p className="text-xs leading-relaxed text-slate-600 mb-4">
-                {t.intake.sidebar.sensitiveText}
-              </p>
-              <button
-                type="button"
-                onClick={() => setAnonymous((prev) => !prev)}
-                aria-pressed={state.anonymous}
-                className={`min-h-[44px] w-full rounded-xl py-2.5 px-4 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 ${
-                  state.anonymous
-                    ? 'bg-[#0B2545] text-white'
-                    : 'bg-slate-50 border border-slate-300 text-[#0B2545] hover:bg-slate-100'
-                }`}
+          <aside className="lg:col-span-2">
+            {!ENABLE_THREE_STEP_FORM || state.mode === 'chat' ? (
+              <section
+                ref={draftCardRef}
+                aria-labelledby="chat-draft-card-title"
+                className="bg-white rounded-2xl border border-slate-300 shadow-xs p-5 sm:p-6 space-y-5"
               >
-                <span>
-                  {state.anonymous
-                    ? t.intake.sidebar.anonymousActiveBtn
-                    : t.intake.sidebar.anonymousBtn}
-                </span>
-                <span aria-hidden="true">→</span>
-              </button>
-            </div>
+                <div className="space-y-5">
+                  <div className="border-b border-slate-200 pb-4 space-y-1">
+                    <h2 id="chat-draft-card-title" className="text-lg font-extrabold text-[#0B2545]">
+                      {language === 'hi'
+                        ? 'शिकायत ड्राफ्ट विवरण'
+                        : language === 'mr'
+                          ? 'तक्रार मसुदा तपशील'
+                          : 'Grievance Draft Details'}
+                    </h2>
+                    <p className="text-xs text-slate-600">{p2.draftCardSubtitle}</p>
+                  </div>
 
-            <div className="rounded-2xl border border-slate-300 bg-white p-5 sm:p-6 shadow-xs">
-              <div className="flex items-center gap-3 mb-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0B2545] flex items-center justify-center shrink-0">
-                  <PhoneCallGovIcon className="w-5 h-5" />
-                </div>
-                <h3 className="text-sm font-extrabold text-[#0B2545]">
-                  {t.intake.sidebar.helpTitle}
-                </h3>
-              </div>
-              <p className="text-xs leading-relaxed text-slate-600 mb-4">
-                {t.intake.sidebar.helpText}
-              </p>
-              <button
-                type="button"
-                onClick={() => openModal('contact')}
-                className="min-h-[44px] w-full rounded-xl py-2.5 px-4 text-xs font-bold border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#0B2545] transition-colors flex items-center justify-center gap-1.5"
-              >
-                <span>{t.intake.sidebar.contactBtn}</span>
-                <span aria-hidden="true">→</span>
-              </button>
-            </div>
-
-            {/* Unobtrusive Demo Scenarios Toggle (or ?demo=1) */}
-            {!(demoUnlockedByUrl || showDemoPanel) ? (
-              <div className="px-1">
-                <button
-                  type="button"
-                  onClick={() => setShowDemoPanel(true)}
-                  className="min-h-[44px] inline-flex items-center text-xs font-semibold text-slate-600 hover:text-[#0B2545] underline underline-offset-2"
-                >
-                  {t.intake.sidebar.loadSampleLink}
-                </button>
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-slate-300 bg-white p-5 shadow-xs">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <h3 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
-                    {t.intake.sidebar.demoTitle}
-                  </h3>
-                  <span className="text-xs font-semibold text-slate-600">
-                    {t.intake.sidebar.demoBadge}
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  {QUICK_DEMO_SCENARIOS.map((scenario) => (
-                    <button
-                      key={scenario.id}
-                      type="button"
-                      onClick={() => {
-                        applySampleScenario(scenario);
-                        setStepErrors({});
-                      }}
-                      className="min-h-[44px] w-full text-left rounded-xl border border-slate-300 p-3 hover:border-[#C2410C] hover:bg-orange-50/40 transition-colors group"
+                  {hasValidationErrors && (
+                    <div
+                      role="alert"
+                      className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs font-semibold flex items-center gap-2"
                     >
-                      <span className="block text-xs font-bold text-slate-800 group-hover:text-[#0B2545]">
-                        {t.intake.sidebar[scenario.titleKey]}
-                      </span>
-                      <span className="block text-xs text-slate-600 mt-1">
-                        {scenario.taluka} · {scenario.locality}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+                      <ExclamationCircleIcon className="w-4 h-4 text-red-700 shrink-0" />
+                      <span>{t.intake.validation.validationBanner}</span>
+                    </div>
+                  )}
 
-            <div className="px-1 flex items-start gap-2 text-xs text-slate-600 leading-relaxed">
-              <ShieldGovIcon className="w-4 h-4 shrink-0 text-slate-500 mt-0.5" />
-              <p>{t.intake.sidebar.privacyNote}</p>
-            </div>
+                  {/* Category Master (30 rows) + Nanded Location */}
+                  {renderCategoryMasterFields('chat')}
+                  <div className="border-t border-slate-200 pt-4">
+                    {renderNandedLocationFields('chat')}
+                  </div>
+
+                  {/* Optional Contact Verification */}
+                  {renderOptionalOtpSection('chat')}
+                </div>
+
+                {/* Declaration + Save Draft / Submit Actions (Right Column) */}
+                <div className="border-t border-slate-200 pt-4 space-y-3.5 mt-auto">
+                  <label
+                    htmlFor="chat-declaration-confirm"
+                    className="min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-slate-300 cursor-pointer select-none"
+                  >
+                    <input
+                      id="chat-declaration-confirm"
+                      type="checkbox"
+                      checked={state.isConfirmed}
+                      onChange={(e) => {
+                        setIsConfirmed(e.target.checked);
+                        if (e.target.checked && stepErrors.confirm) {
+                          setStepErrors((errs) => ({ ...errs, confirm: undefined }));
+                        }
+                      }}
+                      className="w-5 h-5 rounded accent-[#0B2545] border-slate-400 cursor-pointer shrink-0"
+                    />
+                    <span className="text-xs text-slate-800 font-medium leading-relaxed">
+                      {t.intake.declaration.confirmText}
+                    </span>
+                  </label>
+                  {stepErrors.confirm && (
+                    <p role="alert" className="text-xs font-semibold text-red-700">
+                      {stepErrors.confirm}
+                    </p>
+                  )}
+
+                  <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => persistDraftNow(true)}
+                      className="min-h-[42px] shrink-0 whitespace-nowrap py-2 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
+                      <span>{t.intake.declaration.saveDraftBtn}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleFinalSubmit}
+                      className="min-h-[42px] flex-1 py-2.5 px-5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-xs sm:text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                    >
+                      <span>
+                        {language === 'hi'
+                          ? 'समीक्षा करें और सबमिट करें'
+                          : language === 'mr'
+                            ? 'तपासा आणि सबमिट करा'
+                            : 'Submit and Review'}
+                      </span>
+                      <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
+                    </button>
+                  </div>
+                </div>
+              </section>
+            ) : (
+              /* Form Mode: Equal-Height Live Grievance Details Summary */
+              <section
+                aria-labelledby="form-details-summary-title"
+                className="flex-1 h-full flex flex-col justify-between bg-white rounded-2xl border border-slate-300 shadow-xs p-5 sm:p-6 space-y-5"
+              >
+                <div className="space-y-4">
+                  <div className="border-b border-slate-200 pb-4 space-y-1">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-xs font-semibold text-[#0B2545]">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          state.anonymous || selectedCategory?.identity_hiding
+                            ? 'bg-emerald-500'
+                            : 'bg-amber-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {state.anonymous || selectedCategory?.identity_hiding
+                          ? t.intake.sidebar.anonymousActiveBtn
+                          : 'Standard Filing'}
+                      </span>
+                    </span>
+                    <h2 id="form-details-summary-title" className="text-lg font-extrabold text-[#0B2545] pt-1">
+                      {p2.draftCardTitle}
+                    </h2>
+                    <p className="text-xs text-slate-600">{p2.draftCardSubtitle}</p>
+                  </div>
+
+                  <dl className="space-y-3 text-xs">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                      <dt className="font-bold uppercase tracking-wider text-slate-500">
+                        Category &amp; Department
+                      </dt>
+                      <dd className="text-sm font-semibold text-[#0B2545]">
+                        {selectedCategory
+                          ? `${selectedCategory.category_id} • ${selectedCategory.subcategory}`
+                          : 'Not selected yet'}
+                      </dd>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                      <dt className="font-bold uppercase tracking-wider text-slate-500">
+                        Location
+                      </dt>
+                      <dd className="text-sm font-semibold text-[#0B2545]">
+                        {state.taluka || state.locality
+                          ? `${state.locality || '—'}, ${state.taluka || '—'}`
+                          : 'Not selected yet'}
+                      </dd>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1">
+                      <dt className="font-bold uppercase tracking-wider text-slate-500">
+                        Description Preview
+                      </dt>
+                      <dd className="text-slate-700 leading-relaxed line-clamp-4">
+                        {state.description.trim() || 'Your grievance summary will appear here as you complete Step 1.'}
+                      </dd>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between">
+                      <dt className="font-bold uppercase tracking-wider text-slate-500">
+                        Attachments
+                      </dt>
+                      <dd className="font-mono font-bold text-[#0B2545]">
+                        {state.attachmentNames.length} file(s)
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="border-t border-slate-200 pt-4 flex items-start gap-2 text-xs text-slate-600 leading-relaxed">
+                  <ShieldGovIcon className="w-4 h-4 shrink-0 text-slate-500 mt-0.5" />
+                  <p>{t.intake.sidebar.privacyNote}</p>
+                </div>
+              </section>
+            )}
           </aside>
         </div>
+
+        {/* Clean Bottom Strip: Sample Grievance Loader & Privacy Note */}
+        <div className="mt-6 pt-4 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
+          <div className="flex items-start gap-2">
+            <ShieldGovIcon className="w-4 h-4 shrink-0 text-slate-500 mt-0.5" />
+            <p>{t.intake.sidebar.privacyNote}</p>
+          </div>
+
+          {!(demoUnlockedByUrl || showDemoPanel) && (
+            <button
+              type="button"
+              onClick={() => setShowDemoPanel(true)}
+              className="inline-flex items-center text-xs font-semibold text-slate-600 hover:text-[#0B2545] underline underline-offset-2 shrink-0 cursor-pointer"
+            >
+              {t.intake.sidebar.loadSampleLink}
+            </button>
+          )}
+        </div>
+
+        {(demoUnlockedByUrl || showDemoPanel) && (
+          <div className="mt-4 rounded-2xl border border-slate-300 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h3 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
+                {t.intake.sidebar.demoTitle}
+              </h3>
+              <span className="text-xs font-semibold text-slate-600">
+                {t.intake.sidebar.demoBadge}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {QUICK_DEMO_SCENARIOS.map((scenario) => (
+                <button
+                  key={scenario.id}
+                  type="button"
+                  onClick={() => {
+                    applySampleScenario(scenario);
+                    setStepErrors({});
+                  }}
+                  className="min-h-[44px] w-full text-left rounded-xl border border-slate-300 p-3 hover:border-[#C2410C] hover:bg-orange-50/40 transition-colors group cursor-pointer"
+                >
+                  <span className="block text-xs font-bold text-slate-800 group-hover:text-[#0B2545]">
+                    {t.intake.sidebar[scenario.titleKey]}
+                  </span>
+                  <span className="block text-xs text-slate-600 mt-1">
+                    {scenario.taluka} · {scenario.locality}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </main>
 
       <BottomFooterStrip />
+
+      {/* ========================================================
+          SUMMARY REVIEW DIALOG (Before Confirming Grievance)
+         ======================================================== */}
+      <IntakeReviewModal
+        open={reviewDialogOpen}
+        onClose={() => setReviewDialogOpen(false)}
+        onConfirm={handleConfirmGrievance}
+        language={language}
+        labels={t.intake.reviewModal}
+        description={state.description}
+        categoryDisplay={
+          selectedCategory ? `${selectedCategory.category} · ${selectedCategory.subcategory}` : ''
+        }
+        locationDisplay={[state.locality, state.taluka, state.landmark].filter(Boolean).join(', ')}
+        anonymous={state.anonymous}
+        attachmentNames={state.attachmentNames}
+        urgencyLabel={urgencyInfo.label}
+        contactPhone={state.contactPhone}
+        otpVerified={state.otpVerified}
+      />
 
       {/* ========================================================
           SUBMISSION SUCCESS MODAL (Focus-trapped & Escape-dismissible)

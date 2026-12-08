@@ -4,9 +4,7 @@ import { CIVIC_EASE } from '../../lib/motion';
 import { AnimatedMeterBar } from '../../components/shared/CivicMotion';
 import {
   MagnifyingGlassIcon,
-  SparklesIcon,
-  ShieldCheckIcon,
-  ChartBarIcon,
+  InformationCircleIcon,
 } from '@heroicons/react/24/outline';
 import OfficerLayout from '../../components/layout/OfficerLayout';
 import {
@@ -72,99 +70,76 @@ export default function AdminTracesPage() {
         title="AI Evaluation & Sample Traces"
         subtitle="Synthetic evaluation benchmarks, policy safety compliance, and per-case advisory AI traces"
       >
-        {/* Synthetic Evaluation Notice */}
-        <section
-          aria-label="Synthetic Evaluation Notice"
-          className="rounded-2xl border border-blue-200 bg-blue-50 p-4 flex items-start gap-3"
-        >
-          <SparklesIcon className="w-5 h-5 text-[#0B2545] shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="text-xs sm:text-sm text-[#0B2545] space-y-1">
-            <p className="font-bold">
-              Synthetic Evaluation & Sample Traces • Advisory Recommendations Only
-            </p>
-            <p className="text-slate-700">{evalMetrics.data_origin_note}</p>
-          </div>
-        </section>
-
-        {/* Evaluation Metrics Grid */}
+        {/* Evaluation Metrics Grid — Numbers aligned to the right */}
         <section aria-label="Evaluation Metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-slate-600">Human Review Compliance</p>
-              <ShieldCheckIcon className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-semibold text-slate-700">Human Review Compliance</p>
+                <p className="text-xs text-slate-500 tabular-nums">
+                  {evalMetrics.sensitive_ai_auto_closed_count} auto-closed (of {evalMetrics.sensitive_cases})
+                </p>
+              </div>
+              <p className="text-2xl font-extrabold text-emerald-800 tabular-nums shrink-0">
+                {evalMetrics.human_review_compliance_pct}%
+              </p>
             </div>
-            <p className="text-2xl font-extrabold text-emerald-800 tabular-nums">
-              {evalMetrics.human_review_compliance_pct}%
-            </p>
             <AnimatedMeterBar
               percent={evalMetrics.human_review_compliance_pct}
               barClassName="bg-emerald-600"
               heightClassName="h-1.5"
             />
-            <p className="text-xs text-slate-600 tabular-nums">
-              {evalMetrics.sensitive_ai_auto_closed_count} sensitive AI auto-closed (of{' '}
-              {evalMetrics.sensitive_cases})
-            </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-slate-600">Demo SLA Within Target</p>
-              <ChartBarIcon className="w-4 h-4 text-[#0B2545]" aria-hidden="true" />
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-semibold text-slate-700">SLA Within Target</p>
+                <p className="text-xs text-slate-500 tabular-nums">
+                  Avg resolution: {evalMetrics.avg_resolution_days}d
+                </p>
+              </div>
+              <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums shrink-0">
+                {evalMetrics.sla_within_target_pct}%
+              </p>
             </div>
-            <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
-              {evalMetrics.sla_within_target_pct}%
-            </p>
             <AnimatedMeterBar
               percent={evalMetrics.sla_within_target_pct}
               barClassName="bg-[#0B2545]"
               heightClassName="h-1.5"
             />
-            <p className="text-xs text-slate-600 tabular-nums">
-              Avg resolution: {evalMetrics.avg_resolution_days}d (Demo SLA)
-            </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2">
-            <p className="text-xs font-semibold text-slate-600">Category Accuracy (Synthetic)</p>
-            <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
-              {evalMetrics.category_accuracy_demo_pct}%
-            </p>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-semibold text-slate-700">Category Accuracy</p>
+                <p className="text-xs text-slate-500">
+                  Priority precision: {evalMetrics.priority_precision_demo_pct}%
+                </p>
+              </div>
+              <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums shrink-0">
+                {evalMetrics.category_accuracy_demo_pct}%
+              </p>
+            </div>
             <AnimatedMeterBar
               percent={evalMetrics.category_accuracy_demo_pct}
               barClassName="bg-[#1D4ED8]"
               heightClassName="h-1.5"
             />
-            <p className="text-xs text-slate-600">
-              Priority precision: {evalMetrics.priority_precision_demo_pct}% (Demo)
-            </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1">
-            <p className="text-xs font-semibold text-slate-600">Dataset & Incident Volume</p>
-            <p className="text-2xl font-extrabold text-[#0B2545] tabular-nums">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex items-center justify-between gap-3">
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs font-semibold text-slate-700">Dataset Volume</p>
+              <p className="text-xs text-slate-500 tabular-nums">
+                {evalMetrics.open_cases} open • {evalMetrics.active_incidents_count} incidents
+              </p>
+            </div>
+            <p className="text-3xl font-extrabold text-[#0B2545] tabular-nums shrink-0">
               {evalMetrics.total_cases}
             </p>
-            <p className="text-xs text-slate-600 tabular-nums">
-              {evalMetrics.open_cases} open • {evalMetrics.active_incidents_count} active incidents
-            </p>
           </div>
-        </section>
-
-        {/* Seed Integrity Strip */}
-        <section
-          aria-label="Seed Integrity Summary"
-          className="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700"
-        >
-          <span>
-            <strong>Seed Pack:</strong> {seedMeta.counts.categories} categories •{' '}
-            {seedMeta.counts.departments} departments • {seedMeta.counts.history} history rows •{' '}
-            {seedMeta.counts.talukas} talukas
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
-            <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true" />
-            Policy Anomalies: {seedMeta.policyAnomalyCount}
-          </span>
         </section>
 
         {/* Sample Trace Selector */}
@@ -362,6 +337,37 @@ export default function AdminTracesPage() {
           </motion.div>
         )}
         </AnimatePresence>
+
+        {/* Seed Integrity Summary & Synthetic Evaluation Disclaimer (Bottom of Page) */}
+        <div className="space-y-3">
+          <section
+            aria-label="Seed Integrity Summary"
+            className="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700"
+          >
+            <span>
+              <strong>Seed Pack:</strong> {seedMeta.counts.categories} categories •{' '}
+              {seedMeta.counts.departments} departments • {seedMeta.counts.history} history rows •{' '}
+              {seedMeta.counts.talukas} talukas
+            </span>
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
+              <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true" />
+              Policy Anomalies: {seedMeta.policyAnomalyCount}
+            </span>
+          </section>
+
+          <section
+            aria-label="Synthetic Evaluation Notice"
+            className="rounded-2xl border border-blue-200 bg-blue-50 p-4 flex items-start gap-3"
+          >
+            <InformationCircleIcon className="w-5 h-5 text-[#0B2545] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="text-xs sm:text-sm text-[#0B2545] space-y-1">
+              <p className="font-bold">
+                Synthetic Evaluation & Sample Traces • Advisory Recommendations Only
+              </p>
+              <p className="text-slate-700">{evalMetrics.data_origin_note}</p>
+            </div>
+          </section>
+        </div>
       </OfficerLayout>
     </RequireRole>
   );

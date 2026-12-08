@@ -57,8 +57,14 @@ export default function IncidentsPage() {
     if (decodedId) {
       return getIncidentById(decodedId);
     }
-    return filteredIncidents[0] ?? incidents[0] ?? null;
-  }, [decodedId, filteredIncidents, incidents, refreshTick]);
+    return filteredIncidents[0] ?? null;
+  }, [decodedId, filteredIncidents, refreshTick]);
+
+  const [prevIncidentId, setPrevIncidentId] = useState(selectedIncident?.incident_id);
+  if (prevIncidentId !== selectedIncident?.incident_id) {
+    setPrevIncidentId(selectedIncident?.incident_id);
+    setMergeTargetId('');
+  }
 
   const mergeCandidates = useMemo(() => {
     if (!selectedIncident) return [];
@@ -130,7 +136,23 @@ export default function IncidentsPage() {
           )}
 
           {/* Status Filter Strip */}
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Incident status filter">
+          <div
+            className="flex flex-wrap gap-2"
+            role="tablist"
+            aria-label="Incident status filter"
+            onKeyDown={(e) => {
+              const statuses = ['ALL', 'Unconfirmed Cluster', 'Confirmed Incident', 'Split', 'Resolved'] as const;
+              const idx = statuses.indexOf(statusFilter);
+              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                const nextIdx =
+                  e.key === 'ArrowRight'
+                    ? (idx + 1) % statuses.length
+                    : (idx - 1 + statuses.length) % statuses.length;
+                setStatusFilter(statuses[nextIdx]);
+              }
+            }}
+          >
             {(['ALL', 'Unconfirmed Cluster', 'Confirmed Incident', 'Split', 'Resolved'] as const).map(
               (status) => {
                 const active = statusFilter === status;
@@ -140,6 +162,7 @@ export default function IncidentsPage() {
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    tabIndex={active ? 0 : -1}
                     onClick={() => setStatusFilter(status)}
                     className={`relative min-h-[44px] px-4 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                       active

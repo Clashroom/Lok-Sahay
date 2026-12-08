@@ -273,7 +273,7 @@ export default function TrackerStatusPanel({
                 <span className="text-[11px] font-semibold text-slate-600 block">
                   {extra.statsIdLabel}
                 </span>
-                <span className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-[#0B2545] whitespace-nowrap">
+                <span className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-[#0B2545] break-all">
                   {activeRecord.grievance_id}
                 </span>
               </div>
@@ -300,7 +300,7 @@ export default function TrackerStatusPanel({
                 <span className="text-[11px] font-semibold text-slate-600 block">
                   {extra.lastUpdatedLabel}
                 </span>
-                <span className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-slate-900 whitespace-nowrap">
+                <span className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-slate-900">
                   {getLocalizedTime(metrics.lastUpdatedRaw, language)}
                 </span>
               </div>
@@ -325,7 +325,7 @@ export default function TrackerStatusPanel({
                   <button
                     type="button"
                     onClick={onConfirmClosure}
-                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] text-white text-xs font-bold transition-[background-color,transform] duration-200 cursor-pointer"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] text-white text-xs font-bold transition-[background-color,transform] duration-200 cursor-pointer"
                   >
                     <CheckCircleGovIcon className="w-4 h-4 shrink-0" />
                     <span>{extra.confirmResolvedBtn}</span>
@@ -334,7 +334,7 @@ export default function TrackerStatusPanel({
                   <button
                     type="button"
                     onClick={() => setReopenMode(true)}
-                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold transition-colors duration-200 cursor-pointer"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold transition-colors duration-200 cursor-pointer"
                   >
                     <RefreshGovIcon className="w-4 h-4 shrink-0" />
                     <span>{extra.reopenTicketBtn}</span>
@@ -344,7 +344,11 @@ export default function TrackerStatusPanel({
 
               {canModifyClosure && reopenMode && (
                 <div className="space-y-2 pt-1">
+                  <label htmlFor="tracker-reopen-reason" className="sr-only">
+                    {extra.reopenReasonPlaceholder}
+                  </label>
                   <textarea
+                    id="tracker-reopen-reason"
                     rows={2}
                     value={reopenReason}
                     onChange={(e) => setReopenReason(e.target.value)}
@@ -355,7 +359,7 @@ export default function TrackerStatusPanel({
                     <button
                       type="button"
                       onClick={handleConfirmReopen}
-                      className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                      className="flex-1 min-h-[44px] px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold transition-colors cursor-pointer"
                     >
                       {extra.submitReopenBtn}
                     </button>
@@ -365,7 +369,7 @@ export default function TrackerStatusPanel({
                         setReopenMode(false);
                         setReopenReason('');
                       }}
-                      className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+                      className="min-h-[44px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
                     >
                       {extra.cancelReopenBtn}
                     </button>
@@ -381,7 +385,7 @@ export default function TrackerStatusPanel({
 
               <Link
                 to="/#contact"
-                className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#0B2545]/20 bg-white hover:border-[#C2410C] hover:text-[#C2410C] text-[#0B2545] text-xs font-bold underline-offset-2 transition-[border-color,color] duration-[260ms] ease-in-out"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#0B2545]/20 bg-white hover:border-[#C2410C] hover:text-[#C2410C] text-[#0B2545] text-xs font-bold underline-offset-2 transition-[border-color,color] duration-[260ms] ease-in-out"
               >
                 <PhoneCallGovIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>{extra.contactUsLink}</span>
