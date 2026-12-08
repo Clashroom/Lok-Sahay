@@ -2,34 +2,27 @@ import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { AppProvider } from './context/AppContext';
-
-const LandingPage = lazy(() => import('./pages/LandingPage'));
-const IntakePage = lazy(() => import('./pages/IntakePage'));
-const TrackerPage = lazy(() => import('./pages/TrackerPage'));
-const AboutPage = lazy(() => import('./pages/AboutPage'));
-const OfficerDashboardPage = lazy(() => import('./pages/officer/OfficerDashboardPage'));
-const ReviewQueuePage = lazy(() => import('./pages/officer/ReviewQueuePage'));
-const CaseDetailPage = lazy(() => import('./pages/officer/CaseDetailPage'));
-const IncidentsPage = lazy(() => import('./pages/officer/IncidentsPage'));
-const AlertsPage = lazy(() => import('./pages/officer/AlertsPage'));
-const AdminPolicyPage = lazy(() => import('./pages/admin/AdminPolicyPage'));
-const AdminAuditPage = lazy(() => import('./pages/admin/AdminAuditPage'));
-const AdminTracesPage = lazy(() => import('./pages/admin/AdminTracesPage'));
-const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
-
-function RouteLoadingFallback() {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="min-h-screen bg-[#F7F9FC] flex items-center justify-center p-6 text-sm font-semibold text-[#0B2545]"
-    >
-      Loading portal…
-    </div>
-  );
-}
+import LandingPage from './pages/LandingPage';
+import IntakePage from './pages/IntakePage';
+import TrackerPage from './pages/TrackerPage';
+import AboutPage from './pages/AboutPage';
+import OfficerDashboardPage from './pages/officer/OfficerDashboardPage';
+import ReviewQueuePage from './pages/officer/ReviewQueuePage';
+import CaseDetailPage from './pages/officer/CaseDetailPage';
+import IncidentsPage from './pages/officer/IncidentsPage';
+import AlertsPage from './pages/officer/AlertsPage';
+import AdminPolicyPage from './pages/admin/AdminPolicyPage';
+import AdminAuditPage from './pages/admin/AdminAuditPage';
+import AdminTracesPage from './pages/admin/AdminTracesPage';
+import NotFoundPage from './pages/NotFoundPage';
+import { useEffect } from 'react';
+import { syncBackendSession } from './services/authSession';
 
 export default function App() {
+  useEffect(() => {
+    void syncBackendSession();
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
       <AppProvider>

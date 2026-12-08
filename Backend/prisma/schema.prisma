@@ -1,0 +1,147 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StaffRole {
+  OFFICER
+  ADMIN
+}
+
+enum GrievanceStatus {
+  RECEIVED
+  PENDING_REVIEW
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+  REOPENED
+}
+
+enum GateOutcome {
+  AUTO_ROUTED
+  HUMAN_REVIEW
+}
+
+model Citizen {
+  id          String   @id @default(cuid())
+  phoneHash   String   @unique
+  phoneMasked String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  otpChallenges CitizenOtp[]
+
+  @@map("citizens")
+}
+
+model CitizenOtp {
+  id        String   @id @default(cuid())
+  citizenId String
+  codeHash  String
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  citizen Citizen @relation(fields: [citizenId], references: [id], onDelete: Cascade)
+
+  @@index([citizenId, createdAt])
+  @@map("citizen_otps")
+}
+
+model User {
+  id           String    @id
+  displayName  String
+  passwordHash String
+  role         StaffRole
+  departmentId String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@map("staff_users")
+}
+
+model Category {
+  id                       String  @id
+  category                 String
+  subcategory              String
+  responsibleDepartmentId  String
+  defaultAssignee          String
+  slaDays                  Int
+  sensitive                Boolean
+  identityHiding           Boolean
+  defaultPriority          String
+  autoResolutionAllowed    Boolean
+
+  @@map("categories")
+}
+
+model Department {
+  id                 String @id
+  name               String
+  serviceScope       String
+  jurisdictionType   String
+  jurisdictionMapping String
+  contactChannel     String
+  contactEmailDemo   String
+  mockWebhookId      String
+
+  @@map("departments")
+}
+
+model HistoricalCase {
+  id              String   @id
+  complaintText   String
+  categoryId      String
+  departmentId    String
+  taluka          String
+  locality        String
+  submittedAt     DateTime
+  resolvedAt      DateTime?
+  status          String
+  resolutionText  String?
+  citizenFeedback String?
+  priority        String
+  slaDays         Int
+  sensitive       Boolean
+  identityHiding  Boolean
+  resolutionActor String?
+  aiAutoClosed    Boolean
+
+  @@map("historical_cases")
+}
+
+model Grievance {
+  id                 String          @id
+  categoryId         String
+  departmentId       String
+  assignee           String?
+  status             GrievanceStatus @default(RECEIVED)
+  priority           String
+  descriptionMasked  String
+  descriptionEnc     Bytes
+  language           String
+  taluka             String
+  locality           String
+  landmarkEnc        Bytes?
+  submittedAt        DateTime        @default(now())
+  dueAt              DateTime
+  sensitive          Boolean
+  identityHiding     Boolean
+  protectedFiling    Boolean
+  trackingCodeHash   String?
+  phoneHash           String?
+  complainantId      String?
+  incidentId         String?
+  aiSummary          String?
+  sentiment          String?
+  confidence         Float?
+  gateOutcome        GateOutcome?
+  gateReason         String?
+
+  @@map("grievances")
+}
