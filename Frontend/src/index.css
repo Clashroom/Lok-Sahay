@@ -27,32 +27,6 @@
   --color-institutional-600: #059669;
   --color-institutional-500: #10b981;
   --color-institutional-50: #ecfdf5;
-
-  /* shadcn semantic tokens mapped to Lok Sahay civic palette */
-  --color-background: #FFFFFF;
-  --color-foreground: #0B2545;
-  --color-card: #FFFFFF;
-  --color-card-foreground: #0B2545;
-  --color-primary: #0B2545;
-  --color-primary-foreground: #FFFFFF;
-  --color-muted: #F1F5F9;
-  --color-muted-foreground: #475569;
-  --color-border: #E2E8F0;
-  --color-border-strong: #CBD5E1;
-  --color-input: #CBD5E1;
-  --color-ring: #C2410C;
-  --color-ring-offset-background: #FFFFFF;
-  --color-secondary: #F1F5F9;
-  --color-secondary-foreground: #0B2545;
-  --color-destructive: #DC2626;
-  --color-destructive-foreground: #FFFFFF;
-  --color-accent: #C2410C;
-  --color-accent-foreground: #FFFFFF;
-  --color-chart-1: #C2410C;
-  --color-chart-2: #0B2545;
-  --color-chart-3: #047857;
-  --color-chart-4: #EA580C;
-  --color-chart-5: #1E293B;
 }
 
 :root {
@@ -68,6 +42,14 @@
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

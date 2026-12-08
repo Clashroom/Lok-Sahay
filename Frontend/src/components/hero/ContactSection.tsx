@@ -1,25 +1,18 @@
 import { useState, type FormEvent } from 'react';
 import {
-  Check,
-  CheckCircle2,
-  Code2,
-  Copy,
-  MailIcon,
+  ArrowTopRightOnSquareIcon,
+  ChatBubbleLeftEllipsisIcon,
+  EnvelopeIcon,
   PhoneIcon,
-} from 'lucide-react';
+} from '@heroicons/react/24/outline';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ContactCard } from '@/components/ui/contact-card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { PhoneCallGovIcon } from '@/components/icons/GovIcons';
-import { CONTACT_CHANNELS } from '@/config/siteConfig';
-import { useApp } from '@/context/AppContext';
-import { CIVIC_EASE, CIVIC_VIEWPORT } from '@/lib/motion';
+import { useApp } from '../../context/AppContext';
+import { CONTACT_CHANNELS } from '../../config/siteConfig';
+import { CIVIC_EASE, CIVIC_VIEWPORT } from '../../lib/motion';
+import { CheckCircleGovIcon, PhoneCallGovIcon } from '../icons/GovIcons';
 
 export default function ContactSection() {
-  const { language, t } = useApp();
+  const { t } = useApp();
   const cs = t.hero.contactSection;
   const contactModal = t.modals.contact;
   const prefersReduced = useReducedMotion();
@@ -28,16 +21,7 @@ export default function ContactSection() {
   const [phone, setPhone] = useState('');
   const [topic, setTopic] = useState('');
   const [submitted, setSubmitted] = useState(false);
-  const [copiedEmail, setCopiedEmail] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; phone?: string }>({});
-
-  const handleCopyEmail = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    navigator.clipboard?.writeText(contactModal.emailAddress).catch(() => {});
-    setCopiedEmail(true);
-    window.setTimeout(() => setCopiedEmail(false), 1800);
-  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -46,20 +30,10 @@ export default function ContactSection() {
     const digits = phone.replace(/\D/g, '');
 
     if (cleanName.length < 2) {
-      nextErrors.name =
-        language === 'hi'
-          ? 'कृपया अपना पूरा नाम लिखें (कम से कम 2 अक्षर)।'
-          : language === 'mr'
-            ? 'कृपया तुमचे पूर्ण नाव लिहा (किमान 2 अक्षरे).'
-            : 'Please enter your full name (at least 2 characters).';
+      nextErrors.name = 'Please enter your full name (at least 2 characters).';
     }
     if (!/^[6-9]\d{9}$/.test(digits)) {
-      nextErrors.phone =
-        language === 'hi'
-          ? 'कृपया 10 अंकों का मान्य मोबाइल नंबर दर्ज करें।'
-          : language === 'mr'
-            ? 'कृपया वैध 10-अंकी मोबाईल क्रमांक प्रविष्ट करा.'
-            : 'Please enter a valid 10-digit mobile number.';
+      nextErrors.phone = 'Please enter a valid 10-digit mobile number.';
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -81,8 +55,8 @@ export default function ContactSection() {
       aria-labelledby="landing-contact-heading"
       className="scroll-mt-24 w-full bg-white border-t border-slate-200/90 px-4 sm:px-6 lg:px-10 xl:px-12 py-10 sm:py-12 shrink-0"
     >
-      <div className="max-w-6xl mx-auto space-y-7 sm:space-y-8">
-        {/* Centered Lok Sahay Section Header with Animated Divider Lines */}
+      <div className="max-w-6xl mx-auto space-y-8">
+        {/* Header with Animated Divider Lines */}
         <motion.div
           initial={prefersReduced ? false : { y: 10 }}
           whileInView={{ y: 0 }}
@@ -120,165 +94,206 @@ export default function ContactSection() {
           </p>
         </motion.div>
 
-        {/* Clean, Interactive ContactCard (WhatsApp removed) */}
-        <ContactCard
-          title={
-            language === 'hi'
-              ? 'हमसे संपर्क करें'
-              : language === 'mr'
-                ? 'आमच्याशी संपर्क साधा'
-                : 'Reach out to us'
-          }
-          description={
-            language === 'hi'
-              ? 'सीधी सहायता के लिए नीचे दिए गए किसी भी माध्यम से जुड़ें।'
-              : language === 'mr'
-                ? 'त्वरित मदतीसाठी खालीलपैकी कोणत्याही माध्यमातून संपर्क साधा.'
-                : 'Connect directly with our citizen support desk via phone, email, or GitHub.'
-          }
-          contactInfo={[
-            {
-              icon: PhoneIcon,
-              label: contactModal.tollFreeLabel,
-              value: contactModal.tollFreeNumber,
-              hint: contactModal.tollFreeHours,
-              href: CONTACT_CHANNELS.tollFreeHref,
-              actionText: language === 'hi' ? 'कॉल' : language === 'mr' ? 'कॉल' : 'Call',
-            },
-            {
-              icon: MailIcon,
-              label: contactModal.emailLabel,
-              value: contactModal.emailAddress,
-              hint: contactModal.emailHint,
-              href: CONTACT_CHANNELS.emailHref,
-              actionText: language === 'hi' ? 'ईमेल' : language === 'mr' ? 'ईमेल' : 'Email',
-              trailingAction: (
-                <button
-                  type="button"
-                  onClick={handleCopyEmail}
-                  aria-label="Copy support email address"
-                  className="min-h-[36px] inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-orange-50 hover:border-[#C2410C]/40 px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:text-[#C2410C] transition-colors cursor-pointer"
+        {/* Two-column Grid: Support Channels + Quick Callback Desk */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Left: Verified Direct Citizen Channels */}
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="group rounded-3xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-5 hover:border-[#0B2545] hover:bg-white transition-[border-color,background-color] duration-[260ms] ease-in-out flex flex-col justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-[#0B2545]">
+                <span className="w-10 h-10 rounded-2xl bg-white border border-slate-200 flex items-center justify-center group-hover:bg-[#0B2545] group-hover:text-white transition-colors duration-[260ms] ease-in-out">
+                  <PhoneIcon className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  {contactModal.tollFreeLabel}
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                <div>
+                  <p className="text-lg font-extrabold font-mono tabular-nums text-[#0B2545]">
+                    {contactModal.tollFreeNumber}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">{contactModal.tollFreeHours}</p>
+                </div>
+                <a
+                  href={CONTACT_CHANNELS.tollFreeHref}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white text-xs font-semibold shadow-xs transition-[background-color,transform] duration-[260ms] ease-in-out active:scale-[0.98]"
                 >
-                  {copiedEmail ? (
-                    <>
-                      <Check className="size-3 text-[#047857]" aria-hidden="true" />
-                      <span className="text-[#047857]">
-                        {language === 'hi' ? 'कॉपी हुआ' : language === 'mr' ? 'कॉपी केले' : 'Copied'}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="size-3" aria-hidden="true" />
-                      <span>{language === 'hi' ? 'कॉपी' : language === 'mr' ? 'कॉपी' : 'Copy'}</span>
-                    </>
-                  )}
-                </button>
-              ),
-            },
-            {
-              icon: Code2,
-              label: cs.githubLabel,
-              value: cs.githubValue,
-              hint: cs.githubHint,
-              href: CONTACT_CHANNELS.githubRepoHref,
-              external: true,
-              actionText: cs.githubBtn,
-            },
-          ]}
-        >
-          <div className="w-full space-y-4">
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-[#0B2545]">
-                {cs.callbackTitle}
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {cs.callbackSubtitle}
-              </p>
+                  <PhoneIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Call Helpline</span>
+                </a>
+              </div>
             </div>
 
-            <form onSubmit={handleSubmit} noValidate className="w-full space-y-3.5">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="landing-contact-name" className="text-[#0B2545] text-xs font-semibold">
-                  {language === 'hi' ? 'नाम' : language === 'mr' ? 'नाव' : 'Name'}
-                </Label>
-                <Input
+            <div className="group rounded-3xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-5 hover:border-emerald-700 hover:bg-white transition-[border-color,background-color] duration-[260ms] ease-in-out flex flex-col justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-emerald-800">
+                <span className="w-10 h-10 rounded-2xl bg-white border border-slate-200 flex items-center justify-center group-hover:bg-emerald-700 group-hover:text-white transition-colors duration-[260ms] ease-in-out">
+                  <ChatBubbleLeftEllipsisIcon className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  {contactModal.whatsappLabel}
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                <div>
+                  <p className="text-base font-extrabold font-mono tabular-nums text-[#0B2545]">
+                    {contactModal.whatsappNumber}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">{contactModal.whatsappHint}</p>
+                </div>
+                <span className="min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-amber-50 border border-amber-300/80 text-amber-900 text-xs font-semibold">
+                  Not Implemented Yet
+                </span>
+              </div>
+            </div>
+
+            <div className="group rounded-3xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-5 hover:border-[#C2410C] hover:bg-white transition-[border-color,background-color] duration-[260ms] ease-in-out flex flex-col justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-[#C2410C]">
+                <span className="w-10 h-10 rounded-2xl bg-white border border-slate-200 flex items-center justify-center group-hover:bg-[#C2410C] group-hover:text-white transition-colors duration-[260ms] ease-in-out">
+                  <EnvelopeIcon className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  {contactModal.emailLabel}
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                <div>
+                  <p className="text-sm font-extrabold font-mono text-[#0B2545] break-all">
+                    {contactModal.emailAddress}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">{contactModal.emailHint}</p>
+                </div>
+                <a
+                  href={CONTACT_CHANNELS.emailHref}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white text-xs font-semibold shadow-xs transition-[background-color,transform] duration-[260ms] ease-in-out active:scale-[0.98]"
+                >
+                  <EnvelopeIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Send Email</span>
+                </a>
+              </div>
+            </div>
+
+            <div className="group rounded-3xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-5 hover:border-[#0B2545] hover:bg-white transition-[border-color,background-color] duration-[260ms] ease-in-out flex flex-col justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-[#0B2545]">
+                <span className="w-10 h-10 rounded-2xl bg-white border border-slate-200 flex items-center justify-center group-hover:bg-[#0B2545] group-hover:text-white transition-colors duration-[260ms] ease-in-out">
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path
+                      fillRule="evenodd"
+                      clipRule="evenodd"
+                      d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"
+                    />
+                  </svg>
+                </span>
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  {cs.githubLabel}
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                <div>
+                  <p className="text-sm font-bold text-[#0B2545] leading-snug">{cs.githubValue}</p>
+                  <p className="text-xs text-slate-600 mt-0.5">{cs.githubHint}</p>
+                </div>
+                <a
+                  href={CONTACT_CHANNELS.githubRepoHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white text-xs font-semibold shadow-xs transition-[background-color,transform] duration-[260ms] ease-in-out active:scale-[0.98]"
+                >
+                  <span>{cs.githubBtn}</span>
+                  <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </a>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Interactive Helpdesk Callback Card */}
+          <div className="lg:col-span-5 rounded-3xl border border-slate-200 bg-slate-50/80 p-5 sm:p-6 flex flex-col justify-between space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-base font-extrabold text-[#0B2545]">{cs.callbackTitle}</h3>
+              <p className="text-xs text-slate-600 leading-relaxed">{cs.callbackSubtitle}</p>
+            </div>
+
+            <form onSubmit={handleSubmit} noValidate className="space-y-3">
+              <div>
+                <label htmlFor="landing-contact-name" className="sr-only">
+                  {cs.namePlaceholder}
+                </label>
+                <input
                   id="landing-contact-name"
                   type="text"
                   required
                   value={name}
                   aria-invalid={Boolean(errors.name)}
-                  aria-describedby={errors.name ? 'landing-contact-name-error' : undefined}
                   onChange={(e) => {
                     setName(e.target.value);
                     if (submitted) setSubmitted(false);
                     if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }));
                   }}
                   placeholder={cs.namePlaceholder}
-                  className={
+                  className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none ${
                     errors.name
-                      ? 'rounded-xl border-rose-500 focus-visible:ring-rose-500 placeholder:font-normal placeholder:text-slate-400/75'
-                      : 'rounded-xl border-slate-300 bg-white placeholder:font-normal placeholder:text-slate-400/75'
-                  }
+                      ? 'border-rose-500 focus:border-rose-600'
+                      : 'border-slate-300 focus:border-[#0B2545]'
+                  }`}
                 />
                 {errors.name && (
-                  <p id="landing-contact-name-error" role="alert" className="text-xs font-medium text-rose-700">
+                  <p role="alert" className="text-xs font-medium text-rose-700 mt-1 px-1">
                     {errors.name}
                   </p>
                 )}
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="landing-contact-phone" className="text-[#0B2545] text-xs font-semibold">
-                  {language === 'hi' ? 'फ़ोन' : language === 'mr' ? 'फोन' : 'Phone'}
-                </Label>
-                <Input
+              <div>
+                <label htmlFor="landing-contact-phone" className="sr-only">
+                  {cs.phonePlaceholder}
+                </label>
+                <input
                   id="landing-contact-phone"
                   type="tel"
                   required
                   value={phone}
                   aria-invalid={Boolean(errors.phone)}
-                  aria-describedby={errors.phone ? 'landing-contact-phone-error' : undefined}
                   onChange={(e) => {
                     setPhone(e.target.value);
                     if (submitted) setSubmitted(false);
                     if (errors.phone) setErrors((prev) => ({ ...prev, phone: undefined }));
                   }}
                   placeholder={cs.phonePlaceholder}
-                  className={
+                  className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border bg-white text-sm font-mono text-slate-900 placeholder:text-slate-500 placeholder:font-sans focus:outline-none ${
                     errors.phone
-                      ? 'rounded-xl border-rose-500 focus-visible:ring-rose-500 font-mono placeholder:font-sans placeholder:font-normal placeholder:text-slate-400/75'
-                      : 'rounded-xl border-slate-300 bg-white font-mono placeholder:font-sans placeholder:font-normal placeholder:text-slate-400/75'
-                  }
+                      ? 'border-rose-500 focus:border-rose-600'
+                      : 'border-slate-300 focus:border-[#0B2545]'
+                  }`}
                 />
                 {errors.phone && (
-                  <p id="landing-contact-phone-error" role="alert" className="text-xs font-medium text-rose-700">
+                  <p role="alert" className="text-xs font-medium text-rose-700 mt-1 px-1">
                     {errors.phone}
                   </p>
                 )}
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="landing-contact-topic" className="text-[#0B2545] text-xs font-semibold">
-                  {language === 'hi' ? 'संदेश / विषय' : language === 'mr' ? 'संदेश / विषय' : 'Message / Topic'}
-                </Label>
-                <Textarea
+              <div>
+                <label htmlFor="landing-contact-topic" className="sr-only">
+                  {cs.topicPlaceholder}
+                </label>
+                <input
                   id="landing-contact-topic"
+                  type="text"
                   value={topic}
                   onChange={(e) => {
                     setTopic(e.target.value);
                     if (submitted) setSubmitted(false);
                   }}
                   placeholder={cs.topicPlaceholder}
-                  className="rounded-xl border-slate-300 bg-white min-h-[76px] placeholder:font-normal placeholder:text-slate-400/75"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0B2545] focus:outline-none"
                 />
               </div>
 
-              <Button
+              <button
                 type="submit"
-                className="w-full h-11 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white font-semibold shadow-xs transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+                className="w-full min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#0B2545] hover:bg-[#C2410C] active:scale-[0.98] text-white font-bold text-sm shadow-xs transition-[background-color,transform] duration-[260ms] ease-in-out cursor-pointer"
               >
                 {cs.submitBtn}
-              </Button>
+              </button>
             </form>
 
             <AnimatePresence>
@@ -290,15 +305,15 @@ export default function ContactSection() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={prefersReduced ? undefined : { opacity: 0 }}
                   transition={{ duration: 0.25, ease: CIVIC_EASE }}
-                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold text-emerald-900"
+                  className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold text-emerald-900"
                 >
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <CheckCircleGovIcon className="w-4 h-4 text-emerald-700 shrink-0" />
                   <span>{cs.successMessage}</span>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
-        </ContactCard>
+        </div>
       </div>
     </section>
   );

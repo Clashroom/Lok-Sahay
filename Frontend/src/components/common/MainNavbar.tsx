@@ -7,17 +7,14 @@ import { LANDING_ROUTES } from '../../config/landingConfig';
 import { getSession, logout, subscribeSession } from '../../services/authSession';
 import type { UserSession } from '../../types/domain';
 import GlobalModals from './GlobalModals';
+import StarBorder from '../shared/StarBorder';
 import lokSahayIcon from '../../assets/lok-sahay-icon.png';
 import lokSahayWordmark from '../../assets/lok-sahay-wordmark.png';
 
 export default function MainNavbar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { openModal, t, language } = useApp();
-  const officerDeskLabel =
-    language === 'hi' ? 'अधिकारी डेस्क' : language === 'mr' ? 'अधिकारी डेस्क' : 'Officer Desk';
-  const logoutLabel =
-    language === 'hi' ? 'लॉग आउट' : language === 'mr' ? 'लॉग आउट' : 'Logout';
+  const { openModal, t } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [session, setSession] = useState<UserSession | null>(() => getSession());
@@ -90,15 +87,6 @@ export default function MainNavbar() {
     { label: t.nav.contactUs, onClick: handleContactClick, key: 'contact' },
   ];
 
-  useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [mobileMenuOpen]);
-
   const handleLogout = () => {
     setUserMenuOpen(false);
     setMobileMenuOpen(false);
@@ -120,7 +108,7 @@ export default function MainNavbar() {
         }`}
       >
         <ShieldCheckIcon className="w-4 h-4 text-orange-300 shrink-0" aria-hidden="true" />
-        <span>{officerDeskLabel}</span>
+        <span>Officer Desk</span>
         <ChevronDownIcon
           className={`w-3.5 h-3.5 text-slate-300 transition-transform ${
             userMenuOpen ? 'rotate-180' : ''
@@ -144,7 +132,7 @@ export default function MainNavbar() {
             onClick={() => setUserMenuOpen(false)}
             className="min-h-[44px] flex items-center px-3.5 py-2 text-slate-800 hover:bg-slate-50 font-semibold"
           >
-            {officerDeskLabel}
+            Officer Desk
           </Link>
           <button
             type="button"
@@ -153,7 +141,7 @@ export default function MainNavbar() {
             className="w-full min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-left text-red-700 hover:bg-red-50 font-semibold cursor-pointer"
           >
             <ArrowRightOnRectangleIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{logoutLabel}</span>
+            <span>Logout</span>
           </button>
         </div>
       )}
@@ -221,14 +209,29 @@ export default function MainNavbar() {
             {isStaffSession ? (
               renderStaffUserMenu(false)
             ) : (
-              <button
-                type="button"
+              <StarBorder
+                theme="light"
+                backgroundColor="#ffffff"
+                textColor="#0B2545"
+                borderColor="rgba(194, 65, 12, 0.28)"
+                color="#C2410C"
+                trailColor="#EA580C"
+                duration={4}
+                direction="clockwise"
+                stars={1}
+                trailLength={0.32}
+                thickness={1.35}
+                radius={12}
+                glow={0.75}
+                sparkle={false}
+                hover="lap"
+                clickPulse
                 onClick={() => openModal('login')}
-                className="group min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2 rounded-[12px] bg-white border-[1.5px] border-[#0B2545] hover:border-[#C2410C] hover:bg-orange-50/40 text-[#0B2545] font-semibold text-sm shadow-xs active:scale-[0.98] transition-[border-color,background-color,transform] duration-[260ms] ease-in-out whitespace-nowrap cursor-pointer"
+                className="min-h-[44px] px-5 py-2 font-semibold text-sm shadow-xs hover:bg-orange-50/50 active:scale-[0.98] transition-[background-color,transform] duration-[260ms] ease-in-out whitespace-nowrap"
               >
-                <UserGovIcon className="w-4 h-4 text-[#0B2545] group-hover:text-[#C2410C] shrink-0 transition-colors duration-[260ms] ease-in-out" />
+                <UserGovIcon className="w-4 h-4 shrink-0" />
                 <span>{t.nav.login}</span>
-              </button>
+              </StarBorder>
             )}
           </nav>
 
@@ -237,14 +240,29 @@ export default function MainNavbar() {
             {isStaffSession ? (
               renderStaffUserMenu(true)
             ) : (
-              <button
-                type="button"
+              <StarBorder
+                theme="light"
+                backgroundColor="#ffffff"
+                textColor="#0B2545"
+                borderColor="rgba(194, 65, 12, 0.28)"
+                color="#C2410C"
+                trailColor="#EA580C"
+                duration={4}
+                direction="clockwise"
+                stars={1}
+                trailLength={0.32}
+                thickness={1.35}
+                radius={12}
+                glow={0.7}
+                sparkle={false}
+                hover="lap"
+                clickPulse
                 onClick={() => openModal('login')}
-                className="group min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[12px] bg-white border-[1.5px] border-[#0B2545] hover:border-[#C2410C] hover:bg-orange-50/40 text-[#0B2545] font-semibold text-xs shadow-xs active:scale-[0.98] transition-[border-color,background-color,transform] duration-[260ms] ease-in-out cursor-pointer"
+                className="min-h-[44px] min-w-[44px] px-3.5 py-2 font-semibold text-xs shadow-xs hover:bg-orange-50/50 active:scale-[0.98] transition-[background-color,transform] duration-[260ms] ease-in-out"
               >
-                <UserGovIcon className="w-4 h-4 text-[#0B2545] group-hover:text-[#C2410C] shrink-0 transition-colors duration-[260ms] ease-in-out" />
+                <UserGovIcon className="w-4 h-4 shrink-0" />
                 <span>{t.nav.login}</span>
-              </button>
+              </StarBorder>
             )}
             <button
               type="button"
@@ -252,7 +270,6 @@ export default function MainNavbar() {
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-slate-700 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2545]/40 rounded-md cursor-pointer"
               aria-label={mobileMenuOpen ? t.nav.closeMenu : t.nav.openMenu}
               aria-expanded={mobileMenuOpen}
-              aria-controls="mobile-nav-menu"
             >
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 {mobileMenuOpen ? (
@@ -278,7 +295,6 @@ export default function MainNavbar() {
         {/* Mobile Menu Dropdown */}
         {mobileMenuOpen && (
           <nav
-            id="mobile-nav-menu"
             aria-label="Mobile navigation"
             className="lg:hidden bg-white border-t border-slate-200 px-4 pt-2 pb-4 space-y-1 shadow-lg"
           >

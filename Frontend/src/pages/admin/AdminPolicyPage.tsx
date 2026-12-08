@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import {
@@ -24,30 +23,11 @@ type CategoryFilter = 'all' | 'sensitive' | 'identity_hiding' | 'no_auto';
 const CATEGORY_PAGE_SIZE = 10;
 
 export default function AdminPolicyPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<PolicyTab>(
-    () => (searchParams.get('tab') === 'departments' ? 'departments' : 'categories')
-  );
-  const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
-  const [catFilter, setCatFilter] = useState<CategoryFilter>(
-    () => (searchParams.get('filter') as CategoryFilter) || 'all'
-  );
-  const [catPage, setCatPage] = useState(() => {
-    const raw = Number(searchParams.get('page'));
-    return Number.isFinite(raw) && raw >= 1 ? raw : 1;
-  });
+  const [activeTab, setActiveTab] = useState<PolicyTab>('categories');
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState<CategoryFilter>('all');
+  const [catPage, setCatPage] = useState(1);
   const prefersReduced = useReducedMotion();
-
-  useEffect(() => {
-    const next = new URLSearchParams();
-    if (activeTab !== 'categories') next.set('tab', activeTab);
-    if (search) next.set('q', search);
-    if (catFilter !== 'all') next.set('filter', catFilter);
-    if (catPage > 1) next.set('page', String(catPage));
-    if (next.toString() !== searchParams.toString()) {
-      setSearchParams(next, { replace: true });
-    }
-  }, [activeTab, search, catFilter, catPage, searchParams, setSearchParams]);
 
   const categories = useMemo(() => getCategories(), []);
   const departments = useMemo(() => getDepartments(), []);
@@ -103,8 +83,7 @@ export default function AdminPolicyPage() {
     );
   }, [departments, search]);
 
-  const categoryColumns: ColumnDef<CategoryMasterRow>[] = useMemo(
-    () => [
+  const categoryColumns: ColumnDef<CategoryMasterRow>[] = [
     {
       key: 'id',
       header: 'ID',
@@ -139,11 +118,11 @@ export default function AdminPolicyPage() {
     },
     {
       key: 'sla',
-      header: 'SLA & Priority',
+      header: 'Demo SLA & Priority',
       render: (row) => (
         <div className="space-y-1">
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full font-mono text-xs font-semibold bg-slate-100 text-slate-800 border border-slate-200 tabular-nums">
-            {row.sla_days}d SLA
+          <span className="inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-semibold bg-slate-100 text-slate-800 border border-slate-300 tabular-nums">
+            {row.sla_days}d (Demo SLA)
           </span>
           <p className="text-xs font-bold text-slate-700">{row.default_priority}</p>
         </div>
@@ -172,12 +151,9 @@ export default function AdminPolicyPage() {
       hideOnMobile: true,
       render: (row) => <p className="text-xs text-slate-700 max-w-xs">{row.policy_note}</p>,
     },
-  ],
-  [],
-  );
+  ];
 
-  const departmentColumns: ColumnDef<DepartmentDirectoryRow>[] = useMemo(
-    () => [
+  const departmentColumns: ColumnDef<DepartmentDirectoryRow>[] = [
     {
       key: 'id',
       header: 'Dept ID',
@@ -234,9 +210,7 @@ export default function AdminPolicyPage() {
         </div>
       ),
     },
-  ],
-  [],
-  );
+  ];
 
   return (
     <RequireRole allowedRoles={['admin', 'officer']}>
@@ -244,67 +218,65 @@ export default function AdminPolicyPage() {
         title="Policy & Department Directory"
         subtitle="Read-only Category Master source of truth (30 rules) and Synthetic Department Directory (20 routing entries)"
       >
-        {/* Summary KPI Strip — Numbers aligned to the right */}
-        <section aria-label="Policy Summary Metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs flex items-center justify-between gap-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-semibold text-slate-700">Category Rules</p>
-              <p className="text-xs text-slate-500">Source-of-truth rows</p>
-            </div>
-            <p className="text-3xl font-extrabold text-[#0B2545] tabular-nums shrink-0">
+        {/* Synthetic Data & Policy Source-of-Truth Banner */}
+        <section
+          aria-label="Synthetic Policy Notice"
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-3"
+        >
+          <ExclamationTriangleIcon className="w-5 h-5 text-amber-800 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="text-xs sm:text-sm text-amber-950 space-y-1">
+            <p className="font-bold">
+              Synthetic HackFusion 4.0 Policy Pack • Category Master Source of Truth
+            </p>
+            <p className="text-amber-900">
+              All {seedMeta.counts.categories} category rules, {seedMeta.counts.departments}{' '}
+              departments, Demo SLAs, placeholder emails, and mock webhook IDs are synthetic demo
+              records for Nanded district prototyping. Policy anomalies detected:{' '}
+              <strong className="tabular-nums">{seedMeta.policyAnomalyCount}</strong>.
+            </p>
+          </div>
+        </section>
+
+        {/* Summary KPI Strip */}
+        <section aria-label="Policy Summary Metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-slate-600">Category Rules</p>
+            <p className="text-2xl font-extrabold text-[#0B2545] mt-1 tabular-nums">
               {stats.totalCategories}
             </p>
+            <p className="text-xs text-slate-600 mt-0.5">Source-of-truth rows</p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs flex items-center justify-between gap-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-semibold text-slate-700">Sensitive Categories</p>
-              <p className="text-xs text-slate-500">Auto-closure disabled</p>
-            </div>
-            <p className="text-3xl font-extrabold text-red-700 tabular-nums shrink-0">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-slate-600">Sensitive Categories</p>
+            <p className="text-2xl font-extrabold text-red-700 mt-1 tabular-nums">
               {stats.sensitiveCount}
             </p>
+            <p className="text-xs text-slate-600 mt-0.5">Auto-closure disabled</p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs flex items-center justify-between gap-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-semibold text-slate-700">Identity-Hiding</p>
-              <p className="text-xs text-slate-500">Protected filing enabled</p>
-            </div>
-            <p className="text-3xl font-extrabold text-[#C2410C] tabular-nums shrink-0">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-slate-600">Identity-Hiding</p>
+            <p className="text-2xl font-extrabold text-[#C2410C] mt-1 tabular-nums">
               {stats.identityCount}
             </p>
+            <p className="text-xs text-slate-600 mt-0.5">Protected filing enabled</p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs flex items-center justify-between gap-3">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-xs font-semibold text-slate-700">Departments</p>
-              <p className="text-xs text-slate-500">Routing directory</p>
-            </div>
-            <p className="text-3xl font-extrabold text-[#0B2545] tabular-nums shrink-0">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+            <p className="text-xs font-semibold text-slate-600">Departments</p>
+            <p className="text-2xl font-extrabold text-[#0B2545] mt-1 tabular-nums">
               {stats.totalDepartments}
             </p>
+            <p className="text-xs text-slate-600 mt-0.5">Synthetic routing directory</p>
           </div>
         </section>
 
         {/* Tabs + Search Controls */}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4 shadow-2xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div
-              role="tablist"
-              aria-label="Policy Datasets"
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                  e.preventDefault();
-                  setActiveTab((prev) => (prev === 'categories' ? 'departments' : 'categories'));
-                }
-              }}
-              className="inline-flex rounded-xl bg-slate-100 p-1"
-            >
+            <div role="tablist" aria-label="Policy Datasets" className="inline-flex rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
                 role="tab"
-                id="policy-tab-categories"
                 aria-selected={activeTab === 'categories'}
-                aria-controls="policy-panel-main"
-                tabIndex={activeTab === 'categories' ? 0 : -1}
                 onClick={() => setActiveTab('categories')}
                 className={`relative min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                   activeTab === 'categories'
@@ -326,10 +298,7 @@ export default function AdminPolicyPage() {
               <button
                 type="button"
                 role="tab"
-                id="policy-tab-departments"
                 aria-selected={activeTab === 'departments'}
-                aria-controls="policy-panel-main"
-                tabIndex={activeTab === 'departments' ? 0 : -1}
                 onClick={() => setActiveTab('departments')}
                 className={`relative min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
                   activeTab === 'departments'
@@ -488,25 +457,6 @@ export default function AdminPolicyPage() {
             )}
           </motion.div>
         </AnimatePresence>
-
-        {/* Synthetic Policy Pack Disclaimer (End of Page) */}
-        <section
-          aria-label="Synthetic Policy Notice"
-          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-3"
-        >
-          <ExclamationTriangleIcon className="w-5 h-5 text-amber-800 shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="text-xs sm:text-sm text-amber-950 space-y-1">
-            <p className="font-bold">
-              Synthetic HackFusion 4.0 Policy Pack • Category Master Source of Truth
-            </p>
-            <p className="text-amber-900">
-              All {seedMeta.counts.categories} category rules, {seedMeta.counts.departments}{' '}
-              departments, SLA targets, placeholder emails, and mock webhook IDs are synthetic demo
-              records for Nanded district prototyping. Policy anomalies detected:{' '}
-              <strong className="tabular-nums">{seedMeta.policyAnomalyCount}</strong>.
-            </p>
-          </div>
-        </section>
       </OfficerLayout>
     </RequireRole>
   );

@@ -1,342 +1,257 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  FileText,
-  GitBranch,
-  MessageSquareText,
-  Mic,
-} from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
-import FeatureSection, {
-  type FeatureSectionItem,
-} from '@/components/ui/feature-section';
-import { ShieldGovIcon } from '@/components/icons/GovIcons';
-import { useApp } from '@/context/AppContext';
-import { CIVIC_EASE, CIVIC_VIEWPORT } from '@/lib/motion';
-import type { LandingPipelineStep } from '@/config/landingConfig';
+  AnimatePresence,
+  animate,
+  motion,
+  useInView,
+  useReducedMotion,
+} from 'motion/react';
+import { useApp } from '../../context/AppContext';
+import { CIVIC_BOUNCY_SPRING, CIVIC_EASE, CIVIC_VIEWPORT } from '../../lib/motion';
+import { cn } from '../../lib/utils';
+import {
+  ChevronRightGovIcon,
+  ShieldGovIcon,
+} from '../icons/GovIcons';
 
-function VisualFrame({ children }: { children: ReactNode }) {
+function RollingMetricNumber({ target, replaySignal }: { target: number; replaySignal: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.5 });
+  const prefersReduced = useReducedMotion();
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || prefersReduced || (!inView && replaySignal === 0)) return;
+
+    const controls = animate(0, target, {
+      duration: 0.85,
+      ease: CIVIC_EASE,
+      onUpdate: (latest) => {
+        el.textContent = String(Math.round(latest));
+      },
+    });
+    return () => controls.stop();
+  }, [inView, target, prefersReduced, replaySignal]);
+
   return (
-    <div className="size-full p-4 sm:p-5 flex items-stretch justify-stretch">
-      <div className="w-full h-full rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-sm flex flex-col justify-between">
-        {children}
-      </div>
-    </div>
+    <span ref={ref} className="tabular-nums">
+      {target}
+    </span>
   );
 }
-
-const INTAKE_MODES = [
-  {
-    id: 'chat',
-    icon: MessageSquareText,
-    label: 'Guided Chat',
-    summary: 'Conversational intake with instant ward detection',
-  },
-  {
-    id: 'voice',
-    icon: Mic,
-    label: 'Voice Note',
-    summary: 'Speak naturally in English, हिन्दी, or मराठी',
-  },
-  {
-    id: 'form',
-    icon: FileText,
-    label: '3-Step Form',
-    summary: 'Structured filing with photo & locality attachment',
-  },
-] as const;
-
-function StepVisual({
-  step,
-  index,
-}: {
-  step: LandingPipelineStep;
-  index: number;
-}) {
-  const [intakeMode, setIntakeMode] = useState<'chat' | 'voice' | 'form'>('chat');
-  const [closureChoice, setClosureChoice] = useState<'confirm' | 'reopen'>('confirm');
-
-  const activeModeObj =
-    INTAKE_MODES.find((m) => m.id === intakeMode) ?? INTAKE_MODES[0];
-
-  const footerCta = (
-    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
-      <span className="text-xs font-medium text-slate-500 truncate">
-        {step.guarantee}
-      </span>
-      <Link
-        to={step.actionTo}
-        className="group/cta shrink-0 inline-flex items-center gap-1.5 rounded-full bg-[#0B2545] hover:bg-[#C2410C] text-white px-4 py-2 text-xs font-semibold transition-colors duration-200"
-      >
-        <span>{step.actionLabel}</span>
-        <ArrowRight className="size-3.5 transition-transform duration-200 group-hover/cta:translate-x-0.5" />
-      </Link>
-    </div>
-  );
-
-  // Step 01: Citizen Intake (Interactive mode buttons, icon-free pill)
-  if (step.id === 'intake' || index === 0) {
-    return (
-      <VisualFrame>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs font-bold text-[#0B2545] bg-slate-100 px-2.5 py-1 rounded-md">
-            STEP {step.stepNo} • {step.shortTitle}
-          </span>
-          <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-[#047857]">
-            PII Protected
-          </span>
-        </div>
-
-        <div className="space-y-3 my-auto py-2">
-          <div className="grid grid-cols-3 gap-2.5">
-            {INTAKE_MODES.map(({ id, icon: Icon, label }) => {
-              const isSelected = intakeMode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setIntakeMode(id)}
-                  aria-pressed={isSelected}
-                  className={
-                    isSelected
-                      ? 'flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#0B2545] px-3 py-3 text-xs font-semibold text-white shadow-xs transition-all duration-150 cursor-pointer'
-                      : 'flex flex-col items-center justify-center gap-1.5 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-3 text-xs font-medium text-slate-600 hover:bg-orange-50/60 hover:border-[#C2410C]/40 hover:text-[#0B2545] transition-all duration-150 cursor-pointer'
-                  }
-                >
-                  <Icon className="size-4" aria-hidden />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="rounded-xl bg-orange-50/70 border border-orange-200/70 px-4 py-3 flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[#0B2545] truncate">
-              {activeModeObj.summary}
-            </span>
-            <span className="font-bold text-[#C2410C] shrink-0">
-              EN • हिन्दी • मराठी
-            </span>
-          </div>
-        </div>
-
-        {footerCta}
-      </VisualFrame>
-    );
-  }
-
-  // Step 02: AI Routing & Policy (Icon-free pill)
-  if (step.id === 'triage' || index === 1) {
-    return (
-      <VisualFrame>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs font-bold text-[#0B2545] bg-slate-100 px-2.5 py-1 rounded-md">
-            STEP {step.stepNo} • {step.shortTitle}
-          </span>
-          <span className="inline-flex items-center rounded-full bg-orange-50 border border-orange-200 px-3 py-1 text-xs font-semibold text-[#C2410C]">
-            Policy RAG
-          </span>
-        </div>
-
-        <div className="space-y-2.5 my-auto py-2">
-          {[
-            { label: 'Department & Taluka Tag', value: '94% Match', bar: '94%', color: 'bg-[#047857]' },
-            { label: 'Duplicate Incident Cluster', value: 'Verified', bar: '100%', color: 'bg-[#0B2545]' },
-            { label: 'Human Review Guardrail', value: '<75% Auto', bar: '75%', color: 'bg-[#EA580C]' },
-          ].map((row) => (
-            <div key={row.label} className="rounded-xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#0B2545]">{row.label}</span>
-                <span className="font-mono text-[11px] font-bold text-slate-600">
-                  {row.value}
-                </span>
-              </div>
-              <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                <div className={`h-full rounded-full ${row.color}`} style={{ width: row.bar }} />
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {footerCta}
-      </VisualFrame>
-    );
-  }
-
-  // Step 03: Department SLA (Icon-free pill)
-  if (step.id === 'action' || index === 2) {
-    return (
-      <VisualFrame>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs font-bold text-[#0B2545] bg-slate-100 px-2.5 py-1 rounded-md">
-            STEP {step.stepNo} • {step.shortTitle}
-          </span>
-          <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-[#0B2545]">
-            Live SLA Clock
-          </span>
-        </div>
-
-        <div className="space-y-2.5 my-auto py-2">
-          {[
-            { label: 'Nodal Officer Assigned', badge: 'Completed', tone: 'bg-[#047857]', pill: 'bg-emerald-50 text-[#047857]' },
-            { label: 'Precedent & Field Inspection', badge: 'In Progress', tone: 'bg-[#EA580C]', pill: 'bg-orange-50 text-[#C2410C]' },
-            { label: 'Auto-Escalation Watchdog', badge: 'Armed', tone: 'bg-[#0B2545]', pill: 'bg-slate-100 text-[#0B2545]' },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5 text-xs"
-            >
-              <span className="flex items-center gap-2.5 font-semibold text-[#0B2545]">
-                <span className={`size-2.5 rounded-full ${item.tone}`} />
-                {item.label}
-              </span>
-              <span className={`font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-full ${item.pill}`}>
-                {item.badge}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        {footerCta}
-      </VisualFrame>
-    );
-  }
-
-  // Step 04: Citizen Confirmation (Interactive buttons, icon-free pill)
-  return (
-    <VisualFrame>
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-xs font-bold text-[#0B2545] bg-slate-100 px-2.5 py-1 rounded-md">
-          STEP {step.stepNo} • {step.shortTitle}
-        </span>
-        <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-[#047857]">
-          Citizen Lock
-        </span>
-      </div>
-
-      <div className="my-auto py-2 space-y-3">
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-          <p className="text-xs font-bold text-[#0B2545]">
-            {closureChoice === 'confirm'
-              ? 'Ready for Citizen Closure Verification'
-              : 'Escalated to Executive Engineer Review'}
-          </p>
-          <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-            {closureChoice === 'confirm'
-              ? 'Officers post resolution evidence & notes. Tickets remain open until you verify the work.'
-              : 'Reopening flags the ticket for senior officer inspection with full audit history preserved.'}
-          </p>
-          <div className="mt-3.5 flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setClosureChoice('confirm')}
-              aria-pressed={closureChoice === 'confirm'}
-              className={
-                closureChoice === 'confirm'
-                  ? 'inline-flex flex-1 items-center justify-center rounded-xl bg-[#047857] px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition-all cursor-pointer'
-                  : 'inline-flex flex-1 items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#0B2545] hover:border-[#047857] transition-all cursor-pointer'
-              }
-            >
-              Confirm Closure
-            </button>
-            <button
-              type="button"
-              onClick={() => setClosureChoice('reopen')}
-              aria-pressed={closureChoice === 'reopen'}
-              className={
-                closureChoice === 'reopen'
-                  ? 'inline-flex flex-1 items-center justify-center rounded-xl bg-[#C2410C] px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition-all cursor-pointer'
-                  : 'inline-flex flex-1 items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#0B2545] hover:border-[#C2410C] transition-all cursor-pointer'
-              }
-            >
-              Reopen Ticket
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {footerCta}
-    </VisualFrame>
-  );
-}
-
-const STEP_ICONS = [MessageSquareText, GitBranch, Clock, CheckCircle2] as const;
 
 export default function CivicMetricsAndFlowSection() {
   const { t } = useApp();
   const { hero } = t;
   const prefersReduced = useReducedMotion();
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [hoverReplays, setHoverReplays] = useState<Record<number, number>>({});
 
-  const features: FeatureSectionItem[] = hero.pipelineSteps.map((step, index) => {
-    const Icon = STEP_ICONS[index] ?? CheckCircle2;
-    return {
-      id: step.id,
-      title: `${step.stepNo}. ${step.shortTitle}`,
-      description: (
-        <>
-          <span className="block text-[#0B2545] font-semibold mb-1">
-            {step.title}
-          </span>
-          <span className="text-slate-600">{step.description}</span>
-        </>
-      ),
-      icon: <Icon aria-hidden />,
-      visual: <StepVisual step={step} index={index} />,
-    };
-  });
+  const steps = hero.pipelineSteps;
+  const currentStep = steps[activeIndex] ?? steps[0];
+  const progressFraction = (activeIndex + 1) / steps.length;
 
   return (
     <section
       aria-labelledby="civic-flow-heading"
-      className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-8 sm:py-12 bg-white border-t border-slate-200/80"
+      className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-6 sm:py-8 lg:py-10 bg-white border-t border-slate-200/80"
     >
-      <div className="max-w-6xl mx-auto space-y-8 sm:space-y-9">
-        {/* Centered Lok Sahay Section Header with Animated Divider Lines */}
-        <motion.div
-          initial={prefersReduced ? false : { y: 10 }}
-          whileInView={{ y: 0 }}
-          viewport={CIVIC_VIEWPORT}
-          transition={{ duration: 0.5, ease: CIVIC_EASE }}
-          className="text-center max-w-2xl mx-auto"
+      <div className="max-w-6xl mx-auto space-y-8 sm:space-y-10">
+        {/* 1. Civic Scope Band with Rolling Seed Metrics */}
+        <div
+          aria-label="Civic Service Coverage"
+          className="rounded-3xl border border-slate-200/90 bg-slate-50/70 px-5 py-5 sm:px-7 sm:py-6"
         >
-          <div className="flex items-center justify-center">
-            <motion.div
-              initial={prefersReduced ? false : { scaleX: 0 }}
-              whileInView={{ scaleX: 1 }}
-              viewport={CIVIC_VIEWPORT}
-              transition={{ duration: 0.6, ease: CIVIC_EASE }}
-              className="h-[1px] bg-slate-300 w-10 sm:w-20 rounded-full origin-right shrink-0"
-            />
-            <div className="mx-3.5 sm:mx-5 flex items-center gap-2.5">
-              <ShieldGovIcon className="w-6 h-6 text-[#C2410C] shrink-0" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            {hero.metrics.map((metric, idx) => (
+              <motion.div
+                key={metric.label}
+                onMouseEnter={() =>
+                  setHoverReplays((prev) => ({ ...prev, [idx]: (prev[idx] ?? 0) + 1 }))
+                }
+                initial={prefersReduced ? false : { y: 10 }}
+                whileInView={{ y: 0 }}
+                viewport={CIVIC_VIEWPORT}
+                transition={{
+                  duration: 0.5,
+                  ease: CIVIC_EASE,
+                  delay: idx * 0.06,
+                }}
+                className={cn(
+                  'flex flex-col items-center text-center justify-between cursor-default',
+                  idx > 0 && 'lg:border-l lg:border-slate-200/90 lg:pl-6'
+                )}
+              >
+                <div className="flex items-baseline justify-center gap-2">
+                  <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B2545]">
+                    <RollingMetricNumber target={metric.value} replaySignal={hoverReplays[idx] ?? 0} />
+                  </span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#C2410C]" aria-hidden="true" />
+                </div>
+                <p className="mt-1 text-xs sm:text-sm font-bold text-[#0B2545]">
+                  {metric.label}
+                </p>
+                <p className="text-xs text-slate-600 mt-0.5">{metric.hint}</p>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+
+        {/* 2. Interactive 4-Step Civic Accountability Pipeline */}
+        <div>
+          <motion.div
+            initial={prefersReduced ? false : { y: 10 }}
+            whileInView={{ y: 0 }}
+            viewport={CIVIC_VIEWPORT}
+            transition={{ duration: 0.5, ease: CIVIC_EASE }}
+            className="text-center mx-auto"
+          >
+            <div className="flex items-center justify-center">
+              <motion.div
+                initial={prefersReduced ? false : { scaleX: 0 }}
+                whileInView={{ scaleX: 1 }}
+                viewport={CIVIC_VIEWPORT}
+                transition={{ duration: 0.6, ease: CIVIC_EASE }}
+                className="h-[1px] bg-slate-300 w-8 sm:w-20 rounded-full origin-right shrink-0"
+              />
               <h2
                 id="civic-flow-heading"
-                className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0B2545] md:whitespace-nowrap"
+                className="mx-3 sm:mx-5 text-2xl sm:text-3xl font-bold tracking-tight text-[#0B2545] md:whitespace-nowrap"
               >
                 {hero.pipelineHeading}
               </h2>
+              <motion.div
+                initial={prefersReduced ? false : { scaleX: 0 }}
+                whileInView={{ scaleX: 1 }}
+                viewport={CIVIC_VIEWPORT}
+                transition={{ duration: 0.6, ease: CIVIC_EASE }}
+                className="h-[1px] bg-slate-300 w-8 sm:w-20 rounded-full origin-left shrink-0"
+              />
             </div>
-            <motion.div
-              initial={prefersReduced ? false : { scaleX: 0 }}
-              whileInView={{ scaleX: 1 }}
-              viewport={CIVIC_VIEWPORT}
-              transition={{ duration: 0.6, ease: CIVIC_EASE }}
-              className="h-[1px] bg-slate-300 w-10 sm:w-20 rounded-full origin-left shrink-0"
-            />
-          </div>
-          <p className="mt-2.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
-            {hero.pipelineSubheading}
-          </p>
-        </motion.div>
+            <p className="mt-2 max-w-2xl mx-auto text-xs sm:text-sm text-slate-600 leading-relaxed">
+              {hero.pipelineSubheading}
+            </p>
+          </motion.div>
 
-        <FeatureSection
-          features={features}
-          interval={3200}
-          visualClassName="min-h-[22rem] lg:h-[23.5rem]"
-        />
+          {/* Animated Stepper Track + Interactive Pills */}
+          <div className="mt-6 sm:mt-7">
+            <div className="relative">
+              {/* Desktop horizontal track & animated spring beam */}
+              <div
+                aria-hidden="true"
+                className="hidden md:block absolute top-1/2 -translate-y-1/2 left-6 right-6 h-[2px] bg-slate-200 rounded-full"
+              >
+                <motion.div
+                  className="h-full bg-gradient-to-r from-[#0B2545] to-[#C2410C] rounded-full origin-left"
+                  initial={false}
+                  animate={{ scaleX: progressFraction }}
+                  transition={CIVIC_BOUNCY_SPRING}
+                />
+              </div>
+
+              <div
+                role="tablist"
+                aria-label={hero.pipelineHeading}
+                className="relative grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3"
+              >
+                {steps.map((step, idx) => {
+                  const isActive = idx === activeIndex;
+                  const isReached = idx <= activeIndex;
+
+                  return (
+                    <button
+                      key={step.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-controls={`pipeline-panel-${step.id}`}
+                      onClick={() => setActiveIndex(idx)}
+                      className={cn(
+                        'relative min-h-[52px] px-4 py-3 rounded-[20px] text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]',
+                        isActive
+                          ? 'text-white shadow-sm'
+                          : isReached
+                            ? 'bg-white ring-1 ring-inset ring-slate-300 text-[#0B2545] hover:bg-slate-50'
+                            : 'bg-white ring-1 ring-inset ring-slate-200 text-slate-700 hover:ring-slate-300 hover:bg-slate-50'
+                      )}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="civic-pipeline-pill"
+                          transition={CIVIC_BOUNCY_SPRING}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-[20px] bg-[#0B2545]"
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-2.5">
+                        <span
+                          className={cn(
+                            'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-bold font-mono',
+                            isActive
+                              ? 'bg-[#EA580C] text-white'
+                              : isReached
+                                ? 'bg-orange-100 text-[#9A3412]'
+                                : 'bg-slate-100 text-slate-700'
+                          )}
+                        >
+                          {step.stepNo}
+                        </span>
+                        <span className="text-xs sm:text-sm font-bold leading-snug">
+                          {step.shortTitle}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Active Step Stage Detail Card with Fast Snappy Transition */}
+            <div className="mt-4">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={currentStep.id}
+                  id={`pipeline-panel-${currentStep.id}`}
+                  role="tabpanel"
+                  initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0, transition: { duration: 0.18, ease: CIVIC_EASE } }}
+                  exit={prefersReduced ? undefined : { opacity: 0, y: -4, transition: { duration: 0.1 } }}
+                  className="rounded-3xl border border-slate-200/90 bg-slate-50/60 p-5 sm:p-7 flex flex-col md:flex-row md:items-center md:justify-between gap-4 sm:gap-6"
+                >
+                  <div className="space-y-2 max-w-2xl">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-mono text-xs font-bold tracking-wider text-[#0B2545] bg-white border border-slate-300 px-2 py-0.5 rounded">
+                        STEP {currentStep.stepNo} / 04
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#9A3412] border-l-2 border-[#C2410C] pl-2.5">
+                        <ShieldGovIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{currentStep.guarantee}</span>
+                      </span>
+                    </div>
+
+                    <h3 className="text-base sm:text-lg font-extrabold text-[#0B2545] leading-snug">
+                      {currentStep.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                      {currentStep.description}
+                    </p>
+                  </div>
+
+                  <div className="shrink-0">
+                    <Link
+                      to={currentStep.actionTo}
+                      className="group min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white border-[1.5px] border-[#0B2545] text-[#0B2545] font-semibold text-sm hover:bg-[#0B2545] hover:text-white active:scale-[0.98] transition-[background-color,color,transform] duration-[260ms] ease-in-out"
+                    >
+                      <span>{currentStep.actionLabel}</span>
+                      <ChevronRightGovIcon className="w-4 h-4 shrink-0 transition-transform duration-[260ms] ease-in-out group-hover:translate-x-1" />
+                    </Link>
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   );

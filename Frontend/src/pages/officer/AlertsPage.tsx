@@ -90,7 +90,7 @@ export default function AlertsPage() {
     },
     {
       key: 'progress',
-      header: 'SLA Progress',
+      header: 'Demo SLA Progress',
       render: (row) => (
         <div className="min-w-[160px]">
           <SlaProgress
@@ -228,27 +228,11 @@ export default function AlertsPage() {
     <RequireRole allowedRoles={['officer', 'admin']}>
       <OfficerLayout
         title="SLA Escalations, Hotspots & Recurrence Watch"
-        subtitle="Proactive SLA ladder monitoring (50% / 80% / 100%) and geographic pattern detection"
+        subtitle="Proactive Demo SLA ladder monitoring (50% / 80% / 100%) and geographic pattern detection"
       >
         <div className="space-y-5">
           {/* Primary Tabs */}
-          <div
-            role="tablist"
-            aria-label="Alert categories"
-            onKeyDown={(e) => {
-              const ids = ['sla', 'hotspots', 'recurrences'] as const;
-              const idx = ids.indexOf(activeTab);
-              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-                e.preventDefault();
-                const nextIdx =
-                  e.key === 'ArrowRight'
-                    ? (idx + 1) % ids.length
-                    : (idx - 1 + ids.length) % ids.length;
-                setActiveTab(ids[nextIdx]);
-              }
-            }}
-            className="flex flex-wrap gap-2"
-          >
+          <div role="tablist" aria-label="Alert categories" className="flex flex-wrap gap-2">
             {(
               [
                 { id: 'sla', label: `SLA Ladder (${slaAlerts.length})`, icon: BellAlertIcon },
@@ -261,12 +245,9 @@ export default function AlertsPage() {
               return (
                 <button
                   key={tab.id}
-                  id={`alerts-tab-${tab.id}`}
                   type="button"
                   role="tab"
                   aria-selected={selected}
-                  aria-controls="alerts-tabpanel"
-                  tabIndex={selected ? 0 : -1}
                   onClick={() => setActiveTab(tab.id)}
                   className={`relative min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${
                     selected

@@ -1,4 +1,3 @@
-import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { AppProvider } from './context/AppContext';
@@ -27,27 +26,25 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <AppProvider>
         <BrowserRouter>
-          <Suspense fallback={<RouteLoadingFallback />}>
-            <Routes>
-              <Route path="/" element={<LandingPage />} />
-              <Route path="/intake" element={<IntakePage />} />
-              <Route path="/tracker" element={<TrackerPage />} />
-              <Route path="/about" element={<AboutPage />} />
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/intake" element={<IntakePage />} />
+            <Route path="/tracker" element={<TrackerPage />} />
+            <Route path="/about" element={<AboutPage />} />
 
-              <Route path="/officer" element={<OfficerDashboardPage />} />
-              <Route path="/officer/review" element={<ReviewQueuePage />} />
-              <Route path="/officer/cases/:id" element={<CaseDetailPage />} />
-              <Route path="/officer/incidents" element={<IncidentsPage />} />
-              <Route path="/officer/incidents/:id" element={<IncidentsPage />} />
-              <Route path="/officer/alerts" element={<AlertsPage />} />
+            <Route path="/officer" element={<OfficerDashboardPage />} />
+            <Route path="/officer/review" element={<ReviewQueuePage />} />
+            <Route path="/officer/cases/:id" element={<CaseDetailPage />} />
+            <Route path="/officer/incidents" element={<IncidentsPage />} />
+            <Route path="/officer/incidents/:id" element={<IncidentsPage />} />
+            <Route path="/officer/alerts" element={<AlertsPage />} />
 
-              <Route path="/admin/policy" element={<AdminPolicyPage />} />
-              <Route path="/admin/audit" element={<AdminAuditPage />} />
-              <Route path="/admin/traces" element={<AdminTracesPage />} />
+            <Route path="/admin/policy" element={<AdminPolicyPage />} />
+            <Route path="/admin/audit" element={<AdminAuditPage />} />
+            <Route path="/admin/traces" element={<AdminTracesPage />} />
 
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </Suspense>
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
         </BrowserRouter>
       </AppProvider>
     </MotionConfig>

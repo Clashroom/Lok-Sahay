@@ -5,6 +5,7 @@ import TopGovBar from '../components/common/TopGovBar';
 import MainNavbar from '../components/common/MainNavbar';
 import LandingPreloader from '../components/hero/LandingPreloader';
 import HeroSection from '../components/hero/HeroSection';
+import KeyFeaturesSection from '../components/hero/KeyFeaturesSection';
 import CivicMetricsAndFlowSection from '../components/hero/CivicMetricsAndFlowSection';
 import FaqSection from '../components/hero/FaqSection';
 import ContactSection from '../components/hero/ContactSection';
@@ -59,9 +60,10 @@ export default function LandingPage() {
       {/* 2. Main Brand Navbar */}
       <MainNavbar />
 
-      {/* 3. Hero, Civic Scope & Pipeline, FAQs, Contact Helpdesk */}
+      {/* 3. Hero, Key Features, Civic Scope & Pipeline, FAQs, Contact Helpdesk */}
       <main id="main-content" className="w-full flex-1 flex flex-col min-h-0">
         <HeroSection />
+        <KeyFeaturesSection />
         <CivicMetricsAndFlowSection />
         <FaqSection />
         <ContactSection />

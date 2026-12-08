@@ -54,7 +54,7 @@ export default function BottomFooterStrip() {
       <div className="relative z-10 w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-5 sm:py-6 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
           {/* Brand Summary */}
-          <div className="md:col-span-5 flex items-start gap-3">
+          <div className="md:col-span-4 flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 shadow-xs mt-0.5">
               <img src={lokSahayIcon} alt="Lok Sahay" className="w-full h-full object-contain" />
             </div>
@@ -62,19 +62,19 @@ export default function BottomFooterStrip() {
               <h2 className="font-sans text-base sm:text-lg font-bold tracking-tight text-white leading-snug">
                 {t.footer.brandTitle}
               </h2>
-              <p className="text-xs font-medium text-slate-200 leading-relaxed">
+              <p className="text-xs font-medium text-slate-200 leading-relaxed max-w-sm">
                 {t.footer.brandSubtitle}
               </p>
-              <p className="text-xs font-normal text-slate-300 leading-relaxed">
+              <p className="text-xs font-normal text-slate-300 leading-relaxed max-w-sm">
                 {t.footer.accessibilityNote}
               </p>
             </div>
           </div>
 
-          {/* Compact Navigation Links (shifted right, 2 sub-columns) */}
+          {/* Compact Navigation Links (2 sub-columns) */}
           <nav
             aria-label={t.footer.quickLinksTitle}
-            className="md:col-span-4 md:pl-6 lg:pl-12 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs sm:text-[13px]"
+            className="md:col-span-4 grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs sm:text-[13px]"
           >
             <div className="space-y-1.5">
               <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-orange-200 pb-0.5">
@@ -103,14 +103,6 @@ export default function BottomFooterStrip() {
                     className={`inline-flex py-0.5 font-normal text-slate-100 hover:text-orange-200 hover:underline transition-colors ${focusClass}`}
                   >
                     {t.nav.trackStatus}
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    to="/about"
-                    className={`inline-flex py-0.5 font-normal text-slate-100 hover:text-orange-200 hover:underline transition-colors ${focusClass}`}
-                  >
-                    {language === 'hi' ? 'हमारे बारे में' : language === 'mr' ? 'आमच्याबद्दल' : 'About'}
                   </Link>
                 </li>
               </ul>
@@ -160,7 +152,7 @@ export default function BottomFooterStrip() {
           </nav>
 
           {/* Compact Helpline & Language Quick Switch */}
-          <div className="md:col-span-3 md:text-right space-y-2">
+          <div className="md:col-span-4 md:text-right space-y-2">
             <h3 className="font-sans text-[11px] font-semibold uppercase tracking-[0.08em] text-orange-200">
               {t.footer.helplineTitle}
             </h3>
