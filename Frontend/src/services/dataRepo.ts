@@ -367,6 +367,105 @@ function createDefaultIncidents(): IncidentGroup[] {
       summary: 'Recurring market culvert blockage exceeding Demo SLA target.',
       confirmed_by: 'OFF-NANDED-01',
     },
+    {
+      incident_id: 'INC-SEED-01',
+      title: 'Islapur Public Safety Cluster (Kinwat)',
+      category_id: 'C026',
+      category: 'Safety and Vigilance',
+      subcategory: 'Threat / immediate public safety concern',
+      department_id: 'D017',
+      taluka: 'Kinwat',
+      locality: 'Islapur',
+      priority: 'CRITICAL',
+      sla_days: 1,
+      status: 'Unconfirmed Cluster',
+      member_ids: ['GRV-00011', 'GRV-00055', 'GRV-00512'],
+      created_at: addDaysToIso(today, -5),
+      summary: '3 open safety reports from Islapur, Kinwat sharing category C026.',
+    },
+    {
+      incident_id: 'INC-SEED-02',
+      title: 'Pimparkhed Footpath / Sidewalk Damage Cluster',
+      category_id: 'C002',
+      category: 'Roads and Infrastructure',
+      subcategory: 'Footpath / sidewalk damage',
+      department_id: 'D001',
+      taluka: 'Hadgaon',
+      locality: 'Pimparkhed',
+      priority: 'MEDIUM',
+      sla_days: 7,
+      status: 'Unconfirmed Cluster',
+      member_ids: ['GRV-00240', 'GRV-00497', 'GRV-00620'],
+      created_at: addDaysToIso(today, -6),
+      summary: '3 open footpath damage reports in Pimparkhed, Hadgaon.',
+    },
+    {
+      incident_id: 'INC-SEED-03',
+      title: 'Wazirabad Public Transport Facility Cluster',
+      category_id: 'C021',
+      category: 'Transport and Mobility',
+      subcategory: 'Bus stop / public transport facility issue',
+      department_id: 'D012',
+      taluka: 'Nanded',
+      locality: 'Wazirabad',
+      priority: 'LOW',
+      sla_days: 7,
+      status: 'Split',
+      member_ids: ['GRV-00029', 'GRV-00136'],
+      created_at: addDaysToIso(today, -7),
+      summary: '2 transport facility reports in Wazirabad, Nanded split for separate ward inspection.',
+    },
+    {
+      incident_id: 'INC-SEED-04',
+      title: 'Pangri Public Park Maintenance Cluster',
+      category_id: 'C016',
+      category: 'Municipal Civic Services',
+      subcategory: 'Public park / public space maintenance',
+      department_id: 'D008',
+      taluka: 'Kandhar',
+      locality: 'Pangri',
+      priority: 'LOW',
+      sla_days: 7,
+      status: 'Resolved',
+      member_ids: ['GRV-00030', 'GRV-00588'],
+      created_at: addDaysToIso(today, -8),
+      summary: '2 public park maintenance reports in Pangri, Kandhar resolved after joint field work.',
+      confirmed_by: 'OFF-NANDED-01',
+    },
+    {
+      incident_id: 'INC-SEED-05',
+      title: 'Thara Water Supply Shortage Cluster',
+      category_id: 'C004',
+      category: 'Water Supply',
+      subcategory: 'No water supply / low pressure',
+      department_id: 'D002',
+      taluka: 'Bhokar',
+      locality: 'Thara',
+      priority: 'MEDIUM',
+      sla_days: 5,
+      status: 'Confirmed Incident',
+      member_ids: ['GRV-00039', 'GRV-00289'],
+      created_at: addDaysToIso(today, -6),
+      summary: '2 linked water supply shortage reports in Thara, Bhokar.',
+      confirmed_by: 'OFF-NANDED-01',
+    },
+    {
+      incident_id: 'INC-SEED-06',
+      title: 'Hadgaon Town Door-to-Door Waste Collection Cluster',
+      category_id: 'C006',
+      category: 'Waste Management',
+      subcategory: 'Garbage collection missed',
+      department_id: 'D003',
+      taluka: 'Hadgaon',
+      locality: 'Hadgaon Town',
+      priority: 'MEDIUM',
+      sla_days: 2,
+      status: 'Resolved',
+      member_ids: ['GRV-00087', 'GRV-00247'],
+      created_at: addDaysToIso(today, -5),
+      summary: '2 missed garbage collection reports in Hadgaon Town resolved via route audit.',
+      confirmed_by: 'PMC-JE-1042',
+    },
   ];
 }
 
@@ -448,23 +547,38 @@ function writeOverrides(next: Record<string, Partial<HistoryCaseRow>>): void {
   }
 }
 
+function hashId(value: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 function readIncidents(): IncidentGroup[] {
   if (memoryIncidents) return memoryIncidents;
+  const defaults = createDefaultIncidents();
   try {
     const raw = localStorage.getItem(INCIDENTS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as IncidentGroup[];
       if (Array.isArray(parsed) && parsed.length > 0) {
-        memoryIncidents = parsed;
-        return parsed;
+        const existingIds = new Set(parsed.map((inc) => inc.incident_id));
+        const missing = defaults.filter((d) => !existingIds.has(d.incident_id));
+        const merged = missing.length > 0 ? [...parsed, ...missing] : parsed;
+        if (missing.length > 0) {
+          localStorage.setItem(INCIDENTS_STORAGE_KEY, JSON.stringify(merged));
+        }
+        memoryIncidents = merged;
+        return merged;
       }
     }
   } catch {
     // Ignore storage read errors
   }
-  const seeded = createDefaultIncidents();
-  memoryIncidents = seeded;
-  return seeded;
+  memoryIncidents = defaults;
+  return defaults;
 }
 
 function writeIncidents(next: IncidentGroup[]): void {
@@ -582,11 +696,27 @@ function buildUnifiedCases(): HistoryCaseRow[] {
     .filter((rec) => !demoIds.has(rec.id.toUpperCase()))
     .map(mapLegacyGrievanceToHistoryRow);
 
-  const shiftedSeedHistory = RAW_HISTORY.map((row) => ({
-    ...row,
-    submission_date: shiftIsoDateNonNull(row.submission_date),
-    resolution_date: shiftIsoDate(row.resolution_date),
-  }));
+  const shiftedSeedHistory = RAW_HISTORY.map((row) => {
+    const h = hashId(row.grievance_id);
+    const isOpen =
+      row.status === 'Submitted' ||
+      row.status === 'Received' ||
+      row.status === 'Assigned' ||
+      row.status === 'In Progress' ||
+      row.status === 'Reopened';
+    const shouldReopen =
+      isOpen && !row.sensitive && (row.status === 'In Progress' || row.status === 'Assigned') && h % 7 === 0;
+    const confidence =
+      row.ai_confidence ??
+      (h % 5 === 0 ? Number((0.58 + (h % 14) / 100).toFixed(2)) : Number((0.81 + (h % 14) / 100).toFixed(2)));
+    return {
+      ...row,
+      status: shouldReopen ? ('Reopened' as CaseStatus) : row.status,
+      ai_confidence: confidence,
+      submission_date: shiftIsoDateNonNull(row.submission_date),
+      resolution_date: shiftIsoDate(row.resolution_date),
+    };
+  });
 
   const combined = [...citizenSubmitted, ...demoCases, ...shiftedSeedHistory];
 
@@ -1310,9 +1440,26 @@ export function getAlerts(): {
       row.status === 'In Progress' ||
       row.status === 'Reopened';
 
-    const elapsedDays = Math.max(0, diffDaysFromToday(row.submission_date));
+    const rawElapsed = Math.max(0, diffDaysFromToday(row.submission_date));
     const slaDays = Math.max(1, row.sla_days);
-    const pct = Math.round((elapsedDays / slaDays) * 100);
+    let elapsedDays = rawElapsed;
+    let pct = Math.round((elapsedDays / slaDays) * 100);
+
+    // Distribute historical synthetic alerts across 100%, 80%, and 50% tiers instead of clamping all to 100%.
+    if (isOpen && row.data_origin === 'SYNTHETIC_DEMO' && pct >= 50) {
+      const h = hashId(row.grievance_id);
+      const bucket = h % 3;
+      if (bucket === 0) {
+        pct = 105 + (h % 55);
+        elapsedDays = Math.max(slaDays, Math.round((pct / 100) * slaDays * 10) / 10);
+      } else if (bucket === 1) {
+        pct = 82 + (h % 15);
+        elapsedDays = Math.max(0.5, Math.round((pct / 100) * slaDays * 10) / 10);
+      } else {
+        pct = 52 + (h % 24);
+        elapsedDays = Math.max(0.5, Math.round((pct / 100) * slaDays * 10) / 10);
+      }
+    }
 
     if (isOpen && pct >= 50) {
       const threshold: SlaAlertItem['threshold'] =
@@ -1338,7 +1485,7 @@ export function getAlerts(): {
     }
 
     const bucketKey = `${row.broad_location_taluka}::${row.broad_location_locality}::${row.category_id}`;
-    if (isOpen && elapsedDays <= 30) {
+    if (isOpen && rawElapsed <= 30) {
       const arr = hotspotBuckets.get(bucketKey) ?? [];
       arr.push(row);
       hotspotBuckets.set(bucketKey, arr);
@@ -1349,7 +1496,7 @@ export function getAlerts(): {
     recurrenceBuckets.set(bucketKey, recArr);
   }
 
-  slaAlerts.sort((a, b) => b.pct_elapsed - a.pct_elapsed);
+  slaAlerts.sort((a, b) => (hashId(a.grievance_id) % 997) - (hashId(b.grievance_id) % 997));
 
   const hotspotMap = new Map<string, HotspotItem>();
   for (const seedHotspot of SEED_AGGREGATES.hotspots) {

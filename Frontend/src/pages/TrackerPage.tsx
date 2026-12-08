@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import TopGovBar from '../components/common/TopGovBar';
 import MainNavbar from '../components/common/MainNavbar';
 import BottomFooterStrip from '../components/common/BottomFooterStrip';
+import LanguageChoiceModal from '../components/common/LanguageChoiceModal';
+import { ENABLE_BACKEND_API } from '../config/siteConfig';
 import { useApp } from '../context/AppContext';
 import { TRACKER_SETTINGS } from '../config/trackerConfig';
 import { getAllGrievances, getLocalizedDept } from '../services/grievanceStore';
@@ -55,7 +57,7 @@ function TrackerContent({
 
   useEffect(() => {
     const session = getSession();
-    if (!session || session.role !== 'citizen') {
+    if (!ENABLE_BACKEND_API || !session || session.role !== 'citizen') {
       setPhoneGrievances([]);
       return;
     }
@@ -79,6 +81,7 @@ function TrackerContent({
         rec.id.toUpperCase() !== demoIds.resolved
     );
     for (const rec of citizenRecords) {
+      if (list.length >= TRACKER_SETTINGS.maxRecentChips - 1) break;
       const upper = rec.id.toUpperCase();
       if (seen.has(upper)) continue;
       const found = getCaseById(upper);
@@ -86,12 +89,11 @@ function TrackerContent({
         seen.add(upper);
         list.push(found);
       }
-      if (list.length >= TRACKER_SETTINGS.maxRecentChips) break;
     }
 
     const demoOrder = [
-      demoIds.routine,
       demoIds.resolved,
+      demoIds.routine,
       demoIds.sensitive,
       demoIds.duplicateCluster,
     ];
@@ -106,7 +108,7 @@ function TrackerContent({
       }
     }
 
-    return list;
+    return list.slice(0, TRACKER_SETTINGS.maxRecentChips);
   }, [storeVersion]);
 
   const activeRecord = useMemo<HistoryCaseRow | null>(() => {
@@ -405,6 +407,7 @@ export default function TrackerPage() {
       />
 
       <BottomFooterStrip />
+      <LanguageChoiceModal />
     </div>
   );
 }

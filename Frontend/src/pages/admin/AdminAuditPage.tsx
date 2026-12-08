@@ -31,10 +31,13 @@ const ACTION_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'DEMO_CLOCK_RESET', label: 'Demo Clock Reset' },
 ];
 
+const AUDIT_PAGE_SIZE = 25;
+
 export default function AdminAuditPage() {
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('ALL');
   const [sensitiveOnly, setSensitiveOnly] = useState(false);
+  const [page, setPage] = useState(1);
 
   const entries = useMemo(() => getAuditLog(), []);
 
@@ -89,7 +92,8 @@ export default function AdminAuditPage() {
   };
 
   // CRITICAL: Never show complaint text in the Audit Log table — strictly metadata columns.
-  const columns: ColumnDef<AuditLogEntry>[] = [
+  const columns: ColumnDef<AuditLogEntry>[] = useMemo(
+    () => [
     {
       key: 'timestamp',
       header: 'Timestamp & Audit ID',
@@ -158,7 +162,9 @@ export default function AdminAuditPage() {
       header: 'Metadata Summary',
       render: (entry) => <p className="text-xs text-slate-700 max-w-xs">{entry.details_summary}</p>,
     },
-  ];
+  ],
+  [],
+  );
 
   return (
     <RequireRole allowedRoles={['admin', 'officer']}>
@@ -166,22 +172,6 @@ export default function AdminAuditPage() {
         title="Metadata Audit Log"
         subtitle="Immutable operational trail of routing, overrides, resolutions, incidents, and citizen closure gates"
       >
-        {/* Metadata-Only Privacy Notice */}
-        <section
-          aria-label="Audit Privacy Guardrail"
-          className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 flex items-start gap-3"
-        >
-          <ShieldCheckIcon className="w-5 h-5 text-emerald-800 shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="text-xs sm:text-sm text-emerald-950 space-y-0.5">
-            <p className="font-bold">Metadata-Only Audit Trail (Privacy-Preserving)</p>
-            <p className="text-emerald-900">
-              Complaint text, citizen names, and personal contact details are never stored or
-              displayed in the Audit Log table. Entries reflect synthetic demo actions and live
-              session operations.
-            </p>
-          </div>
-        </section>
-
         {/* Filter Bar */}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
@@ -240,7 +230,7 @@ export default function AdminAuditPage() {
         {/* Audit Table */}
         <AccessibleDataTable<AuditLogEntry>
           columns={columns}
-          data={filteredEntries}
+          data={filteredEntries.slice((page - 1) * AUDIT_PAGE_SIZE, page * AUDIT_PAGE_SIZE)}
           rowKey={(row) => row.audit_id}
           caption="Metadata-Only Audit Log"
           mobileTitle={(row) => `${row.action} • ${row.target_id}`}
@@ -253,10 +243,53 @@ export default function AdminAuditPage() {
                 setSearch('');
                 setActionFilter('ALL');
                 setSensitiveOnly(false);
+                setPage(1);
               }}
             />
           }
         />
+
+        {filteredEntries.length > AUDIT_PAGE_SIZE && (
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-xs font-semibold text-slate-600 tabular-nums">
+              Page {page} of {Math.max(1, Math.ceil(filteredEntries.length / AUDIT_PAGE_SIZE))}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold text-[#0B2545] cursor-pointer"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={page * AUDIT_PAGE_SIZE >= filteredEntries.length}
+                onClick={() => setPage((p) => p + 1)}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-semibold text-[#0B2545] cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Metadata-Only Privacy Notice (Bottom of Page) */}
+        <section
+          aria-label="Audit Privacy Guardrail"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 flex items-start gap-3"
+        >
+          <ShieldCheckIcon className="w-5 h-5 text-emerald-800 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="text-xs sm:text-sm text-emerald-950 space-y-0.5">
+            <p className="font-bold">Metadata-Only Audit Trail (Privacy-Preserving)</p>
+            <p className="text-emerald-900">
+              Complaint text, citizen names, and personal contact details are never stored or
+              displayed in the Audit Log table. Entries reflect synthetic demo actions and live
+              session operations.
+            </p>
+          </div>
+        </section>
       </OfficerLayout>
     </RequireRole>
   );

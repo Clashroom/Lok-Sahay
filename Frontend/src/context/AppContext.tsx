@@ -3,9 +3,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   FONT_SCALE_PX,
   siteTranslations,
@@ -346,6 +348,7 @@ const TRANSLATIONS: Record<Language, Translations> = {
 export interface AppContextValue {
   language: Language;
   setLanguage: (lang: Language) => void;
+  isLanguageSwitching: boolean;
   fontSize: FontSize;
   setFontSize: (size: FontSize) => void;
   activeModal: ModalType;
@@ -384,15 +387,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [language, setLanguageState] = useState<Language>(getInitialLanguage);
   const [fontSize, setFontSizeState] = useState<FontSize>(getInitialFontSize);
   const [activeModal, setActiveModal] = useState<ModalType>('none');
+  const [isLanguageSwitching, setIsLanguageSwitching] = useState(false);
+  const langTimerRef = useRef<number | null>(null);
+  const prefersReduced = useReducedMotion();
 
   const setLanguage = (lang: Language) => {
+    if (lang === language) return;
+    if (langTimerRef.current !== null) {
+      window.clearTimeout(langTimerRef.current);
+    }
+    setIsLanguageSwitching(true);
     setLanguageState(lang);
     try {
       localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
     } catch {
       // Ignore storage write errors
     }
+    langTimerRef.current = window.setTimeout(
+      () => {
+        setIsLanguageSwitching(false);
+        langTimerRef.current = null;
+      },
+      prefersReduced ? 120 : 420
+    );
   };
+
+  useEffect(() => {
+    return () => {
+      if (langTimerRef.current !== null) {
+        window.clearTimeout(langTimerRef.current);
+      }
+    };
+  }, []);
 
   const setFontSize = (size: FontSize) => {
     setFontSizeState(size);
@@ -423,6 +449,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       language,
       setLanguage,
+      isLanguageSwitching,
       fontSize,
       setFontSize,
       activeModal,
@@ -430,10 +457,53 @@ export function AppProvider({ children }: { children: ReactNode }) {
       closeModal,
       t: TRANSLATIONS[language],
     }),
-    [language, fontSize, activeModal]
+    [language, isLanguageSwitching, fontSize, activeModal]
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  const switchLabel =
+    language === 'hi'
+      ? 'भाषा बदली जा रही है…'
+      : language === 'mr'
+        ? 'भाषा बदलत आहे…'
+        : 'Updating language…';
+
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      <AnimatePresence>
+        {isLanguageSwitching && (
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={prefersReduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReduced ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-[90] bg-slate-900/40 backdrop-blur-md flex items-center justify-center p-4 pointer-events-none"
+          >
+            <motion.div
+              initial={prefersReduced ? false : { scale: 0.96, y: 6 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={prefersReduced ? undefined : { scale: 0.98, y: 4 }}
+              transition={{ duration: 0.2 }}
+              className="rounded-2xl bg-white border border-slate-200 shadow-xl px-6 py-4 flex flex-col items-center gap-2.5 min-w-[210px]"
+            >
+              <div className="w-6 h-6 rounded-full border-2 border-slate-200 border-t-[#C2410C] animate-spin" />
+              <p className="text-xs sm:text-sm font-bold text-[#0B2545]">{switchLabel}</p>
+              <div className="w-36 h-1 rounded-full bg-slate-100 overflow-hidden">
+                <motion.div
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: prefersReduced ? 0.1 : 0.38 }}
+                  className="h-full w-full origin-left bg-gradient-to-r from-[#EA580C] via-[#0B2545] to-[#047857]"
+                />
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </AppContext.Provider>
+  );
 }
 
 export function useApp(): AppContextValue {

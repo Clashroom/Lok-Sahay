@@ -1,6 +1,9 @@
 export type SiteLanguage = 'en' | 'hi' | 'mr';
 export type SiteFontSize = 'sm' | 'md' | 'lg';
 
+// Frontend-only editing mode: set to true when the Backend API server (port 3001) is running.
+export const ENABLE_BACKEND_API = false;
+
 export interface FaqConfigItem {
   q: string;
   a: string;
@@ -160,14 +163,14 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
     },
     footer: {
       brandTitle: 'Lok Sahay',
-      brandSubtitle: 'Intelligent Municipal & District Grievance Redressal System',
+      brandSubtitle: 'Intelligent Grievance Redressal System',
       quickLinksTitle: 'Citizen Services',
       supportColumnTitle: 'Help & Governance',
       helplineTitle: '24×7 Citizen Helpdesk',
       helplineTollFree: 'Toll-Free: 1800-XXX-0244',
       helplineHours: 'Available Monday to Sunday (24×7)',
       accessibilityTitle: 'Portal Languages',
-      accessibilityNote: 'Accessible portal supporting English, हिन्दी & मराठी with text scaling.',
+      accessibilityNote: 'An accessible, citizen-centric portal simplifying grievance registration, tracking, and resolution. Supports English, हिन्दी & मराठी, with adjustable text scaling for everyone.',
       howItWorksLabel: 'How It Works',
       officerDeskLabel: 'Officer Console',
       backToTopLabel: 'Back to Top',
@@ -194,6 +197,14 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           {
             q: 'How are target SLA timelines calculated?',
             a: 'Demo SLA values follow category policy tiers—ranging from 12 hours (Critical) and 24 hours (High) to 48 hours (Medium) and 7 days (Low)—calculated from synthetic demo data.',
+          },
+          {
+            q: 'Can I file a grievance using voice notes in Hindi or Marathi?',
+            a: 'Yes. On the File a Grievance page, click the Voice Note button next to the Chat Assistant send bar to record or preview audio in English, हिन्दी, or मराठी—the assistant automatically extracts category and location details.',
+          },
+          {
+            q: 'How does the portal handle duplicate complaints from the same locality?',
+            a: 'Multiple reports describing the same civic issue in a locality are grouped into an Incident Cluster for officers so crews can resolve the root cause together without exposing individual complainant details.',
           },
         ],
         closeBtn: 'Close',
@@ -310,6 +321,14 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
             q: 'लक्ष्य समयसीमा (Demo SLA) की गणना कैसे होती है?',
             a: 'डेमो SLA मान श्रेणी नीति के अनुसार तय होते हैं — 12 घंटे (अति-गंभीर), 24 घंटे (उच्च), 48 घंटे (मध्यम) से लेकर 7 दिन (सामान्य) तक, जो सिंथेटिक डेमो डेटा पर आधारित हैं।',
           },
+          {
+            q: 'क्या मैं हिन्दी या मराठी में वॉइस नोट से शिकायत दर्ज कर सकता हूँ?',
+            a: 'हाँ। शिकायत दर्ज करें पेज पर चैट असिस्टेंट के Send बटन के पास वॉइस नोट बटन से आप English, हिन्दी या मराठी में बोलकर शिकायत दर्ज कर सकते हैं—सहायक अपने आप श्रेणी व स्थान का सुझाव देता है।',
+          },
+          {
+            q: 'एक ही क्षेत्र से कई समान शिकायतें आने पर पोर्टल उन्हें कैसे संभालता है?',
+            a: 'एक ही क्षेत्र की संबंधित शिकायतों को अधिकारी डैशबोर्ड पर एक Incident Cluster में जोड़ा जाता है, ताकि किसी भी नागरिक की निजी जानकारी साझा किए बिना मूल समस्या का सामूहिक समाधान हो सके।',
+          },
         ],
         closeBtn: 'बंद करें',
       },
@@ -424,6 +443,14 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           {
             q: 'अपेक्षित कालमर्यादा (Demo SLA) कशी ठरवली जाते?',
             a: 'डेमो SLA मूल्ये विभाग व श्रेणी धोरणानुसार १२ तास (अतितातडी), २४ तास (तातडी), ४८ तास (मध्यम) ते ७ दिवस (सामान्य) अशी असतात आणि ती सिंथेटिक डेमो डेटावर आधारित आहेत.',
+          },
+          {
+            q: 'मी हिन्दी किंवा मराठीतून व्हॉइस नोटद्वारे तक्रार नोंदवू शकतो का?',
+            a: 'होय. तक्रार नोंदवा पृष्ठावर चॅट असिस्टंटच्या Send बटणाजवळील व्हॉइस नोट बटणावरून तुम्ही English, हिन्दी किंवा मराठीत बोलून तक्रार नोंदवू शकता—सहाय्यक आपोआप वर्गवारी व ठिकाण सुचवतो.',
+          },
+          {
+            q: 'एकाच परिसरातून अनेक समान तक्रारी आल्यास पोर्टल त्या कशा हाताळते?',
+            a: 'एकाच परिसरातील संबंधित तक्रारी अधिकारी डॅशबोर्डवर एका Incident Cluster मध्ये एकत्र केल्या जातात, जेणेकरून इतर तक्रारदारांची ओळख उघड न करता मुख्य समस्येचे निराकरण करता येईल.',
           },
         ],
         closeBtn: 'बंद करा',
