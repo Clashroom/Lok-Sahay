@@ -31,6 +31,16 @@ export default function AlertsPage() {
 
   const { slaAlerts, hotspots, recurrences } = useMemo(() => getAlerts(), []);
 
+  const thresholdCounts = useMemo(
+    () => ({
+      ALL: slaAlerts.length,
+      '100%': slaAlerts.filter((a) => a.threshold === '100%').length,
+      '80%': slaAlerts.filter((a) => a.threshold === '80%').length,
+      '50%': slaAlerts.filter((a) => a.threshold === '50%').length,
+    }),
+    [slaAlerts]
+  );
+
   const filteredSlaAlerts = useMemo(() => {
     if (thresholdFilter === 'ALL') return slaAlerts;
     return slaAlerts.filter((a) => a.threshold === thresholdFilter);
@@ -90,7 +100,7 @@ export default function AlertsPage() {
     },
     {
       key: 'progress',
-      header: 'Demo SLA Progress',
+      header: 'SLA Progress',
       render: (row) => (
         <div className="min-w-[160px]">
           <SlaProgress
@@ -228,11 +238,27 @@ export default function AlertsPage() {
     <RequireRole allowedRoles={['officer', 'admin']}>
       <OfficerLayout
         title="SLA Escalations, Hotspots & Recurrence Watch"
-        subtitle="Proactive Demo SLA ladder monitoring (50% / 80% / 100%) and geographic pattern detection"
+        subtitle="Proactive SLA ladder monitoring (50% / 80% / 100%) and geographic pattern detection"
       >
         <div className="space-y-5">
           {/* Primary Tabs */}
-          <div role="tablist" aria-label="Alert categories" className="flex flex-wrap gap-2">
+          <div
+            role="tablist"
+            aria-label="Alert categories"
+            onKeyDown={(e) => {
+              const ids = ['sla', 'hotspots', 'recurrences'] as const;
+              const idx = ids.indexOf(activeTab);
+              if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                const nextIdx =
+                  e.key === 'ArrowRight'
+                    ? (idx + 1) % ids.length
+                    : (idx - 1 + ids.length) % ids.length;
+                setActiveTab(ids[nextIdx]);
+              }
+            }}
+            className="flex flex-wrap gap-2"
+          >
             {(
               [
                 { id: 'sla', label: `SLA Ladder (${slaAlerts.length})`, icon: BellAlertIcon },
@@ -245,9 +271,12 @@ export default function AlertsPage() {
               return (
                 <button
                   key={tab.id}
+                  id={`alerts-tab-${tab.id}`}
                   type="button"
                   role="tab"
                   aria-selected={selected}
+                  aria-controls="alerts-tabpanel"
+                  tabIndex={selected ? 0 : -1}
                   onClick={() => setActiveTab(tab.id)}
                   className={`relative min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl text-sm font-semibold border transition-colors cursor-pointer ${
                     selected
@@ -288,19 +317,24 @@ export default function AlertsPage() {
                       key={th}
                       type="button"
                       onClick={() => setThresholdFilter(th)}
-                      className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border ${
+                      className={`min-h-[44px] w-[164px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                         thresholdFilter === th
                           ? 'bg-[#C2410C] text-white border-[#C2410C]'
                           : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                       }`}
                     >
-                      {th === 'ALL'
-                        ? 'All Thresholds'
-                        : th === '100%'
-                          ? '100% Breached'
-                          : th === '80%'
-                            ? '80% Critical'
-                            : '50% Warning'}
+                      <span>
+                        {th === 'ALL'
+                          ? 'All Thresholds'
+                          : th === '100%'
+                            ? '100% Breached'
+                            : th === '80%'
+                              ? '80% Critical'
+                              : '50% Warning'}
+                      </span>
+                      <span className="font-mono font-bold tabular-nums">
+                        ({thresholdCounts[th]})
+                      </span>
                     </button>
                   ))}
                 </div>

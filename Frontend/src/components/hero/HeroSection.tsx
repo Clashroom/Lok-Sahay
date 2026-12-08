@@ -1,19 +1,19 @@
 import { useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { Globe2, ShieldCheck } from 'lucide-react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import {
   PencilEditGovIcon,
   SearchGovIcon,
   ChevronRightGovIcon,
 } from '../icons/GovIcons';
-import StarBorder from '../shared/StarBorder';
 import { useApp } from '../../context/AppContext';
 import { LANDING_ROUTES } from '../../config/landingConfig';
 import { CIVIC_EASE } from '../../lib/motion';
 import heroBgFull from '../../assets/hero-bg-full.jpg';
 
 export default function HeroSection() {
-  const { t } = useApp();
+  const { t, language } = useApp();
   const { hero } = t;
   const sectionRef = useRef<HTMLElement>(null);
   const prefersReduced = useReducedMotion();
@@ -27,7 +27,7 @@ export default function HeroSection() {
   return (
     <section
       ref={sectionRef}
-      className="relative overflow-clip w-full flex-1 min-h-[340px] sm:min-h-[380px] lg:min-h-[420px] border-b-4 border-[#C2410C] flex items-center bg-white"
+      className="relative overflow-clip w-full flex-1 min-h-[400px] sm:min-h-[450px] lg:min-h-[505px] border-b-4 border-[#C2410C] flex items-center bg-white"
     >
       {/* Subtle architectural photo settle on mount + <6% scroll depth drift */}
       <motion.div
@@ -98,30 +98,36 @@ export default function HeroSection() {
                 <ChevronRightGovIcon className="w-3.5 h-3.5 text-white shrink-0" />
               </Link>
 
-              <StarBorder
-                as={Link}
+              <Link
                 to={LANDING_ROUTES.tracker}
-                theme="light"
-                backgroundColor="#ffffff"
-                textColor="#0B2545"
-                borderColor="rgba(194, 65, 12, 0.28)"
-                color="#C2410C"
-                trailColor="#EA580C"
-                duration={4}
-                direction="counterclockwise"
-                stars={1}
-                trailLength={0.32}
-                thickness={1.4}
-                radius={12}
-                glow={0.75}
-                sparkle={false}
-                hover="lap"
-                clickPulse
-                className="group min-h-[44px] px-5 sm:px-6 py-2.5 sm:py-3 font-semibold text-sm shadow-xs hover:bg-orange-50/50 active:scale-[0.98] transition-[background-color,transform] duration-[260ms] ease-in-out"
+                className="group min-h-[44px] inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-[12px] bg-white border-[1.5px] border-[#0B2545] hover:border-[#C2410C] hover:bg-orange-50/40 text-[#0B2545] font-semibold text-sm shadow-xs active:scale-[0.98] transition-[border-color,background-color,transform] duration-[260ms] ease-in-out"
               >
-                <SearchGovIcon className="w-4 h-4 text-[#0B2545] group-hover:text-[#C2410C] shrink-0 transition-[color,transform] duration-[260ms] ease-in-out group-hover:scale-105" />
+                <SearchGovIcon className="w-4 h-4 text-[#0B2545] group-hover:text-[#C2410C] shrink-0 transition-colors duration-[260ms] ease-in-out" />
                 <span>{hero.secondaryCta}</span>
-              </StarBorder>
+              </Link>
+            </motion.div>
+
+            {/* User-Friendly Civic Assurance Strip */}
+            <motion.div
+              className="mt-5 pt-3.5 border-t border-slate-200/80 max-w-md flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-slate-700"
+              initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, ease: CIVIC_EASE, delay: 0.28 }}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Globe2 className="w-3.5 h-3.5 text-[#C2410C] shrink-0" aria-hidden="true" />
+                <span>English • हिन्दी • मराठी</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#047857] shrink-0" aria-hidden="true" />
+                <span>
+                  {language === 'hi'
+                    ? 'नागरिक-सत्यापित समाधान'
+                    : language === 'mr'
+                      ? 'नागरिक-पडताळणी केलेले निराकरण'
+                      : 'Citizen-Verified Closure'}
+                </span>
+              </span>
             </motion.div>
           </div>
 

@@ -5,7 +5,6 @@ import {
   ChevronDownIcon,
   PhoneIcon,
   EnvelopeIcon,
-  ChatBubbleLeftRightIcon,
   ExclamationTriangleIcon,
   ShieldCheckIcon,
   UserCircleIcon,
@@ -13,7 +12,7 @@ import {
   InformationCircleIcon,
 } from '@heroicons/react/24/outline';
 import { useApp, type ModalType } from '../../context/AppContext';
-import { CONTACT_CHANNELS } from '../../config/siteConfig';
+import { CONTACT_CHANNELS, ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { LANDING_ROUTES } from '../../config/landingConfig';
 import {
   LOCAL_PREVIEW_ACCOUNTS,
@@ -140,6 +139,11 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
     }
     setLoginPending(true);
     setLoginError(null);
+    if (!ENABLE_BACKEND_API) {
+      setLoginPending(false);
+      setOtpRequested(true);
+      return;
+    }
     try {
       const response = await fetch('/api/citizen/otp/request', {
         method: 'POST',
@@ -178,6 +182,13 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
 
     setLoginPending(true);
     setLoginError(null);
+    if (!ENABLE_BACKEND_API) {
+      setLoginPending(false);
+      loginAsCitizen(undefined, mobile.trim());
+      closeModal();
+      navigate(LANDING_ROUTES.tracker);
+      return;
+    }
     try {
       const response = await fetch('/api/citizen/otp/verify', {
         method: 'POST',
@@ -207,6 +218,21 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       return;
     }
     setLoginError(null);
+    if (!ENABLE_BACKEND_API) {
+      const matched = LOCAL_PREVIEW_ACCOUNTS.find(
+        (acc) =>
+          acc.id.toUpperCase() === officerId.trim().toUpperCase() &&
+          acc.passwordHint === password.trim()
+      );
+      if (!matched) {
+        setLoginError('Sign-in failed. Check the demo credentials.');
+        return;
+      }
+      const session = loginAsOfficer(matched.id, matched.role, matched.department_id);
+      closeModal();
+      navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
+      return;
+    }
     setLoginPending(true);
     try {
       const response = await fetch('/api/auth/login', {
@@ -214,17 +240,57 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ officerId, password }),
       });
-      const payload = await response.json() as {
+      const rawText = await response.text();
+      let payload: {
         data?: { user?: { id: string; role: 'officer' | 'admin'; department_id: string } };
-      };
-      const user = payload.data?.user;
-      if (!response.ok || !user) {
-        throw new Error('Sign-in failed. Check the demo credentials and API connection.');
+      } = {};
+      if (rawText) {
+        try {
+          payload = JSON.parse(rawText);
+        } catch {
+          payload = {};
+        }
       }
-      const session = loginAsOfficer(user.id, user.role, user.department_id);
+      const user = payload.data?.user;
+      if (response.ok && user) {
+        const session = loginAsOfficer(user.id, user.role, user.department_id);
+        closeModal();
+        navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
+        return;
+      }
+
+      // If backend responded with an explicit 4xx rejection (e.g. wrong password), fail directly.
+      if (response.status >= 400 && response.status < 500) {
+        throw new Error('Sign-in failed. Check the demo credentials.');
+      }
+
+      // Otherwise (5xx / empty proxy response when backend is offline), try local demo accounts.
+      const matched = LOCAL_PREVIEW_ACCOUNTS.find(
+        (acc) =>
+          acc.id.toUpperCase() === officerId.trim().toUpperCase() &&
+          acc.passwordHint === password.trim()
+      );
+      if (!matched) {
+        throw new Error('Sign-in failed. Check the demo credentials.');
+      }
+      const session = loginAsOfficer(matched.id, matched.role, matched.department_id);
       closeModal();
       navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
     } catch (error) {
+      // Network failure: fallback to local preview accounts if credentials match.
+      if (!(error instanceof Error && error.message.startsWith('Sign-in failed'))) {
+        const matched = LOCAL_PREVIEW_ACCOUNTS.find(
+          (acc) =>
+            acc.id.toUpperCase() === officerId.trim().toUpperCase() &&
+            acc.passwordHint === password.trim()
+        );
+        if (matched) {
+          const session = loginAsOfficer(matched.id, matched.role, matched.department_id);
+          closeModal();
+          navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
+          return;
+        }
+      }
       setLoginError(error instanceof Error ? error.message : 'Sign-in is unavailable.');
     } finally {
       setLoginPending(false);
@@ -301,6 +367,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                       type="button"
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
                       aria-expanded={isOpen}
+                      aria-controls={`faq-modal-panel-${idx}`}
                       className="w-full min-h-[44px] px-4 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-slate-100/80 transition-colors cursor-pointer"
                     >
                       <span
@@ -317,7 +384,10 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                       />
                     </button>
                     {isOpen && (
-                      <div className="px-4 pb-3.5 pt-2 text-xs sm:text-sm text-slate-700 leading-relaxed border-t border-slate-200/70 bg-white">
+                      <div
+                        id={`faq-modal-panel-${idx}`}
+                        className="px-4 pb-3.5 pt-2 text-xs sm:text-sm text-slate-700 leading-relaxed border-t border-slate-200/70 bg-white"
+                      >
                         {item.a}
                       </div>
                     )}
@@ -382,29 +452,6 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg text-sm sm:text-base font-extrabold text-[#0B2545] hover:text-[#C2410C] hover:bg-white/80 whitespace-nowrap transition-colors"
                 >
                   {t.modals.contact.tollFreeNumber}
-                </a>
-              </div>
-
-              {/* WhatsApp Grievance Bot */}
-              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/60 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-white border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
-                    <ChatBubbleLeftRightIcon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">
-                      {t.modals.contact.whatsappLabel}
-                    </p>
-                    <p className="text-xs text-slate-600">{t.modals.contact.whatsappHint}</p>
-                  </div>
-                </div>
-                <a
-                  href={CONTACT_CHANNELS.whatsappHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[44px] inline-flex items-center px-3 py-2 rounded-lg text-xs sm:text-sm font-bold text-emerald-800 hover:text-emerald-950 hover:bg-white/80 whitespace-nowrap transition-colors"
-                >
-                  {t.modals.contact.whatsappNumber}
                 </a>
               </div>
 

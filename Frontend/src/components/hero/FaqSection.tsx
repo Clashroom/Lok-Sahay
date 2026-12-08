@@ -104,7 +104,7 @@ export default function FaqSection() {
         <div className="mt-7 sm:mt-8 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
           <Link
             to={LANDING_ROUTES.intake}
-            className="min-h-[44px] inline-flex items-center space-x-2 px-5 sm:px-6 py-2.5 rounded-full bg-[#0B2545] hover:bg-[#C2410C] text-white font-semibold text-sm shadow-sm transition-[background-color,box-shadow,transform] duration-[260ms] ease-in-out"
+            className="min-h-[44px] inline-flex items-center space-x-2 px-5 sm:px-6 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white font-semibold text-sm shadow-sm transition-[background-color,box-shadow,transform] duration-[260ms] ease-in-out"
           >
             <PencilEditGovIcon className="w-4 h-4 text-white shrink-0" />
             <span>{t.hero.primaryCta}</span>
@@ -112,7 +112,7 @@ export default function FaqSection() {
 
           <Link
             to={LANDING_ROUTES.tracker}
-            className="group min-h-[44px] inline-flex items-center space-x-2 px-5 sm:px-6 py-2.5 rounded-full bg-white border-[1.5px] border-[#0B2545] hover:border-[#C2410C] hover:bg-orange-50/40 text-[#0B2545] font-semibold text-sm transition-[border-color,background-color,color,transform] duration-[260ms] ease-in-out"
+            className="group min-h-[44px] inline-flex items-center space-x-2 px-5 sm:px-6 py-2.5 rounded-xl bg-white border-[1.5px] border-[#0B2545] hover:border-[#C2410C] hover:bg-orange-50/40 text-[#0B2545] font-semibold text-sm transition-[border-color,background-color,color,transform] duration-[260ms] ease-in-out"
           >
             <SearchGovIcon className="w-4 h-4 text-[#0B2545] group-hover:text-[#C2410C] shrink-0 transition-colors duration-[260ms] ease-in-out" />
             <span>{t.hero.secondaryCta}</span>

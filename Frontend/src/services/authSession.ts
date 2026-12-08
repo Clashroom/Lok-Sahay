@@ -1,4 +1,5 @@
 import type { UserRole, UserSession } from '../types/domain';
+import { ENABLE_BACKEND_API } from '../config/siteConfig';
 
 const AUTH_SESSION_STORAGE_KEY = 'loksahay_auth_session_v1';
 
@@ -121,6 +122,9 @@ export function loginAsOfficer(
 }
 
 export async function syncBackendSession(): Promise<UserSession | null> {
+  if (!ENABLE_BACKEND_API) {
+    return readStoredSession();
+  }
   try {
     const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
     if (!response.ok) {
@@ -157,7 +161,7 @@ export async function syncBackendSession(): Promise<UserSession | null> {
 
 export async function logout(): Promise<void> {
   const current = readStoredSession();
-  if (current?.authenticated) {
+  if (ENABLE_BACKEND_API && current?.authenticated) {
     try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
     } catch {
