@@ -125,6 +125,30 @@ export function maskPiiInText(raw: string): { maskedText: string; hadPii: boolea
   return { maskedText: result, hadPii };
 }
 
+export function extractLandmarkFromText(text: string, locality = ''): string | undefined {
+  const explicitMatch = text.match(
+    /(?:\b(?:nearby landmark(?: is)?|landmark(?: is)?|it['’]?s|it is|near|nearby|opposite|beside|next to|behind|outside|in front of|at)\s+(?:(?:at|near)\s+)?(?:the\s+)?|(?:जवळची खूण|जवळ|समोर|शेजारी|पास में|के पास|सामने)\s*)([^,.;!?]{2,100})/i,
+  );
+  const structuredMatch = text.match(
+    /\b(?:sector|sec\.?|lane|galli|street|road|ward)\s*(?:no\.?\s*)?[A-Za-z0-9-]+(?:\s+(?:sector|sec\.?|lane|galli|street|road|ward)\s*(?:no\.?\s*)?[A-Za-z0-9-]+){0,3}/i,
+  );
+  let landmark = explicitMatch?.[1] ?? structuredMatch?.[0];
+  if (!landmark) return undefined;
+
+  landmark = landmark
+    .split(/\b(?:because|there is|there are|the issue|water is|is leaking|has burst|started)\b/i)[0]
+    .replace(/\b(?:which is|that is|where)\b.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[.!?]+$/, '');
+
+  if (locality) {
+    landmark = landmark.replace(new RegExp(locality.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), '').trim();
+  }
+  landmark = landmark.replace(/^(?:the|a|an)\s+/i, '').trim();
+  return landmark.length >= 2 && landmark.length <= 100 ? landmark : undefined;
+}
+
 export function detectLanguageFromText(text: string, fallback: Language): Language {
   const hasDevanagari = /[\u0900-\u097F]/.test(text);
   if (!hasDevanagari) {

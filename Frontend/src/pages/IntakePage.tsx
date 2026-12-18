@@ -52,6 +52,7 @@ import {
 import {
   analyzeComplaintInput,
   detectLanguageFromText,
+  extractLandmarkFromText,
   maskPiiInText,
   priorityToUrgency,
   useIntakeDraft,
@@ -179,6 +180,7 @@ export default function IntakePage() {
   const [chatInput, setChatInput] = useState('');
   const [chatThinking, setChatThinking] = useState(false);
   const [chatFallbackVisible, setChatFallbackVisible] = useState(false);
+  const [chatSafetyFlagged, setChatSafetyFlagged] = useState(false);
   const [chatVoiceOpen, setChatVoiceOpen] = useState(false);
 
   // Category search state (shared across Chat Draft Card & Form Step 2)
@@ -613,12 +615,18 @@ export default function IntakePage() {
       detectedLang,
     };
 
-    // Merge description cleanly (masking PII if persisted)
-    const nextDesc = state.description.trim()
+    const candidateDesc = state.description.trim()
       ? `${state.description.trim()}\n${maskedText}`
       : maskedText;
 
-    const analysis = analyzeComplaintInput(nextDesc, categories, talukas, state.taluka);
+    const analysis = analyzeComplaintInput(candidateDesc, categories, talukas, state.taluka);
+    const extractedLandmark = extractLandmarkFromText(trimmed, analysis.locality || state.locality);
+    const isIdentityQuestion = /^(who (?:are|r) (?:you|u)|what are you|who is this|आप कौन|तुम कौन|तुम्ही कोण)[.!? ]*$/i.test(trimmed);
+    const isSocialTurn = /^(hi|hello|hey|hey there|hey wassup|wassup|what'?s up|namaskar|नमस्कार|नमस्ते)[.!? ]*$/i.test(trimmed);
+    const isLocationOnly = Boolean(
+      analysis.locality && !analysis.categoryId && (trimmed.split(/\s+/).length <= 3 || extractedLandmark),
+    );
+    const nextDesc = isSocialTurn || isLocationOnly ? state.description.trim() : candidateDesc;
     const nextTaluka = analysis.taluka || state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA;
     const nextLocality = analysis.locality || state.locality;
     const nextCategoryId = analysis.categoryId || state.categoryId;
@@ -628,11 +636,14 @@ export default function IntakePage() {
     const nextPriority: PriorityLevel =
       analysis.priority ||
       (matchedCat ? matchedCat.default_priority : state.priority);
+    const nextLandmark = extractedLandmark || state.landmark;
+    const hasKnownIssueAndLocation = Boolean(nextCategoryId && nextLocality);
 
     patchDraft({
       description: nextDesc,
       taluka: nextTaluka,
       locality: nextLocality,
+      landmark: nextLandmark,
       categoryId: nextCategoryId,
       priority: nextPriority,
       detectedLanguage: detectedLang,
@@ -650,19 +661,76 @@ export default function IntakePage() {
       setChatFallbackVisible(true);
     }, INTAKE_FEATURE_FLAGS.CHAT_TIMEOUT_MS);
 
-    chatThinkTimerRef.current = setTimeout(() => {
-      if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
-      setChatThinking(false);
-      setChatFallbackVisible(false);
-
+    chatThinkTimerRef.current = setTimeout(async () => {
       let replyText = p2.chatDraftReadyNote;
-      if (!nextLocality) {
+      if (isIdentityQuestion) {
+        replyText = language === 'hi'
+          ? 'मैं लोक सहाय का शिकायत-सहायक हूँ। यहाँ नाम बताने की ज़रूरत नहीं है। नांदेड़ जिले में क्या समस्या है?'
+          : language === 'mr'
+            ? 'मी लोक सहायचा तक्रार सहाय्यक आहे. येथे नाव सांगण्याची गरज नाही. नांदेड जिल्ह्यात कोणती समस्या आहे?'
+            : "I’m Lok Sahay’s grievance intake assistant. You don’t need to share your name here. What problem are you facing in Nanded district?";
+      } else if (isSocialTurn) {
+        replyText = language === 'hi'
+          ? 'नमस्कार! मैं लोक सहाय का शिकायत-सहायक हूँ। नांदेड़ जिले में आप किस नागरिक समस्या का सामना कर रहे हैं?'
+          : language === 'mr'
+            ? 'नमस्कार! मी लोक सहायचा तक्रार सहाय्यक आहे. नांदेड जिल्ह्यात तुम्हाला कोणती नागरी समस्या येत आहे?'
+            : 'Namaskar! I’m Lok Sahay’s grievance intake assistant. What civic issue are you facing in Nanded district?';
+      } else if (isLocationOnly && nextLocality) {
+        replyText = language === 'hi'
+          ? nextDesc.trim()
+            ? `ठीक है, ${nextLocality} में। कृपया पास की कोई जगह या लैंडमार्क बताएं।`
+            : `ठीक है, ${nextLocality} में। वहाँ कौन-सी नागरिक समस्या है?`
+          : language === 'mr'
+            ? nextDesc.trim()
+              ? `ठीक आहे, ${nextLocality} येथे. कृपया जवळची खूण किंवा लँडमार्क सांगा.`
+              : `ठीक आहे, ${nextLocality} येथे. तिथे कोणती नागरी समस्या आहे?`
+            : nextDesc.trim()
+              ? `Got it, ${nextLocality}. What nearby landmark should I add?`
+              : `Got it, ${nextLocality} in ${nextTaluka}. What civic issue are you facing there?`;
+      } else if (hasKnownIssueAndLocation && !nextLandmark) {
+        replyText = language === 'hi'
+          ? `मैंने ${nextLocality} में ${matchedCat?.subcategory ?? 'समस्या'} दर्ज की है। कृपया पास का कोई लैंडमार्क बताएं।`
+          : language === 'mr'
+            ? `मी ${nextLocality} येथील ${matchedCat?.subcategory ?? 'समस्या'} नोंदवली आहे. कृपया जवळची खूण किंवा लँडमार्क सांगा.`
+            : `I’ve noted ${matchedCat?.subcategory ?? 'the issue'} in ${nextLocality}. What nearby landmark should I add?`;
+      } else if (!nextLocality) {
         replyText = p2.chatAskLocation;
-      } else if (!analysis.hasUrgencyCue && !nextCategoryId) {
+      } else if (!nextCategoryId) {
         replyText = p2.chatAskUrgency;
       } else if (matchedCat?.identity_hiding && !state.anonymous) {
         replyText = p2.chatProtectedPrompt;
       }
+
+      if (!isLocationOnly && !isIdentityQuestion && !isSocialTurn && !nextCategoryId) try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: maskedText,
+            language: detectedLang,
+            context: nextDesc,
+            history: state.chatMessages.slice(-8).map((message) => ({
+              role: message.sender,
+              text: message.text,
+            })),
+          }),
+        });
+        const payload = await response.json() as {
+          data?: { reply?: string; safetyFlagged?: boolean; requiresHumanReview?: boolean };
+        };
+        if (response.ok && payload.data?.reply && !hasKnownIssueAndLocation) {
+          replyText = payload.data.reply;
+          if (payload.data.safetyFlagged || payload.data.requiresHumanReview) {
+            setChatSafetyFlagged(true);
+          }
+        }
+      } catch {
+        // Keep the deterministic intake response when the API is unavailable.
+      }
+
+      if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
+      setChatThinking(false);
+      setChatFallbackVisible(false);
 
       const assistantMsg: IntakeChatMessage = {
         id: `msg-a-${Date.now()}`,
@@ -1867,6 +1935,12 @@ export default function IntakePage() {
                       </div>
                     ))}
 
+                    {chatSafetyFlagged && (
+                      <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
+                        This message needs staff review. The chat cannot change routing or close a case.
+                      </p>
+                    )}
+
                     {chatThinking && (
                       <div className="flex justify-start">
                         <div className="bg-white border border-slate-300 rounded-2xl rounded-bl-xs px-4 py-3 text-xs sm:text-sm text-slate-700 space-y-2 shadow-2xs">
@@ -1927,9 +2001,7 @@ export default function IntakePage() {
                             </button>
                           ))}
 
-                        {(state.chatMessages.length > 0 ||
-                          state.description.trim().length > 0 ||
-                          Boolean(state.categoryId)) && (
+                        {state.description.trim().length >= 10 && Boolean(state.categoryId) && (
                           <button
                             type="button"
                             onClick={() => {

@@ -163,7 +163,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     formTabLabel: 'Form (3-Step Wizard)',
     chatGreeting:
       'Namaskar! Tell me about the civic issue you are facing in Nanded district. You can type or record a voice note — I will suggest the category, department, and draft details for you to review.',
-    chatPlaceholder: 'Describe what happened, where in Nanded, and since when...',
+    chatPlaceholder: 'Describe what happened and where in Nanded...',
     chatSendBtn: 'Send',
     chatThinking: 'Reviewing your complaint and matching category policy...',
     chatFallbackLink: 'Taking too long? Switch to Form',
@@ -171,15 +171,15 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     chatChangeLangLabel: 'Change',
     chatPiiNotice: 'Phone & Aadhaar numbers are automatically masked in chat history.',
     chatAskLocation: 'Which Nanded taluka or locality is this happening in? Pick a locality or type it:',
-    chatAskUrgency: 'When did this start or how urgent is it?',
+    chatAskUrgency: 'Please describe the civic problem in a little more detail.',
     chatProtectedPrompt:
       'This category supports Protected Filing. Your identity will stay hidden from field departments and a private tracking code will be issued.',
     chatProtectedEnableBtn: 'Enable Protected Filing',
     chatDraftReadyNote:
       'I have prepared an AI-suggested Draft Card below. Review or edit any field, tick the accuracy declaration, and submit.',
     chatQuickUrgencyChips: [
-      { id: 'today', label: 'Started today', priority: 'MEDIUM', text: 'This issue started today.' },
-      { id: 'days3', label: '3+ days ongoing', priority: 'HIGH', text: 'This has been ongoing for over 3 days.' },
+      { id: 'today', label: 'Routine issue', priority: 'MEDIUM', text: 'This is a routine civic issue.' },
+      { id: 'days3', label: 'Needs attention', priority: 'HIGH', text: 'This issue is disrupting residents and needs attention.' },
       { id: 'hazard', label: 'Safety hazard / Urgent', priority: 'CRITICAL', text: 'This is an urgent safety hazard needing immediate attention.' },
     ],
     voiceConfirmTitle: 'Voice transcript preview — please confirm before sending',
@@ -229,7 +229,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     formTabLabel: 'फ़ॉर्म (3-चरणीय विज़ार्ड)',
     chatGreeting:
       'नमस्कार! नांदेड़ जिले में अपनी नागरिक समस्या बताएं। आप लिख सकते हैं या आवाज रिकॉर्ड कर सकते हैं — मैं आपकी समीक्षा के लिए श्रेणी, विभाग और ड्राफ्ट विवरण सुझाऊँगा।',
-    chatPlaceholder: 'समस्या क्या है, नांदेड़ में कहाँ है और कब से है लिखें...',
+    chatPlaceholder: 'समस्या क्या है और नांदेड़ में कहाँ है लिखें...',
     chatSendBtn: 'भेजें',
     chatThinking: 'आपकी शिकायत का विश्लेषण और श्रेणी नीति का मिलान हो रहा है...',
     chatFallbackLink: 'समय लग रहा है? फ़ॉर्म पर जाएं',
@@ -237,15 +237,15 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     chatChangeLangLabel: 'बदलें',
     chatPiiNotice: 'चैट इतिहास में फ़ोन और आधार नंबर स्वतः मास्क किए जाते हैं।',
     chatAskLocation: 'यह समस्या नांदेड़ के किस तालुका या क्षेत्र में है? नीचे से चुनें या लिखें:',
-    chatAskUrgency: 'यह समस्या कब से है या कितनी तात्कालिक है?',
+    chatAskUrgency: 'कृपया नागरिक समस्या के बारे में थोड़ा और बताएं।',
     chatProtectedPrompt:
       'इस श्रेणी में सुरक्षित गोपनीय शिकायत उपलब्ध है। आपकी पहचान विभागों से गुप्त रखी जाएगी और एक निजी ट्रैकिंग कोड मिलेगा।',
     chatProtectedEnableBtn: 'गोपनीय शिकायत चालू करें',
     chatDraftReadyNote:
       'मैंने नीचे एआई-सुझावित ड्राफ्ट कार्ड तैयार किया है। विवरण जांचें या बदलें, घोषणा पर टिक करें और सबमिट करें।',
     chatQuickUrgencyChips: [
-      { id: 'today', label: 'आज शुरू हुई', priority: 'MEDIUM', text: 'यह समस्या आज शुरू हुई है।' },
-      { id: 'days3', label: '3+ दिनों से जारी', priority: 'HIGH', text: 'यह समस्या 3 से अधिक दिनों से बनी हुई है।' },
+      { id: 'today', label: 'सामान्य समस्या', priority: 'MEDIUM', text: 'यह सामान्य नागरिक समस्या है।' },
+      { id: 'days3', label: 'ध्यान देने योग्य', priority: 'HIGH', text: 'इस समस्या से निवासियों को परेशानी हो रही है।' },
       { id: 'hazard', label: 'सुरक्षा खतरा / अत्यावश्यक', priority: 'CRITICAL', text: 'यह तत्काल ध्यान देने योग्य सुरक्षा खतरा है।' },
     ],
     voiceConfirmTitle: 'वॉयस ट्रांसक्रिप्ट पूर्वावलोकन — भेजने से पहले पुष्टि करें',
@@ -295,7 +295,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     formTabLabel: 'फॉर्म (३-टप्प्यांचा विझार्ड)',
     chatGreeting:
       'नमस्कार! नांदेड जिल्ह्यातील तुमची नागरी समस्या सांगा. तुम्ही टाईप करू शकता किंवा आवाज रेकॉर्ड करू शकता — मी तुमच्या तपासणीसाठी प्रकार, विभाग आणि मसुदा तपशील सुचवेन.',
-    chatPlaceholder: 'समस्या काय आहे, नांदेडमध्ये कुठे आहे आणि कधीपासून आहे ते लिहा...',
+    chatPlaceholder: 'समस्या काय आहे आणि नांदेडमध्ये कुठे आहे ते लिहा...',
     chatSendBtn: 'पाठवा',
     chatThinking: 'तुमच्या तक्रारीचे विश्लेषण आणि श्रेणी धोरण तपासले जात आहे...',
     chatFallbackLink: 'उशीर होत आहे? फॉर्मवर जा',
@@ -303,15 +303,15 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     chatChangeLangLabel: 'बदला',
     chatPiiNotice: 'चॅट इतिहासामध्ये फोन व आधार क्रमांक आपोआप झाकले (मास्क) जातात.',
     chatAskLocation: 'ही समस्या नांदेडमधील कोणत्या तालुका किंवा भागात आहे? खाली निवडा किंवा लिहा:',
-    chatAskUrgency: 'ही समस्या कधीपासून सुरू झाली किंवा किती तातडीची आहे?',
+    chatAskUrgency: 'कृपया नागरी समस्येबद्दल थोडे अधिक सांगा.',
     chatProtectedPrompt:
       'या प्रकारामध्ये गोपनीय नोंदणी उपलब्ध आहे. तुमची ओळख विभागांपासून गुप्त ठेवली जाईल आणि खाजगी ट्रॅकिंग कोड दिला जाईल.',
     chatProtectedEnableBtn: 'गोपनीय नोंदणी सुरू करा',
     chatDraftReadyNote:
       'मी खाली एआय-सुचवलेले मसुदा कार्ड तयार केले आहे. तपशील तपासा किंवा बदला, खात्री बॉक्सवर टिक करा आणि सबमिट करा.',
     chatQuickUrgencyChips: [
-      { id: 'today', label: 'आज सुरू झाली', priority: 'MEDIUM', text: 'ही समस्या आज सुरू झाली आहे.' },
-      { id: 'days3', label: '३+ दिवसांपासून सुरू', priority: 'HIGH', text: 'ही समस्या ३ पेक्षा जास्त दिवसांपासून सुरू आहे.' },
+      { id: 'today', label: 'सामान्य समस्या', priority: 'MEDIUM', text: 'ही सामान्य नागरी समस्या आहे.' },
+      { id: 'days3', label: 'लक्ष देणे आवश्यक', priority: 'HIGH', text: 'या समस्येमुळे रहिवाशांना त्रास होत आहे.' },
       { id: 'hazard', label: 'सुरक्षा धोका / तातडीचे', priority: 'CRITICAL', text: 'हा तात्काळ लक्ष देण्याजोगा सुरक्षा धोका आहे.' },
     ],
     voiceConfirmTitle: 'आवाज मजकूर पूर्वावलोकन — पाठवण्यापूर्वी खात्री करा',
@@ -394,8 +394,8 @@ export const intakeTranslations: Record<Language, Translations['intake']> = {
       typeTab: 'Type Your Complaint',
       voiceTab: 'Record a Voice Note',
       descLabel: 'Complaint Description',
-      descPlaceholder: 'Describe the issue, exact spot, and how long it has been occurring...',
-      descHint: 'Include what happened, where it happened, and when you first noticed it.',
+      descPlaceholder: 'Describe what happened and where it happened...',
+      descHint: 'Include the issue and its location or a nearby landmark.',
       charSuffix: '/1000',
     },
     voice: {
@@ -560,8 +560,8 @@ export const intakeTranslations: Record<Language, Translations['intake']> = {
       typeTab: 'शिकायत लिखें',
       voiceTab: 'आवाज रिकॉर्ड करें',
       descLabel: 'शिकायत का विवरण',
-      descPlaceholder: 'समस्या, सटीक स्थान और यह कब से हो रही है इसका वर्णन लिखें...',
-      descHint: 'क्या हुआ, कहाँ हुआ और आपने इसे सबसे पहले कब देखा — यह अवश्य लिखें।',
+      descPlaceholder: 'समस्या और उसका स्थान बताएं...',
+      descHint: 'समस्या के साथ उसका स्थान या पास का कोई लैंडमार्क बताएं।',
       charSuffix: '/1000',
     },
     voice: {
@@ -726,8 +726,8 @@ export const intakeTranslations: Record<Language, Translations['intake']> = {
       typeTab: 'तक्रार टाईप करा',
       voiceTab: 'आवाज रेकॉर्ड करा',
       descLabel: 'तक्रारीचे सविस्तर वर्णन',
-      descPlaceholder: 'समस्या, नेमके ठिकाण आणि ती किती दिवसांपासून आहे ते येथे लिहा...',
-      descHint: 'काय घडले, कुठे घडले आणि पहिल्यांदा कधी निदर्शनास आले ते नमूद करा.',
+      descPlaceholder: 'समस्या आणि नेमके ठिकाण येथे लिहा...',
+      descHint: 'समस्येसोबत ठिकाण किंवा जवळची खूण नमूद करा.',
       charSuffix: '/1000',
     },
     voice: {
