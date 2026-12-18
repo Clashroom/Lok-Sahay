@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { motion, useReducedMotion } from 'motion/react';
 import { DocumentGovIcon } from '../icons/GovIcons';
+import { CIVIC_SPRING } from '../../lib/motion';
 
 export interface EmptyStateProps {
   title: string;
@@ -21,8 +23,13 @@ export default function EmptyState({
   actionTo,
   className = '',
 }: EmptyStateProps) {
+  const prefersReduced = useReducedMotion();
+
   return (
-    <div
+    <motion.div
+      initial={prefersReduced ? false : { opacity: 0, y: 8, scale: 0.985 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={CIVIC_SPRING}
       className={`rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-3 ${className}`}
     >
       <div className="mx-auto w-12 h-12 rounded-2xl bg-slate-100 text-[#0B2545] flex items-center justify-center">
@@ -53,6 +60,6 @@ export default function EmptyState({
           </button>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

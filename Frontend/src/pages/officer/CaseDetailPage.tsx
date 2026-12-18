@@ -1,12 +1,15 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeftIcon,
   CheckCircleIcon,
+  ChevronDownIcon,
   ExclamationTriangleIcon,
   RectangleGroupIcon,
   ShieldExclamationIcon,
 } from '@heroicons/react/24/outline';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import OfficerLayout from '../../components/layout/OfficerLayout';
 import {
   AgentTimeline,
@@ -44,6 +47,9 @@ export default function CaseDetailPage() {
   const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+  const [overrideOpen, setOverrideOpen] = useState(false);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const prefersReduced = useReducedMotion();
 
   const session = getSession();
   const actorId = session?.user_id ?? 'OFF-NANDED-01';
@@ -246,26 +252,37 @@ export default function CaseDetailPage() {
       >
         <div className="space-y-6">
           {/* Action Feedback Banner */}
-          {actionBanner && (
-            <div
-              role={actionBanner.type === 'error' ? 'alert' : 'status'}
-              aria-live="polite"
-              className={`rounded-xl border px-4 py-3 text-sm font-semibold flex items-center justify-between gap-3 ${
-                actionBanner.type === 'error'
-                  ? 'border-red-200 bg-red-50 text-red-900'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-900'
-              }`}
-            >
-              <span>{actionBanner.text}</span>
-              <button
-                type="button"
-                onClick={() => setActionBanner(null)}
-                className="min-h-[44px] px-2 text-xs font-bold hover:underline"
+          <AnimatePresence initial={false}>
+            {actionBanner && (
+              <motion.div
+                key={actionBanner.text}
+                initial={prefersReduced ? false : { opacity: 0, y: -6, height: 0 }}
+                animate={{ opacity: 1, y: 0, height: 'auto' }}
+                exit={prefersReduced ? undefined : { opacity: 0, y: -4, height: 0 }}
+                transition={{ duration: 0.22, ease: CIVIC_EASE }}
+                className="overflow-hidden"
               >
-                Dismiss
-              </button>
-            </div>
-          )}
+                <div
+                  role={actionBanner.type === 'error' ? 'alert' : 'status'}
+                  aria-live="polite"
+                  className={`rounded-xl border px-4 py-3 text-sm font-semibold flex items-center justify-between gap-3 ${
+                    actionBanner.type === 'error'
+                      ? 'border-red-200 bg-red-50 text-red-900'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  }`}
+                >
+                  <span>{actionBanner.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActionBanner(null)}
+                    className="min-h-[44px] px-2 text-xs font-bold hover:underline cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Sensitive Policy Guard Banner */}
           {isProtected && (
@@ -529,21 +546,42 @@ export default function CaseDetailPage() {
                 </button>
               </div>
 
-              {/* 2. Override Classification / Priority (Disclosure Accordion) */}
-              <details className="rounded-2xl border border-slate-200 bg-white shadow-xs group">
-                <summary className="min-h-[44px] px-5 py-3.5 cursor-pointer list-none flex items-center justify-between gap-2 text-sm font-extrabold text-[#0B2545] hover:bg-slate-50 rounded-2xl">
-                  <span>2. Officer Override (Category / Priority)</span>
-                  <span className="text-xs font-semibold text-[#C2410C] group-open:hidden">
-                    Expand
-                  </span>
-                  <span className="text-xs font-semibold text-slate-600 hidden group-open:inline">
-                    Collapse
-                  </span>
-                </summary>
-                <form
-                  onSubmit={handleOverride}
-                  className="px-5 pb-5 pt-2 border-t border-slate-100 space-y-3"
+              {/* 2. Override Classification / Priority (Animated Disclosure Accordion) */}
+              <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setOverrideOpen((prev) => !prev)}
+                  aria-expanded={overrideOpen}
+                  aria-controls="case-override-panel"
+                  className="w-full min-h-[44px] px-5 py-3.5 cursor-pointer flex items-center justify-between gap-2 text-sm font-extrabold text-[#0B2545] hover:bg-slate-50 transition-colors"
                 >
+                  <span>2. Officer Override (Category / Priority)</span>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C]">
+                    <span>{overrideOpen ? 'Collapse' : 'Expand'}</span>
+                    <motion.span
+                      animate={{ rotate: overrideOpen ? 180 : 0 }}
+                      transition={prefersReduced ? { duration: 0 } : CIVIC_SPRING}
+                      className="inline-flex"
+                    >
+                      <ChevronDownIcon className="w-4 h-4" aria-hidden="true" />
+                    </motion.span>
+                  </span>
+                </button>
+                <AnimatePresence initial={false}>
+                  {overrideOpen && (
+                    <motion.div
+                      id="case-override-panel"
+                      key="case-override-panel"
+                      initial={prefersReduced ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={prefersReduced ? undefined : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.24, ease: CIVIC_EASE }}
+                      className="overflow-hidden border-t border-slate-100"
+                    >
+                      <form
+                        onSubmit={handleOverride}
+                        className="px-5 pb-5 pt-3 space-y-3"
+                      >
                   <div>
                     <label htmlFor="override-category" className="block text-xs font-bold text-slate-700 mb-1">
                       Category
@@ -607,28 +645,52 @@ export default function CaseDetailPage() {
 
                   <button
                     type="submit"
-                    className="w-full min-h-[44px] px-4 rounded-xl border border-[#C2410C] text-[#C2410C] hover:bg-orange-50 text-sm font-semibold transition-colors"
+                    className="w-full min-h-[44px] px-4 rounded-xl border border-[#C2410C] text-[#C2410C] hover:bg-orange-50 text-sm font-semibold transition-colors cursor-pointer"
                   >
                     Save Officer Override
                   </button>
-                </form>
-              </details>
+                      </form>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
 
-              {/* 3. Reassign Department (Disclosure Accordion) */}
-              <details className="rounded-2xl border border-slate-200 bg-white shadow-xs group">
-                <summary className="min-h-[44px] px-5 py-3.5 cursor-pointer list-none flex items-center justify-between gap-2 text-sm font-extrabold text-[#0B2545] hover:bg-slate-50 rounded-2xl">
-                  <span>3. Reassign Department</span>
-                  <span className="text-xs font-semibold text-[#C2410C] group-open:hidden">
-                    Expand
-                  </span>
-                  <span className="text-xs font-semibold text-slate-600 hidden group-open:inline">
-                    Collapse
-                  </span>
-                </summary>
-                <form
-                  onSubmit={handleReassign}
-                  className="px-5 pb-5 pt-2 border-t border-slate-100 space-y-3"
+              {/* 3. Reassign Department (Animated Disclosure Accordion) */}
+              <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setReassignOpen((prev) => !prev)}
+                  aria-expanded={reassignOpen}
+                  aria-controls="case-reassign-panel"
+                  className="w-full min-h-[44px] px-5 py-3.5 cursor-pointer flex items-center justify-between gap-2 text-sm font-extrabold text-[#0B2545] hover:bg-slate-50 transition-colors"
                 >
+                  <span>3. Reassign Department</span>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C]">
+                    <span>{reassignOpen ? 'Collapse' : 'Expand'}</span>
+                    <motion.span
+                      animate={{ rotate: reassignOpen ? 180 : 0 }}
+                      transition={prefersReduced ? { duration: 0 } : CIVIC_SPRING}
+                      className="inline-flex"
+                    >
+                      <ChevronDownIcon className="w-4 h-4" aria-hidden="true" />
+                    </motion.span>
+                  </span>
+                </button>
+                <AnimatePresence initial={false}>
+                  {reassignOpen && (
+                    <motion.div
+                      id="case-reassign-panel"
+                      key="case-reassign-panel"
+                      initial={prefersReduced ? false : { height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={prefersReduced ? undefined : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.24, ease: CIVIC_EASE }}
+                      className="overflow-hidden border-t border-slate-100"
+                    >
+                      <form
+                        onSubmit={handleReassign}
+                        className="px-5 pb-5 pt-3 space-y-3"
+                      >
                   <div>
                     <label htmlFor="reassign-dept" className="block text-xs font-bold text-slate-700 mb-1">
                       Target Department
@@ -663,12 +725,15 @@ export default function CaseDetailPage() {
 
                   <button
                     type="submit"
-                    className="w-full min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-sm font-semibold transition-colors"
+                    className="w-full min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-sm font-semibold transition-colors cursor-pointer"
                   >
                     Reassign Case
                   </button>
-                </form>
-              </details>
+                      </form>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
 
               {/* 4. Human Officer Resolution (Never AI Auto-Close) */}
               <form

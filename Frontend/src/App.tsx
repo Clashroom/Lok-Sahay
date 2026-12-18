@@ -5,6 +5,7 @@ import { AppProvider } from './context/AppContext';
 import { syncBackendSession } from './services/authSession';
 
 const LandingPage = lazy(() => import('./pages/LandingPage'));
+const CitizenDashboardPage = lazy(() => import('./pages/CitizenDashboardPage'));
 const IntakePage = lazy(() => import('./pages/IntakePage'));
 const TrackerPage = lazy(() => import('./pages/TrackerPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
@@ -42,6 +43,8 @@ export default function App() {
           <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
               <Route path="/" element={<LandingPage />} />
+              <Route path="/citizen" element={<CitizenDashboardPage />} />
+              <Route path="/citizen/dashboard" element={<CitizenDashboardPage />} />
               <Route path="/intake" element={<IntakePage />} />
               <Route path="/tracker" element={<TrackerPage />} />
               <Route path="/about" element={<AboutPage />} />

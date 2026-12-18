@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { CIVIC_EASE, CIVIC_SPRING } from '../lib/motion';
 import TopGovBar from '../components/common/TopGovBar';
 import MainNavbar from '../components/common/MainNavbar';
 import BottomFooterStrip from '../components/common/BottomFooterStrip';
@@ -34,23 +36,21 @@ import {
 function TrackerContent({
   queryParamId,
   onNavigateTicket,
-  onResetTicket,
 }: {
   queryParamId: string | null;
   onNavigateTicket: (ticketId: string) => void;
-  onResetTicket: () => void;
 }) {
   const { language, t } = useApp();
   const { tracker } = t;
   const extra = TRACKER_STRINGS[language];
+  const prefersReduced = useReducedMotion();
 
   const trimmedQueryParam = queryParamId !== null ? queryParamId.trim() : null;
-  const isEmptyQueryParam = trimmedQueryParam === '';
 
   const [searchInput, setSearchInput] = useState<string>(
-    trimmedQueryParam !== null ? trimmedQueryParam : TRACKER_SETTINGS.defaultShowcaseId
+    trimmedQueryParam ?? ''
   );
-  const [emptySubmitted, setEmptySubmitted] = useState<boolean>(isEmptyQueryParam);
+  const [emptySubmitted, setEmptySubmitted] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [storeVersion, setStoreVersion] = useState<number>(0);
   const [phoneGrievances, setPhoneGrievances] = useState<Array<{ id: string; status: string; submittedAt: string; categoryId: string }>>([]);
@@ -113,17 +113,11 @@ function TrackerContent({
 
   const activeRecord = useMemo<HistoryCaseRow | null>(() => {
     void storeVersion;
-    if (emptySubmitted) {
+    if (emptySubmitted || !trimmedQueryParam) {
       return null;
     }
-    if (trimmedQueryParam !== null) {
-      if (!trimmedQueryParam) {
-        return null;
-      }
-      return getCaseById(trimmedQueryParam);
-    }
-    return getCaseById(TRACKER_SETTINGS.defaultShowcaseId) ?? quickChips[0] ?? null;
-  }, [emptySubmitted, trimmedQueryParam, quickChips, storeVersion]);
+    return getCaseById(trimmedQueryParam);
+  }, [emptySubmitted, trimmedQueryParam, storeVersion]);
 
   // Refetch open ticket state on window focus and every 30 seconds
   useEffect(() => {
@@ -157,13 +151,22 @@ function TrackerContent({
     const trimmed = searchInput.trim();
 
     if (!trimmed) {
-      setEmptySubmitted(true);
+      setEmptySubmitted(false);
       return;
     }
 
     const normalized = trimmed.toUpperCase();
     setEmptySubmitted(false);
     setSearchInput(normalized);
+
+    // Validate before animating: wrong tracking IDs stay in place without triggering the 2-column expansion.
+    const matchedRecord = getCaseById(normalized);
+    if (!matchedRecord) {
+      setStoreVersion((v) => v + 1);
+      onNavigateTicket(normalized);
+      return;
+    }
+
     triggerTicketLoad(() => {
       setStoreVersion((v) => v + 1);
       onNavigateTicket(normalized);
@@ -175,7 +178,7 @@ function TrackerContent({
     setSearchInput(TRACKER_SETTINGS.defaultShowcaseId);
     triggerTicketLoad(() => {
       setStoreVersion((v) => v + 1);
-      onResetTicket();
+      onNavigateTicket(TRACKER_SETTINGS.defaultShowcaseId);
     });
   };
 
@@ -284,52 +287,68 @@ function TrackerContent({
         </section>
       )}
 
-      {/* Two-Column Skeleton Layout */}
+      {/* Two-Column Skeleton Layout with smooth idle-to-selected morph */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start">
         {/* Left Column: Grievance Summary, Assigned Unit, Grievant Info */}
-        {(activeRecord || isLoading) && (
-          <div className="lg:col-span-4 space-y-6">
-            {isLoading ? (
-              <SkeletonCard className="min-h-[360px]" />
-            ) : (
-              activeRecord &&
-              metrics && (
-                <TrackerSidebar
-                  record={activeRecord}
-                  categoryRow={categoryRow}
-                  deptRow={deptRow}
-                  localizedDepartment={localizedDepartment}
-                  assignedUnitRole={assignedUnitRole}
-                  localizedStatus={getLocalizedStatus(activeRecord.status)}
-                  localizedUrgency={localizedUrgency}
-                  isProtected={isProtected}
-                  hideIdentityDetails={hideIdentityDetails}
-                  otherClusterCount={otherClusterCount}
-                  metrics={metrics}
-                  language={language}
-                  extra={extra}
-                  labels={{
-                    referenceLabel: tracker.referenceLabel,
-                    departmentLabel: tracker.departmentLabel,
-                    officerLabel: tracker.officerLabel,
-                    filedOnLabel: tracker.filedOnLabel,
-                    locationLabel: tracker.locationLabel,
-                  }}
-                />
-              )
-            )}
-          </div>
-        )}
+        <AnimatePresence mode="popLayout">
+          {(activeRecord || isLoading) && (
+            <motion.div
+              key="tracker-sidebar-col"
+              layout={!prefersReduced}
+              initial={prefersReduced ? false : { opacity: 0, x: -24, scale: 0.97 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={prefersReduced ? undefined : { opacity: 0, x: -16, scale: 0.97 }}
+              transition={CIVIC_SPRING}
+              className="lg:col-span-4 space-y-6"
+            >
+              {isLoading ? (
+                <SkeletonCard className="min-h-[360px]" />
+              ) : (
+                activeRecord &&
+                metrics && (
+                  <TrackerSidebar
+                    record={activeRecord}
+                    categoryRow={categoryRow}
+                    deptRow={deptRow}
+                    localizedDepartment={localizedDepartment}
+                    assignedUnitRole={assignedUnitRole}
+                    localizedStatus={getLocalizedStatus(activeRecord.status)}
+                    localizedUrgency={localizedUrgency}
+                    isProtected={isProtected}
+                    hideIdentityDetails={hideIdentityDetails}
+                    otherClusterCount={otherClusterCount}
+                    metrics={metrics}
+                    language={language}
+                    extra={extra}
+                    labels={{
+                      referenceLabel: tracker.referenceLabel,
+                      departmentLabel: tracker.departmentLabel,
+                      officerLabel: tracker.officerLabel,
+                      filedOnLabel: tracker.filedOnLabel,
+                      locationLabel: tracker.locationLabel,
+                    }}
+                  />
+                )
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Right Column: Grievance Tracker, Status + Action Panel, Feedback, Tracking History */}
-        <div className={`${activeRecord || isLoading ? 'lg:col-span-8' : 'lg:col-span-12'} space-y-6`}>
+        <motion.div
+          layout={!prefersReduced}
+          transition={CIVIC_SPRING}
+          className={`${
+            activeRecord || isLoading
+              ? 'lg:col-span-8'
+              : 'lg:col-span-12 max-w-3xl mx-auto w-full'
+          } space-y-6`}
+        >
           <TrackerStatusPanel
             searchInput={searchInput}
             onSearchInputChange={setSearchInput}
             onSearchSubmit={handleSearchSubmit}
-            onSelectChip={handleSelectChip}
             onResetToSample={handleResetToSample}
-            quickChips={quickChips}
             activeRecord={activeRecord}
             emptySubmitted={emptySubmitted}
             notFoundQuery={notFoundQuery}
@@ -338,7 +357,6 @@ function TrackerContent({
             metrics={metrics}
             language={language}
             extra={extra}
-            getLocalizedStatus={getLocalizedStatus}
             onConfirmClosure={handleConfirmClosure}
             onReopenTicket={handleReopenTicket}
             labels={{
@@ -353,34 +371,83 @@ function TrackerContent({
             }}
           />
 
-          {isLoading ? (
-            <>
-              <SkeletonCard />
-              <SkeletonCard className="min-h-[280px]" />
-            </>
-          ) : (
-            activeRecord &&
-            metrics && (
-              <>
-                <TrackerFeedbackCard
-                  key={`${activeRecord.grievance_id}-${activeRecord.status}`}
-                  record={activeRecord}
-                  language={language}
-                  extra={extra}
-                  onSubmitFeedback={handleSubmitFeedback}
-                />
+          <AnimatePresence mode="wait">
+            {isLoading ? (
+              <motion.div
+                key="tracker-cards-skeleton"
+                initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReduced ? undefined : { opacity: 0 }}
+                transition={{ duration: 0.2, ease: CIVIC_EASE }}
+                className="space-y-6"
+              >
+                <SkeletonCard />
+                <SkeletonCard className="min-h-[280px]" />
+              </motion.div>
+            ) : (
+              activeRecord &&
+              metrics && (
+                <motion.div
+                  key={`tracker-cards-${activeRecord.grievance_id}`}
+                  initial={prefersReduced ? false : { opacity: 0, y: 16 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReduced ? undefined : { opacity: 0, y: -8 }}
+                  transition={{ ...CIVIC_SPRING, delay: 0.06 }}
+                  className="space-y-6"
+                >
+                  <TrackerFeedbackCard
+                    key={`${activeRecord.grievance_id}-${activeRecord.status}`}
+                    record={activeRecord}
+                    language={language}
+                    extra={extra}
+                    onSubmitFeedback={handleSubmitFeedback}
+                  />
 
-                <TrackerTimeline
-                  events={timelineEvents}
-                  metrics={metrics}
-                  language={language}
-                  extra={extra}
-                />
-              </>
-            )
-          )}
-        </div>
+                  <TrackerTimeline
+                    events={timelineEvents}
+                    metrics={metrics}
+                    language={language}
+                    extra={extra}
+                  />
+                </motion.div>
+              )
+            )}
+          </AnimatePresence>
+        </motion.div>
       </div>
+      {/* Demo Cases Bar (at bottom of page before footer) */}
+      {quickChips.length > 0 && (
+        <section
+          aria-label="Demo cases"
+          className="border-t border-slate-200 pt-5 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+            Demo Cases:
+          </span>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {quickChips.map((item) => {
+              const isSelected = activeRecord?.grievance_id === item.grievance_id;
+              return (
+                <button
+                  key={item.grievance_id}
+                  type="button"
+                  onClick={() => handleSelectChip(item.grievance_id)}
+                  className={`inline-flex items-center gap-1.5 py-1.5 min-h-[36px] font-mono text-xs tabular-nums whitespace-nowrap transition-colors duration-200 cursor-pointer border-b-2 ${
+                    isSelected
+                      ? 'font-bold text-[#0B2545] border-[#C2410C]'
+                      : 'font-medium text-slate-600 border-transparent hover:text-[#C2410C] hover:border-[#C2410C]/40'
+                  }`}
+                >
+                  <span>{item.grievance_id}</span>
+                  <span className="text-[11px] font-sans font-normal text-slate-500">
+                    ({getLocalizedStatus(item.status)})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </main>
   );
 }
@@ -403,7 +470,6 @@ export default function TrackerPage() {
         key={queryParamId ?? '__default__'}
         queryParamId={queryParamId}
         onNavigateTicket={(ticketId) => setSearchParams({ id: ticketId })}
-        onResetTicket={() => setSearchParams({})}
       />
 
       <BottomFooterStrip />

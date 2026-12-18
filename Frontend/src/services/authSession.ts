@@ -11,6 +11,24 @@ export interface PreviewAccount {
   department_id: string;
 }
 
+export interface CitizenPreviewAccount {
+  id: string;
+  mobile: string;
+  otpHint: string;
+  ticketRef: string;
+  display_name: string;
+}
+
+export const CITIZEN_PREVIEW_ACCOUNTS: CitizenPreviewAccount[] = [
+  {
+    id: 'CIT-NANDED-01',
+    mobile: '9876543210',
+    otpHint: '123456',
+    ticketRef: 'LOK-2026-98124',
+    display_name: 'Rajesh Patil (9876543210)',
+  },
+];
+
 export const LOCAL_PREVIEW_ACCOUNTS: PreviewAccount[] = [
   {
     id: 'OFF-NANDED-01',

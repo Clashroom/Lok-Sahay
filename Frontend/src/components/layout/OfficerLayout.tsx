@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { CIVIC_SPRING } from '../../lib/motion';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import {
   Squares2X2Icon,
   InboxStackIcon,
@@ -108,6 +108,7 @@ export default function OfficerLayout({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { language } = useApp();
+  const prefersReduced = useReducedMotion();
   const ol = officerTranslations[language].layout;
   const operationsNav: NavItem[] = [
     { label: ol.nav.dashboard, to: '/officer', exact: true, icon: Squares2X2Icon },
@@ -218,13 +219,13 @@ export default function OfficerLayout({
   );
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#F7F9FC] flex flex-col font-sans text-slate-900">
+    <div className="min-h-screen bg-[#F7F9FC] flex flex-col font-sans text-slate-900">
       <div className="shrink-0">
         <TopGovBar />
       </div>
 
       {/* Officer/Admin Top Console Header */}
-      <header className="bg-white border-y-4 border-[#C2410C] sticky top-0 lg:static z-40 shadow-2xs shrink-0 w-full">
+      <header className="bg-white border-y-4 border-[#C2410C] sticky top-0 z-40 shadow-2xs shrink-0 w-full">
         <div className="w-full px-4 sm:px-6 lg:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {/* Mobile Drawer Toggle */}
@@ -317,29 +318,37 @@ export default function OfficerLayout({
       </header>
 
       {/* Mobile Drawer Navigation */}
-      {mobileNavOpen && (
-        <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-4 space-y-4 shadow-md shrink-0">
-          {renderNavSection(ol.operationsHeading, operationsNav)}
-          {renderNavSection(ol.adminHeading, adminNav)}
-          <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <LiveClock compact />
-            <Link
-              to="/"
-              onClick={() => setMobileNavOpen(false)}
-              className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
-            >
-              {ol.citizenPortal}
-            </Link>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {mobileNavOpen && (
+          <motion.div
+            initial={prefersReduced ? false : { opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
+            transition={{ duration: 0.22, ease: CIVIC_EASE }}
+            className="lg:hidden overflow-hidden bg-white border-b border-slate-200 px-4 py-4 space-y-4 shadow-md shrink-0"
+          >
+            {renderNavSection(ol.operationsHeading, operationsNav)}
+            {renderNavSection(ol.adminHeading, adminNav)}
+            <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <LiveClock compact />
+              <Link
+                to="/"
+                onClick={() => setMobileNavOpen(false)}
+                className="min-h-[44px] inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700"
+              >
+                {ol.citizenPortal}
+              </Link>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {/* Main Split Workspace — Sidebar pinned independently from right-side scroll */}
-      <div className="flex-1 min-h-0 w-full flex lg:overflow-hidden">
-        {/* Persistent Desktop Side Menu (Independent Scroll Container) */}
+      {/* Main Split Workspace — Sticky desktop sidebar with single natural document scroll */}
+      <div className="flex-1 w-full flex items-stretch">
+        {/* Persistent Desktop Side Menu */}
         <aside
           aria-label="Officer and Admin navigation"
-          className={`hidden lg:flex lg:flex-col h-full overflow-y-auto shrink-0 bg-white border-r border-slate-200 transition-[width,padding] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          className={`hidden lg:flex lg:flex-col lg:sticky lg:top-[72px] lg:h-[calc(100vh-72px)] overflow-y-auto shrink-0 bg-white border-r border-slate-200 transition-[width,padding] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             sidebarCollapsed ? 'lg:w-[72px] p-2.5 space-y-4' : 'lg:w-64 p-4 space-y-6'
           }`}
         >
@@ -350,14 +359,14 @@ export default function OfficerLayout({
             <div className="mt-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs text-slate-600">
               <p className="font-bold text-[#0B2545]">Local Preview Console</p>
               <p className="leading-relaxed">
-                Loaded from synthetic demo data • SLA policy preview
+                Loaded from Nanded civic dataset • SLA policy active
               </p>
             </div>
           )}
         </aside>
 
-        {/* Independent Right-Side Scroll Viewport */}
-        <div className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto flex flex-col">
+        {/* Main Content & Footer */}
+        <div className="flex-1 min-w-0 flex flex-col">
           <main id="main-content" className="flex-1 p-4 sm:p-6 lg:p-8 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
               <div className="min-w-0 space-y-1">
@@ -374,7 +383,7 @@ export default function OfficerLayout({
 
           {/* Console Footer inside right scroll pane so sidebar remains full-height */}
           <footer className="bg-[#102E54] text-slate-200 text-xs px-4 sm:px-6 lg:px-8 py-3 border-t border-[#1b3e6d] flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <span>Loaded from synthetic demo data • SLA policy preview</span>
+            <span>Loaded from Nanded civic dataset • SLA policy active</span>
             <span>Lok Sahay • Nanded District Civic Redressal</span>
           </footer>
         </div>

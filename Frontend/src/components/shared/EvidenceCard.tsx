@@ -63,7 +63,7 @@ export default function EvidenceCard({
       {similarityScore !== undefined && (
         <ConfidenceMeter
           confidence={similarityScore}
-          label="Similarity Match (Demo)"
+          label="Similarity Match"
           compact
           className="pt-1"
         />

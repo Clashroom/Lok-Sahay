@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { GlobeAltIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useApp, type Language } from '../../context/AppContext';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 
 const SESSION_LANG_KEY = 'lok_sahay_lang_prompt_done';
 
@@ -12,6 +14,7 @@ const OPTIONS: Array<{ code: Language; native: string; sub: string }> = [
 
 export default function LanguageChoiceModal() {
   const { language, setLanguage } = useApp();
+  const prefersReduced = useReducedMotion();
   const [open, setOpen] = useState<boolean>(() => {
     try {
       return window.sessionStorage.getItem(SESSION_LANG_KEY) !== '1';
@@ -59,23 +62,31 @@ export default function LanguageChoiceModal() {
     markDone();
   };
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleDismiss();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="lang-choice-title"
-        tabIndex={-1}
-        className="w-full max-w-md rounded-2xl bg-white border border-slate-300 shadow-2xl p-6 space-y-5 focus:outline-none"
-      >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={prefersReduced ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={prefersReduced ? undefined : { opacity: 0 }}
+          transition={{ duration: 0.2, ease: CIVIC_EASE }}
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleDismiss();
+          }}
+        >
+          <motion.div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lang-choice-title"
+            tabIndex={-1}
+            initial={prefersReduced ? false : { opacity: 0, y: 16, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={prefersReduced ? undefined : { opacity: 0, y: 10, scale: 0.96 }}
+            transition={CIVIC_SPRING}
+            className="w-full max-w-md rounded-2xl bg-white border border-slate-300 shadow-2xl p-6 space-y-5 focus:outline-none"
+          >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 text-[#C2410C] flex items-center justify-center shrink-0">
@@ -135,7 +146,9 @@ export default function LanguageChoiceModal() {
             );
           })}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

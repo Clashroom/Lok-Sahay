@@ -50,6 +50,7 @@ export interface Translations {
   };
   nav: {
     home: string;
+    citizenDashboard: string;
     fileGrievance: string;
     trackStatus: string;
     faqs: string;

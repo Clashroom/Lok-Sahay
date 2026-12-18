@@ -9,17 +9,19 @@ import {
   ShieldCheckIcon,
   UserCircleIcon,
   BuildingOffice2Icon,
-  InformationCircleIcon,
 } from '@heroicons/react/24/outline';
 import { useApp, type ModalType } from '../../context/AppContext';
 import { CONTACT_CHANNELS, ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { LANDING_ROUTES } from '../../config/landingConfig';
 import {
+  CITIZEN_PREVIEW_ACCOUNTS,
   LOCAL_PREVIEW_ACCOUNTS,
   loginAsCitizen,
   loginAsOfficer,
 } from '../../services/authSession';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { HelpCircleGovIcon } from '../icons/GovIcons';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 
 function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
   if (!container) return [];
@@ -65,6 +67,7 @@ function isValidCitizenInput(
 function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
   const { closeModal, t } = useApp();
   const navigate = useNavigate();
+  const prefersReduced = useReducedMotion();
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [loginTab, setLoginTab] = useState<'citizen' | 'officer'>('citizen');
   const [mobile, setMobile] = useState('');
@@ -163,14 +166,15 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
   const handleCitizenSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const cleanTicket = ticketRef.trim().toUpperCase();
+    const cleanMobile = mobile.trim();
 
-    if (cleanTicket && !mobile.trim()) {
+    if (cleanTicket && !cleanMobile) {
       closeModal();
       navigate(`${LANDING_ROUTES.tracker}?id=${encodeURIComponent(cleanTicket)}`);
       return;
     }
 
-    if (!mobile.trim()) {
+    if (!cleanMobile) {
       setLoginError(t.modals.login.emptyCitizenError);
       return;
     }
@@ -180,20 +184,32 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       return;
     }
 
+    const normalizedDigits = cleanMobile.replace(/\D/g, '').slice(-10);
+    const matchedCitizen = CITIZEN_PREVIEW_ACCOUNTS.find(
+      (acct) => acct.mobile === normalizedDigits
+    );
+
     setLoginPending(true);
     setLoginError(null);
     if (!ENABLE_BACKEND_API) {
       setLoginPending(false);
-      loginAsCitizen(undefined, mobile.trim());
+      if (matchedCitizen && otp !== matchedCitizen.otpHint) {
+        setLoginError('Invalid OTP. Use preview OTP 123456.');
+        return;
+      }
+      loginAsCitizen(
+        cleanTicket || matchedCitizen?.ticketRef,
+        matchedCitizen?.display_name ?? cleanMobile
+      );
       closeModal();
-      navigate(LANDING_ROUTES.tracker);
+      navigate(LANDING_ROUTES.citizenDashboard);
       return;
     }
     try {
       const response = await fetch('/api/citizen/otp/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: mobile, otp }),
+        body: JSON.stringify({ phone: cleanMobile, otp }),
       });
       const payload = await response.json() as {
         data?: { user?: { id: string; role: 'citizen'; display_name: string } };
@@ -201,9 +217,12 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       };
       if (!response.ok || !payload.data?.user) throw new Error(payload.error?.message ?? 'Invalid OTP');
 
-      loginAsCitizen(undefined, mobile.trim());
+      loginAsCitizen(
+        cleanTicket || matchedCitizen?.ticketRef,
+        payload.data.user.display_name || cleanMobile
+      );
       closeModal();
-      navigate(LANDING_ROUTES.tracker);
+      navigate(LANDING_ROUTES.citizenDashboard);
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : 'Sign-in is unavailable');
     } finally {
@@ -225,7 +244,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
           acc.passwordHint === password.trim()
       );
       if (!matched) {
-        setLoginError('Sign-in failed. Check the demo credentials.');
+        setLoginError('Sign-in failed. Check the provided credentials.');
         return;
       }
       const session = loginAsOfficer(matched.id, matched.role, matched.department_id);
@@ -261,7 +280,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
 
       // If backend responded with an explicit 4xx rejection (e.g. wrong password), fail directly.
       if (response.status >= 400 && response.status < 500) {
-        throw new Error('Sign-in failed. Check the demo credentials.');
+        throw new Error('Sign-in failed. Check the provided credentials.');
       }
 
       // Otherwise (5xx / empty proxy response when backend is offline), try local demo accounts.
@@ -271,7 +290,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
           acc.passwordHint === password.trim()
       );
       if (!matched) {
-        throw new Error('Sign-in failed. Check the demo credentials.');
+        throw new Error('Sign-in failed. Check the provided credentials.');
       }
       const session = loginAsOfficer(matched.id, matched.role, matched.department_id);
       closeModal();
@@ -311,21 +330,40 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
     }
   };
 
+  const hasLoginProgress =
+    modal === 'login' &&
+    Boolean(
+      mobile.trim() ||
+        ticketRef.trim() ||
+        otp.trim() ||
+        otpRequested ||
+        officerId.trim() ||
+        password.trim()
+    );
+
   return (
-    <div
+    <motion.div
+      initial={prefersReduced ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={prefersReduced ? undefined : { opacity: 0 }}
+      transition={{ duration: 0.2, ease: CIVIC_EASE }}
       className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="global-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !hasLoginProgress) {
           closeModal();
         }
       }}
     >
-      <div
+      <motion.div
         ref={dialogRef}
         tabIndex={-1}
+        initial={prefersReduced ? false : { opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={prefersReduced ? undefined : { opacity: 0, scale: 0.97, y: 8 }}
+        transition={CIVIC_SPRING}
         className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden focus:outline-none"
       >
         {/* FAQs Modal */}
@@ -383,14 +421,23 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                         }`}
                       />
                     </button>
-                    {isOpen && (
-                      <div
-                        id={`faq-modal-panel-${idx}`}
-                        className="px-4 pb-3.5 pt-2 text-xs sm:text-sm text-slate-700 leading-relaxed border-t border-slate-200/70 bg-white"
-                      >
-                        {item.a}
-                      </div>
-                    )}
+                    <AnimatePresence initial={false}>
+                      {isOpen && (
+                        <motion.div
+                          key={`faq-modal-panel-${idx}`}
+                          id={`faq-modal-panel-${idx}`}
+                          initial={prefersReduced ? false : { height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={prefersReduced ? undefined : { height: 0, opacity: 0 }}
+                          transition={{ duration: 0.24, ease: CIVIC_EASE }}
+                          className="overflow-hidden border-t border-slate-200/70 bg-white"
+                        >
+                          <div className="px-4 pb-3.5 pt-2 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                            {item.a}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 );
               })}
@@ -538,15 +585,6 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
             </div>
 
             <div className="p-6 overflow-y-auto space-y-4">
-              {/* Offline / Local Preview Notice */}
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5">
-                <InformationCircleIcon className="w-5 h-5 text-amber-800 shrink-0 mt-0.5" />
-                <div className="text-xs leading-relaxed">
-                  <p className="font-bold text-amber-950">{t.modals.login.offlineNoticeTitle}</p>
-                  <p className="text-amber-900 mt-0.5">{t.modals.login.offlineNoticeBody}</p>
-                </div>
-              </div>
-
               {/* Accessible Tabs */}
               <div
                 role="tablist"
@@ -565,14 +603,22 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                     setLoginTab('citizen');
                     setLoginError(null);
                   }}
-                  className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  className={`relative min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     loginTab === 'citizen'
-                      ? 'bg-[#0B2545] text-white shadow-sm'
+                      ? 'text-white'
                       : 'text-slate-700 hover:text-slate-900 hover:bg-white/60'
                   }`}
                 >
-                  <UserCircleIcon className="w-4 h-4 shrink-0" />
-                  <span>{t.modals.login.citizenTab}</span>
+                  {loginTab === 'citizen' && (
+                    <motion.span
+                      layoutId="login-modal-tab-pill"
+                      transition={CIVIC_SPRING}
+                      className="absolute inset-0 rounded-lg bg-[#0B2545] shadow-sm"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <UserCircleIcon className="relative z-10 w-4 h-4 shrink-0" />
+                  <span className="relative z-10">{t.modals.login.citizenTab}</span>
                 </button>
                 <button
                   ref={officerTabRef}
@@ -586,37 +632,88 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                     setLoginTab('officer');
                     setLoginError(null);
                   }}
-                  className={`min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  className={`relative min-h-[44px] flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                     loginTab === 'officer'
-                      ? 'bg-[#0B2545] text-white shadow-sm'
+                      ? 'text-white'
                       : 'text-slate-700 hover:text-slate-900 hover:bg-white/60'
                   }`}
                 >
-                  <BuildingOffice2Icon className="w-4 h-4 shrink-0" />
-                  <span>{t.modals.login.officerTab}</span>
+                  {loginTab === 'officer' && (
+                    <motion.span
+                      layoutId="login-modal-tab-pill"
+                      transition={CIVIC_SPRING}
+                      className="absolute inset-0 rounded-lg bg-[#0B2545] shadow-sm"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <BuildingOffice2Icon className="relative z-10 w-4 h-4 shrink-0" />
+                  <span className="relative z-10">{t.modals.login.officerTab}</span>
                 </button>
               </div>
 
-              {loginError && (
-                <div
-                  role="alert"
-                  aria-live="assertive"
-                  className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm font-semibold flex items-start gap-2"
-                >
-                  <ExclamationTriangleIcon className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
-                  <span>{loginError}</span>
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {loginError && (
+                  <motion.div
+                    key="login-error-alert"
+                    initial={prefersReduced ? false : { opacity: 0, height: 0, y: -4 }}
+                    animate={{ opacity: 1, height: 'auto', y: 0 }}
+                    exit={prefersReduced ? undefined : { opacity: 0, height: 0, y: -4 }}
+                    transition={{ duration: 0.2, ease: CIVIC_EASE }}
+                    className="overflow-hidden"
+                  >
+                    <div
+                      role="alert"
+                      aria-live="assertive"
+                      className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm font-semibold flex items-start gap-2"
+                    >
+                      <ExclamationTriangleIcon className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+                      <span>{loginError}</span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-              {loginTab === 'citizen' ? (
-                <form
-                  id="login-panel-citizen"
-                  role="tabpanel"
-                  aria-labelledby="login-tab-citizen"
-                  onSubmit={handleCitizenSubmit}
-                  className="space-y-3.5"
-                  noValidate
-                >
+              <AnimatePresence mode="wait" initial={false}>
+                {loginTab === 'citizen' ? (
+                  <motion.form
+                    key="citizen"
+                    initial={prefersReduced ? false : { opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={prefersReduced ? undefined : { opacity: 0, x: -8 }}
+                    transition={{ duration: 0.18, ease: CIVIC_EASE }}
+                    id="login-panel-citizen"
+                    role="tabpanel"
+                    aria-labelledby="login-tab-citizen"
+                    onSubmit={handleCitizenSubmit}
+                    className="space-y-3.5"
+                    noValidate
+                  >
+                  {/* Quick-fill Citizen Credential */}
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-slate-600">
+                      Citizen Credential (Mobile: 9876543210 • OTP: 123456)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CITIZEN_PREVIEW_ACCOUNTS.map((acct) => (
+                        <button
+                          key={acct.id}
+                          type="button"
+                          onClick={() => {
+                            setMobile(acct.mobile);
+                            setTicketRef(acct.ticketRef);
+                            setOtpRequested(true);
+                            setOtp(acct.otpHint);
+                            setLoginError(null);
+                          }}
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
+                        >
+                          <span className="font-mono">{acct.mobile}</span>
+                          <span className="text-slate-600">(CITIZEN • OTP {acct.otpHint})</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <div>
                     <label
                       htmlFor="login-citizen-mobile"
@@ -657,26 +754,35 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                     />
                   </div>
 
-                  {otpRequested && (
-                    <div>
-                      <label
-                        htmlFor="login-citizen-otp"
-                        className="block text-xs font-semibold text-slate-700 mb-1"
+                  <AnimatePresence initial={false}>
+                    {otpRequested && (
+                      <motion.div
+                        key="citizen-otp-input"
+                        initial={prefersReduced ? false : { opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
+                        transition={{ duration: 0.22, ease: CIVIC_EASE }}
+                        className="overflow-hidden"
                       >
-                        {t.modals.login.otpLabel}
-                      </label>
-                      <input
-                        id="login-citizen-otp"
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={otp}
-                        onChange={(e) => setOtp(e.target.value)}
-                        placeholder={t.modals.login.otpPlaceholder}
-                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm tracking-widest placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
-                      />
-                    </div>
-                  )}
+                        <label
+                          htmlFor="login-citizen-otp"
+                          className="block text-xs font-semibold text-slate-700 mb-1"
+                        >
+                          {t.modals.login.otpLabel}
+                        </label>
+                        <input
+                          id="login-citizen-otp"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={otp}
+                          onChange={(e) => setOtp(e.target.value)}
+                          placeholder={t.modals.login.otpPlaceholder}
+                          className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm tracking-widest placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
+                        />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     {!otpRequested && (
@@ -695,9 +801,14 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                       {t.modals.login.verifyBtn}
                     </button>
                   </div>
-                </form>
+                </motion.form>
               ) : (
-                <form
+                <motion.form
+                  key="officer"
+                  initial={prefersReduced ? false : { opacity: 0, x: 8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={prefersReduced ? undefined : { opacity: 0, x: 8 }}
+                  transition={{ duration: 0.18, ease: CIVIC_EASE }}
                   id="login-panel-officer"
                   role="tabpanel"
                   aria-labelledby="login-tab-officer"
@@ -708,7 +819,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   {/* Quick-fill Local Preview Accounts */}
                   <div className="space-y-1.5">
                     <p className="text-xs font-semibold text-slate-600">
-                      Demo Accounts (passkey: demo)
+                      Preview Accounts (passkey: demo)
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {LOCAL_PREVIEW_ACCOUNTS.map((acct) => (
@@ -776,8 +887,9 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   >
                     {loginPending ? 'Signing in...' : t.modals.login.officerLoginBtn}
                   </button>
-                </form>
+                </motion.form>
               )}
+              </AnimatePresence>
             </div>
 
             <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
@@ -791,15 +903,16 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
             </div>
           </>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
 export default function GlobalModals() {
   const { activeModal } = useApp();
-  if (activeModal === 'none') {
-    return null;
-  }
-  return <GlobalModalContent key={activeModal} modal={activeModal} />;
+  return (
+    <AnimatePresence>
+      {activeModal !== 'none' && <GlobalModalContent key={activeModal} modal={activeModal} />}
+    </AnimatePresence>
+  );
 }

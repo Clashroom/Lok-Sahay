@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { ArrowRightGovIcon } from '../icons/GovIcons';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 
 export interface IntakeReviewModalProps {
   open: boolean;
@@ -45,6 +47,7 @@ export default function IntakeReviewModal({
   contactPhone,
   otpVerified,
 }: IntakeReviewModalProps) {
+  const prefersReduced = useReducedMotion();
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -59,30 +62,38 @@ export default function IntakeReviewModal({
     }
   }, [open]);
 
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          onClose();
-        }
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="review-summary-title"
-        tabIndex={-1}
-        className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-300 space-y-5 max-h-[90vh] overflow-y-auto focus:outline-none"
-      >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={prefersReduced ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={prefersReduced ? undefined : { opacity: 0 }}
+          transition={{ duration: 0.2, ease: CIVIC_EASE }}
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              onClose();
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              onClose();
+            }
+          }}
+        >
+          <motion.div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="review-summary-title"
+            tabIndex={-1}
+            initial={prefersReduced ? false : { opacity: 0, y: 16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={prefersReduced ? undefined : { opacity: 0, y: 10, scale: 0.97 }}
+            transition={CIVIC_SPRING}
+            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-300 space-y-5 max-h-[90vh] overflow-y-auto focus:outline-none"
+          >
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3.5">
           <div>
             <h3 id="review-summary-title" className="text-lg font-extrabold text-[#0B2545]">
@@ -194,7 +205,9 @@ export default function IntakeReviewModal({
             <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
           </button>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

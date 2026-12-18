@@ -177,32 +177,43 @@ export default function ReviewQueuePage() {
       >
         <div className="space-y-5">
           {/* Live feedback banner */}
-          {statusMessage && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 flex flex-wrap items-center justify-between gap-3"
-            >
-              <span>{statusMessage.text}</span>
-              <div className="flex items-center gap-2">
-                {statusMessage.viewId && (
-                  <Link
-                    to={`/officer/cases/${encodeURIComponent(statusMessage.viewId)}`}
-                    className="min-h-[44px] inline-flex items-center px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
-                  >
-                    View Case
-                  </Link>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setStatusMessage(null)}
-                  className="min-h-[44px] px-2 text-xs font-bold text-emerald-800 hover:underline"
+          <AnimatePresence initial={false}>
+            {statusMessage && (
+              <motion.div
+                key={statusMessage.text}
+                initial={prefersReduced ? false : { opacity: 0, y: -6, height: 0 }}
+                animate={{ opacity: 1, y: 0, height: 'auto' }}
+                exit={prefersReduced ? undefined : { opacity: 0, y: -4, height: 0 }}
+                transition={{ duration: 0.22, ease: CIVIC_EASE }}
+                className="overflow-hidden"
+              >
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 flex flex-wrap items-center justify-between gap-3"
                 >
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          )}
+                  <span>{statusMessage.text}</span>
+                  <div className="flex items-center gap-2">
+                    {statusMessage.viewId && (
+                      <Link
+                        to={`/officer/cases/${encodeURIComponent(statusMessage.viewId)}`}
+                        className="min-h-[44px] inline-flex items-center px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+                      >
+                        View Case
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setStatusMessage(null)}
+                      className="min-h-[44px] px-2 text-xs font-bold text-emerald-800 hover:underline cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Batch Approve Bar */}
           <AnimatePresence>
@@ -392,46 +403,57 @@ export default function ReviewQueuePage() {
                     </div>
 
                     {/* Inline Reassign Panel */}
-                    {isReassigning && (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
-                        <div className="flex-1">
-                          <label
-                            htmlFor={`reassign-${row.grievance_id}`}
-                            className="block text-xs font-bold text-slate-700 mb-1"
-                          >
-                            Select Target Department
-                          </label>
-                          <select
-                            id={`reassign-${row.grievance_id}`}
-                            value={reassignDeptId}
-                            onChange={(e) => setReassignDeptId(e.target.value)}
-                            className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
-                          >
-                            {departments.map((d) => (
-                              <option key={d.department_id} value={d.department_id}>
-                                {d.department_id} — {d.department_name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleReassignSubmit(row)}
-                            className="min-h-[44px] px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-semibold"
-                          >
-                            Confirm Reassign
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setReassignTargetId(null)}
-                            className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <AnimatePresence initial={false}>
+                      {isReassigning && (
+                        <motion.div
+                          key={`reassign-panel-${row.grievance_id}`}
+                          initial={prefersReduced ? false : { opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
+                          transition={{ duration: 0.22, ease: CIVIC_EASE }}
+                          className="overflow-hidden"
+                        >
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                            <div className="flex-1">
+                              <label
+                                htmlFor={`reassign-${row.grievance_id}`}
+                                className="block text-xs font-bold text-slate-700 mb-1"
+                              >
+                                Select Target Department
+                              </label>
+                              <select
+                                id={`reassign-${row.grievance_id}`}
+                                value={reassignDeptId}
+                                onChange={(e) => setReassignDeptId(e.target.value)}
+                                className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
+                              >
+                                {departments.map((d) => (
+                                  <option key={d.department_id} value={d.department_id}>
+                                    {d.department_id} — {d.department_name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleReassignSubmit(row)}
+                                className="min-h-[44px] px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-semibold cursor-pointer transition-colors"
+                              >
+                                Confirm Reassign
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setReassignTargetId(null)}
+                                className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
 
                     {/* Action Footer */}
                     <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">

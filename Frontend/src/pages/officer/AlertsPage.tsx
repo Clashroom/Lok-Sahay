@@ -359,7 +359,7 @@ export default function AlertsPage() {
                 emptyState={
                   <EmptyState
                     title="No SLA alerts at this threshold"
-                    description="All open cases are currently within the selected Demo SLA threshold."
+                    description="All open cases are currently within the selected SLA threshold."
                   />
                 }
               />

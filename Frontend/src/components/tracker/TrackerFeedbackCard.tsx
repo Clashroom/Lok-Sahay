@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Keyboard, Mic } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE } from '../../lib/motion';
 import type { Language } from '../../context/AppContext';
@@ -16,18 +17,18 @@ export interface TrackerFeedbackCardProps {
 
 function getRatingSentiment(score: number, labels: [string, string, string, string]): {
   text: string;
-  pillClass: string;
+  textClass: string;
 } {
   if (score <= 3) {
-    return { text: labels[0], pillClass: 'bg-rose-50 text-rose-900 border-rose-300' };
+    return { text: labels[0], textClass: 'text-rose-700' };
   }
   if (score <= 6) {
-    return { text: labels[1], pillClass: 'bg-amber-50 text-amber-900 border-amber-300' };
+    return { text: labels[1], textClass: 'text-amber-700' };
   }
   if (score <= 8) {
-    return { text: labels[2], pillClass: 'bg-blue-50 text-[#0B2545] border-blue-300' };
+    return { text: labels[2], textClass: 'text-[#0B2545]' };
   }
-  return { text: labels[3], pillClass: 'bg-emerald-50 text-emerald-900 border-emerald-300' };
+  return { text: labels[3], textClass: 'text-emerald-700' };
 }
 
 /**
@@ -49,6 +50,108 @@ export default function TrackerFeedbackCard({
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+  const [isListening, setIsListening] = useState(false);
+  const noteInputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
+  const stopVoiceInput = () => {
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    setIsListening(false);
+  };
+
+  const handleToggleMic = () => {
+    if (isListening) {
+      stopVoiceInput();
+      return;
+    }
+
+    const SpeechRecognitionCtor =
+      (window as unknown as {
+        SpeechRecognition?: new () => {
+          lang: string;
+          interimResults: boolean;
+          continuous: boolean;
+          onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+          onerror: (() => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        };
+        webkitSpeechRecognition?: new () => {
+          lang: string;
+          interimResults: boolean;
+          continuous: boolean;
+          onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+          onerror: (() => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        };
+      }).SpeechRecognition ??
+      (window as unknown as { webkitSpeechRecognition?: never }).webkitSpeechRecognition;
+
+    if (!SpeechRecognitionCtor) {
+      setStatusMsg({
+        type: 'error',
+        text: 'Voice dictation is not supported in this browser. Please use the keyboard.',
+      });
+      noteInputRef.current?.focus();
+      return;
+    }
+
+    const langMap: Record<Language, string> = {
+      en: 'en-IN',
+      hi: 'hi-IN',
+      mr: 'mr-IN',
+    };
+
+    const recognition = new SpeechRecognitionCtor();
+    recognition.lang = langMap[language] ?? 'en-IN';
+    recognition.interimResults = false;
+    recognition.continuous = false;
+
+    recognition.onresult = (event) => {
+      const transcript = Array.from(event.results)
+        .map((r) => r[0]?.transcript ?? '')
+        .join(' ')
+        .trim();
+      if (transcript) {
+        setComment((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+        if (statusMsg) setStatusMsg(null);
+      }
+    };
+    recognition.onerror = () => {
+      setIsListening(false);
+    };
+    recognition.onend = () => {
+      setIsListening(false);
+      recognitionRef.current = null;
+    };
+
+    recognitionRef.current = recognition;
+    setIsListening(true);
+    setStatusMsg(null);
+    recognition.start();
+  };
+
+  const handleFocusKeyboard = () => {
+    if (isListening) {
+      stopVoiceInput();
+    }
+    const input = noteInputRef.current;
+    if (input) {
+      input.focus();
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    }
+  };
 
   const isEligible = record.status === 'Resolved' || record.status === 'Closed';
   const existingRating = record.rating_feedback;
@@ -89,7 +192,7 @@ export default function TrackerFeedbackCard({
         </h2>
         {isEligible && (
           <span
-            className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors duration-200 ${sentiment.pillClass}`}
+            className={`text-xs font-bold transition-colors duration-200 ${sentiment.textClass}`}
           >
             <span className="font-mono tabular-nums">{score}/10</span> • {sentiment.text}
           </span>
@@ -97,7 +200,7 @@ export default function TrackerFeedbackCard({
       </div>
 
       {!isEligible ? (
-        <div className="rounded-xl border border-slate-300 bg-slate-50/80 p-4 flex items-start gap-3">
+        <div className="pt-1 flex items-start gap-3">
           <ClockGovIcon className="w-5 h-5 text-[#0B2545] shrink-0 mt-0.5" />
           <div className="space-y-0.5">
             <p className="text-sm font-bold text-[#0B2545]">{extra.feedbackLockedTitle}</p>
@@ -111,7 +214,7 @@ export default function TrackerFeedbackCard({
           {existingRating && (
             <div
               role="status"
-              className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-emerald-950"
+              className="border-l-2 border-emerald-600 pl-3 py-1 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-emerald-900"
             >
               <span className="inline-flex items-center gap-2 font-bold">
                 <CheckCircleGovIcon className="w-4 h-4 text-emerald-700 shrink-0" />
@@ -120,7 +223,7 @@ export default function TrackerFeedbackCard({
                   <span className="font-mono tabular-nums">{existingRating.score}/10</span>
                 </span>
               </span>
-              <span className="text-xs font-mono tabular-nums text-emerald-900">
+              <span className="text-xs font-mono tabular-nums text-emerald-800">
                 {getLocalizedTime(existingRating.timestamp, language)}
               </span>
             </div>
@@ -128,7 +231,7 @@ export default function TrackerFeedbackCard({
 
           {/* Smooth 1-10 Interactive Slider + Submit Row */}
           <div className="flex flex-col md:flex-row md:items-center gap-4">
-            <div className="flex-1 rounded-2xl border border-slate-300 bg-slate-50/70 px-4 py-3.5 space-y-2.5">
+            <div className="flex-1 py-1 space-y-2.5">
               <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
                 <label htmlFor="citizen-feedback-slider">{extra.feedbackSliderLabel}</label>
                 <span className="font-mono font-bold tabular-nums text-[#0B2545]">{score} / 10</span>
@@ -183,17 +286,45 @@ export default function TrackerFeedbackCard({
             <label htmlFor="citizen-feedback-note" className="sr-only">
               {extra.feedbackCommentLabel}
             </label>
-            <input
-              id="citizen-feedback-note"
-              type="text"
-              value={comment}
-              onChange={(e) => {
-                setComment(e.target.value);
-                if (statusMsg) setStatusMsg(null);
-              }}
-              placeholder={extra.feedbackCommentPlaceholder}
-              className="w-full min-h-[42px] px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]"
-            />
+            <div className="relative flex items-center">
+              <input
+                ref={noteInputRef}
+                id="citizen-feedback-note"
+                type="text"
+                value={comment}
+                onChange={(e) => {
+                  setComment(e.target.value);
+                  if (statusMsg) setStatusMsg(null);
+                }}
+                placeholder={extra.feedbackCommentPlaceholder}
+                className="w-full min-h-[44px] pl-3.5 pr-24 py-2 bg-slate-50 border border-slate-300 hover:border-[#C2410C] rounded-xl text-xs sm:text-sm text-slate-900 placeholder:text-slate-400/75 focus:outline-none focus:border-[#C2410C] focus:ring-2 focus:ring-[#C2410C]/25 transition-colors"
+              />
+              <div className="absolute right-1.5 flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleToggleMic}
+                  aria-pressed={isListening}
+                  aria-label={isListening ? 'Stop voice dictation' : 'Dictate feedback note with microphone'}
+                  title={isListening ? 'Listening… click to stop' : 'Dictate with microphone'}
+                  className={`w-9 h-9 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                    isListening
+                      ? 'bg-[#C2410C]/15 text-[#C2410C] animate-pulse'
+                      : 'text-slate-400 hover:text-[#C2410C] hover:bg-orange-50'
+                  }`}
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFocusKeyboard}
+                  aria-label="Type feedback note with keyboard"
+                  title="Type with keyboard"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-[#C2410C] hover:bg-orange-50 transition-colors cursor-pointer"
+                >
+                  <Keyboard className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           </div>
 
           {statusMsg && (

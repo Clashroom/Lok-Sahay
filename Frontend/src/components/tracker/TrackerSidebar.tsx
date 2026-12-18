@@ -6,6 +6,7 @@ import {
   EnvelopeIcon,
   InformationCircleIcon,
 } from '@heroicons/react/24/outline';
+import { CircleDot, Lock } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE } from '../../lib/motion';
 import type { Language } from '../../context/AppContext';
@@ -15,17 +16,13 @@ import type {
   HistoryCaseRow,
 } from '../../types/domain';
 import { getLocalizedTime } from '../../services/grievanceStore';
-import StatusBadge from '../shared/StatusBadge';
 import {
   AlertTriangleGovIcon,
   ClockGovIcon,
   MapPinGovIcon,
-  ShieldGovIcon,
-  TagGovIcon,
   UserGovIcon,
 } from '../icons/GovIcons';
 import {
-  getUrgencyBadgeClasses,
   type TrackerCaseMetrics,
   type TrackerExtendedStrings,
 } from './trackerI18n';
@@ -55,7 +52,7 @@ export interface TrackerSidebarProps {
 
 /**
  * Vertically structured left sidebar matching the Lok Sahay skeleton:
- * 1. Grievance Summary (category, description, metrics, sensitivity/status/priority/expected date pills)
+ * 1. Grievance Summary (category, description, metrics, sensitivity/status/priority/expected date as clean text rows)
  * 2. Assigned Unit (authority, assigned officer/unit, portal contact channel)
  * 3. Grievant Info (citizen identity, tracking reference, submission date & locality)
  */
@@ -83,6 +80,22 @@ export default function TrackerSidebar({
 
   const isOverdue =
     metrics.daysRemaining < 0 && record.status !== 'Resolved' && record.status !== 'Closed';
+
+  const statusTextColor =
+    record.status === 'Resolved' || record.status === 'Closed'
+      ? 'text-emerald-700'
+      : record.status === 'Reopened'
+      ? 'text-rose-700'
+      : record.status === 'In Progress'
+      ? 'text-amber-700'
+      : 'text-[#0B2545]';
+
+  const urgencyTextColor =
+    record.priority === 'CRITICAL' || record.priority === 'HIGH'
+      ? 'text-rose-700'
+      : record.priority === 'MEDIUM'
+      ? 'text-amber-700'
+      : 'text-slate-700';
 
   return (
     <motion.aside
@@ -123,107 +136,93 @@ export default function TrackerSidebar({
             <h2 className="text-lg font-bold text-[#0B2545] tracking-tight">
               {extra.summaryHeading}
             </h2>
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C2410C]">
-              <TagGovIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {record.category} — {record.subcategory}
-              </span>
+            <p className="text-xs font-semibold text-[#C2410C]">
+              {record.category} — {record.subcategory}
             </p>
           </div>
 
-          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed bg-slate-50/80 border border-slate-300 rounded-xl p-3.5">
+          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
             {record.complaint_text}
           </p>
 
-          {/* Quantitative Summary Micro-Metrics */}
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <div className="rounded-xl bg-slate-50 border border-slate-300 px-3 py-2">
-              <span className="text-slate-600 block">{extra.statsElapsedLabel}</span>
-              <strong className="font-mono tabular-nums text-sm text-[#0B2545]">
+          {/* Quantitative Summary Micro-Metrics (hairline-divided, no nested boxes) */}
+          <div className="grid grid-cols-2 gap-4 py-3.5 border-y border-slate-200">
+            <div>
+              <span className="text-xs font-medium text-slate-500 block">{extra.statsElapsedLabel}</span>
+              <strong className="font-mono tabular-nums text-lg font-bold text-[#0B2545] mt-0.5 block">
                 {metrics.daysElapsed}
                 {extra.daysUnit}
               </strong>
             </div>
-            <div className="rounded-xl bg-slate-50 border border-slate-300 px-3 py-2">
-              <span className="text-slate-600 block">{extra.statsProgressLabel}</span>
-              <strong className="font-mono tabular-nums text-sm text-[#0B2545]">
+            <div>
+              <span className="text-xs font-medium text-slate-500 block">{extra.statsProgressLabel}</span>
+              <strong className="font-mono tabular-nums text-lg font-bold text-[#0B2545] mt-0.5 block">
                 {metrics.progressPercent !== null ? `${metrics.progressPercent}%` : '—'}
               </strong>
             </div>
           </div>
 
-          {/* 4 Stacked Indicator Pills matching Skeleton layout */}
-          <div className="space-y-2 pt-1">
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50/60">
-              <span className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5">
-                <ShieldGovIcon className="w-3.5 h-3.5 text-[#0B2545]" />
+          {/* 4 Clean Key-Value Text Rows (no nested boxes, no pills) */}
+          <dl className="divide-y divide-slate-100 text-sm">
+            <div className="flex items-center justify-between gap-2 py-2.5 first:pt-0">
+              <dt className="font-medium text-slate-600 inline-flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[#C2410C]" />
                 <span>{extra.sensitivityLabel}</span>
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-md text-xs font-bold border ${
-                  isProtected
-                    ? 'bg-[#0B2545] text-white border-[#0B2545]'
-                    : 'bg-white text-slate-700 border-slate-300'
-                }`}
-              >
+              </dt>
+              <dd className={`font-bold ${isProtected ? 'text-[#0B2545]' : 'text-slate-800'}`}>
                 {isProtected ? extra.sensitivityProtected : extra.sensitivityStandard}
-              </span>
+              </dd>
             </div>
 
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50/60">
-              <span className="text-xs font-semibold text-slate-600">{extra.statusLabel}</span>
-              <StatusBadge status={record.status} label={localizedStatus} size="sm" />
+            <div className="flex items-center justify-between gap-2 py-2.5">
+              <dt className="font-medium text-slate-600 inline-flex items-center gap-2">
+                <CircleDot className="w-4 h-4 text-[#C2410C]" />
+                <span>{extra.statusLabel}</span>
+              </dt>
+              <dd className={`font-bold ${statusTextColor}`}>{localizedStatus}</dd>
             </div>
 
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50/60">
-              <span className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5">
-                <AlertTriangleGovIcon className="w-3.5 h-3.5 text-[#C2410C]" />
+            <div className="flex items-center justify-between gap-2 py-2.5">
+              <dt className="font-medium text-slate-600 inline-flex items-center gap-2">
+                <AlertTriangleGovIcon className="w-4 h-4 text-[#C2410C]" />
                 <span>{extra.priorityLabel}</span>
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-md text-xs font-bold border ${getUrgencyBadgeClasses(
-                  record.priority
-                )}`}
-              >
-                {localizedUrgency}
-              </span>
+              </dt>
+              <dd className={`font-bold ${urgencyTextColor}`}>{localizedUrgency}</dd>
             </div>
 
             <div
               title={extra.demoSlaHint}
-              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50/60"
+              className="flex items-center justify-between gap-2 py-2.5 last:pb-0"
             >
-              <span className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5">
-                <ClockGovIcon className="w-3.5 h-3.5 text-slate-600" />
+              <dt className="font-medium text-slate-600 inline-flex items-center gap-2">
+                <ClockGovIcon className="w-4 h-4 text-[#C2410C]" />
                 <span>{extra.expectedDateLabel}</span>
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded-md text-xs font-mono font-bold tabular-nums border ${
-                  isOverdue
-                    ? 'bg-rose-50 text-rose-900 border-rose-300'
-                    : 'bg-emerald-50 text-emerald-900 border-emerald-300'
+              </dt>
+              <dd
+                className={`font-mono font-bold tabular-nums ${
+                  isOverdue ? 'text-rose-700' : 'text-emerald-700'
                 }`}
               >
                 {metrics.dueDateIso}
-              </span>
+              </dd>
             </div>
-          </div>
+          </dl>
 
           {otherClusterCount > 0 && (
-            <div
+            <p
               role="status"
-              className="rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2.5 flex items-start gap-2 text-xs font-semibold text-[#0B2545]"
+              className="flex items-start gap-2 text-xs font-medium text-[#0B2545] pt-2 border-t border-slate-100"
             >
-              <InformationCircleIcon className="w-4 h-4 shrink-0 mt-0.5" />
+              <InformationCircleIcon className="w-4 h-4 shrink-0 mt-0.5 text-[#C2410C]" />
               <span className="tabular-nums">{extra.clusterNotice(otherClusterCount)}</span>
-            </div>
+            </p>
           )}
         </section>
 
         {/* Section 2: Assigned Unit */}
         <section className="p-5 space-y-3">
           <div className="flex items-center gap-2">
-            <BuildingOffice2Icon className="w-4 h-4 text-[#0B2545] shrink-0" />
+            <BuildingOffice2Icon className="w-4 h-4 text-[#C2410C] shrink-0" />
             <h2 className="text-base font-bold text-[#0B2545]">{extra.assignedUnitHeading}</h2>
           </div>
 
@@ -296,7 +295,7 @@ export default function TrackerSidebar({
 
             <div>
               <dt className="text-slate-600 font-medium flex items-center gap-1">
-                <CalendarDaysIcon className="w-3.5 h-3.5 text-slate-500" />
+                <CalendarDaysIcon className="w-3.5 h-3.5 text-[#C2410C]" />
                 <span>{labels.filedOnLabel}</span>
               </dt>
               <dd className="font-mono font-semibold tabular-nums text-xs sm:text-sm text-slate-900 mt-0.5">

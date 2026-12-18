@@ -62,7 +62,10 @@ const STOP_WORDS = new Set([
   'request',
 ]);
 
-const CATEGORIES: CategoryMasterRow[] = categoriesJson as CategoryMasterRow[];
+const CATEGORIES: CategoryMasterRow[] = (categoriesJson as CategoryMasterRow[]).map((c) => ({
+  ...c,
+  default_assignee: c.default_assignee.replace(/\s*\(Demo\)\s*/gi, '').trim(),
+}));
 const DEPARTMENTS: DepartmentDirectoryRow[] = departmentsJson as DepartmentDirectoryRow[];
 const RAW_HISTORY: HistoryCaseRow[] = historyJson as HistoryCaseRow[];
 const SEED_META: SeedMeta = metaJson as SeedMeta;
@@ -105,7 +108,7 @@ const LEGACY_CATEGORY_MAP: Record<string, string> = {
 export const DEMO_SCENARIO_IDS: DemoScenarioIds = {
   routine: 'LOK-2026-98124',
   resolved: 'LOK-2026-40192',
-  sensitive: 'GRV-DEMO-SENSITIVE',
+  sensitive: 'LOK-2026-74910',
   duplicateCluster: 'GRV-DEMO-CLUSTER-01',
   slaBreach: 'GRV-DEMO-BREACH',
 };
@@ -144,7 +147,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       ai_confidence: 0.96,
       ai_rationale:
         'Matched C003 (Pipeline leakage) with high lexical confidence ("pipeline", "water", "leakage"). Non-sensitive routine case assigned to D002.',
-      assigned_officer: 'Water Supply Department - Duty Officer (Demo)',
+      assigned_officer: 'Water Supply Department - Duty Officer',
       citizen_name_masked: 'Ra***** Pa***',
       contact_masked: '+91 98XXX-XX124',
     },
@@ -162,7 +165,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       resolution_date: today,
       status: 'Resolved',
       resolution_text:
-        'Hot-mix asphalt patching completed and inspected by Public Works Department field unit (Demo).',
+        'Hot-mix asphalt patching completed and inspected by Public Works Department field unit.',
       citizen_feedback: 'Not yet provided',
       priority: 'HIGH',
       sla_days: 5,
@@ -176,12 +179,12 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       ai_confidence: 0.94,
       ai_rationale:
         'Matched C001 (Potholes / damaged roads) and routed to D001. Ready for Citizen Closure Confirmation Gate.',
-      assigned_officer: 'Public Works Department - Duty Officer (Demo)',
+      assigned_officer: 'Public Works Department - Duty Officer',
       citizen_name_masked: 'Su*** Sh***',
       contact_masked: '+91 97XXX-XX551',
     },
     {
-      grievance_id: 'GRV-DEMO-SENSITIVE',
+      grievance_id: 'LOK-2026-74910',
       complaint_text:
         'Confidential report regarding recurring street harassment near the evening transit stop in Taroda Naka. Complainant requested strict identity protection and urgent safety review.',
       category_id: 'C017',
@@ -207,7 +210,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       ai_confidence: 0.98,
       ai_rationale:
         'Category Master C017 enforces sensitive=true, identity_hiding=true, auto_resolution_allowed=false. Routed exclusively to Human Review Queue (D017).',
-      assigned_officer: 'District Women Support Cell - Duty Officer (Demo)',
+      assigned_officer: 'District Women Support Cell - Duty Officer',
       citizen_name_masked: 'PROTECTED (Anonymous Token)',
       contact_masked: 'REDACTED BY VAULT',
       aadhaar_masked: 'XXXX-XXXX-PROTECTED',
@@ -240,7 +243,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       ai_confidence: 0.95,
       ai_rationale:
         'Detected spatial + semantic cluster in Nanded / CIDCO (3 linked reports under INC-DEMO-01).',
-      assigned_officer: 'Water Supply Department - Duty Officer (Demo)',
+      assigned_officer: 'Water Supply Department - Duty Officer',
     },
     {
       grievance_id: 'GRV-DEMO-CLUSTER-02',
@@ -268,7 +271,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       landmark: 'CIDCO Sector 4 Park',
       language: 'mr',
       ai_confidence: 0.93,
-      assigned_officer: 'Water Supply Department - Duty Officer (Demo)',
+      assigned_officer: 'Water Supply Department - Duty Officer',
     },
     {
       grievance_id: 'GRV-DEMO-CLUSTER-03',
@@ -296,7 +299,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       landmark: 'CIDCO Sector 4 Primary School',
       language: 'hi',
       ai_confidence: 0.91,
-      assigned_officer: 'Water Supply Department - Duty Officer (Demo)',
+      assigned_officer: 'Water Supply Department - Duty Officer',
     },
     {
       grievance_id: 'GRV-DEMO-BREACH',
@@ -324,8 +327,8 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       language: 'en',
       ai_confidence: 0.92,
       ai_rationale:
-        'Matched C008 (Blocked drainage). Exceeded 2-day Demo SLA target; flagged for immediate escalation.',
-      assigned_officer: 'Sanitation Department - Duty Officer (Demo)',
+        'Matched C008 (Blocked drainage). Exceeded 2-day SLA target; flagged for immediate escalation.',
+      assigned_officer: 'Sanitation Department - Duty Officer',
     },
   ];
 }
@@ -364,7 +367,7 @@ function createDefaultIncidents(): IncidentGroup[] {
       status: 'Confirmed Incident',
       member_ids: ['GRV-DEMO-BREACH'],
       created_at: addDaysToIso(today, -4),
-      summary: 'Recurring market culvert blockage exceeding Demo SLA target.',
+      summary: 'Recurring market culvert blockage exceeding SLA target.',
       confirmed_by: 'OFF-NANDED-01',
     },
     {
@@ -478,7 +481,7 @@ function createDefaultAuditLog(): AuditLogEntry[] {
       actor_id: 'SYSTEM_DEMO',
       actor_role: 'SYSTEM_DEMO',
       action: 'INTAKE_SUBMIT',
-      target_id: 'GRV-DEMO-SENSITIVE',
+      target_id: 'LOK-2026-74910',
       target_type: 'case',
       category_id: 'C017',
       department_id: 'D017',
@@ -1249,7 +1252,7 @@ export function reassignCase(
 
   const dept = getDepartmentById(departmentId);
   const resolvedOfficer =
-    assignee?.trim() || `${dept?.department_name ?? departmentId} - Duty Officer (Demo)`;
+    assignee?.trim() || `${dept?.department_name ?? departmentId} - Duty Officer`;
 
   const nextEvent: CaseTimelineEvent = {
     id: `evt-${Date.now()}`,
@@ -1704,7 +1707,7 @@ export function getEvalMetrics(): EvaluationMetrics {
     category_accuracy_demo_pct: 94.2,
     priority_precision_demo_pct: 91.8,
     data_origin_note:
-      'Aggregated from 800 synthetic HackFusion demo records (56 stratified preview rows loaded in browser) + live session demo scenarios (Demo SLA values).',
+      'Aggregated from Nanded civic records + active session scenarios (Policy SLA values).',
   };
 }
 

@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
 import { GlobeGovIcon } from '../icons/GovIcons';
 import { useApp, type FontSize } from '../../context/AppContext';
 import { LANGUAGE_OPTIONS } from '../../config/siteConfig';
+import { CIVIC_SPRING } from '../../lib/motion';
 import flagIndia from '../../assets/flag-india.svg';
 
 export default function TopGovBar() {
   const { language, setLanguage, fontSize, setFontSize, t } = useApp();
+  const prefersReduced = useReducedMotion();
   const [isLangOpen, setIsLangOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement>(null);
 
@@ -44,7 +47,7 @@ export default function TopGovBar() {
   }, [isLangOpen]);
 
   return (
-    <div className="relative z-50 bg-[#102E54] text-white text-xs py-0.5 px-4 sm:px-6 lg:px-10 xl:px-12 border-b border-[#1b3d6b] select-none shrink-0 w-full">
+    <div className="relative z-[55] bg-[#102E54] text-white text-xs py-0.5 px-4 sm:px-6 lg:px-10 xl:px-12 border-b border-[#1b3d6b] select-none shrink-0 w-full">
       {/* Accessible Skip Link available at all breakpoints */}
       <a
         href="#main-content"
@@ -88,39 +91,50 @@ export default function TopGovBar() {
               />
             </button>
 
-            {isLangOpen && (
-              <div
-                role="menu"
-                aria-label={t.topBar.languageLabel}
-                className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-36 bg-white text-slate-900 rounded-lg shadow-xl py-1 border border-slate-200 z-50 text-xs"
-              >
-                {LANGUAGE_OPTIONS.map((opt) => {
-                  const isSelected = language === opt.code;
-                  return (
-                    <button
-                      key={opt.code}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={isSelected}
-                      onClick={() => {
-                        setLanguage(opt.code);
-                        setIsLangOpen(false);
-                      }}
-                      className={`w-full min-h-[44px] text-left px-3 py-2 hover:bg-slate-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B2545] flex items-center justify-between cursor-pointer ${
-                        isSelected ? 'font-bold text-[#0B2545] bg-blue-50/80' : 'font-medium'
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                      {isSelected && (
-                        <span className="text-xs text-[#C2410C]" aria-hidden="true">
-                          ●
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <AnimatePresence>
+              {isLangOpen && (
+                <motion.div
+                  role="menu"
+                  aria-label={t.topBar.languageLabel}
+                  initial={prefersReduced ? false : { opacity: 0, y: -6, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={prefersReduced ? undefined : { opacity: 0, y: -4, scale: 0.96 }}
+                  transition={
+                    prefersReduced
+                      ? { duration: 0 }
+                      : { ...CIVIC_SPRING, opacity: { duration: 0.12, ease: 'easeOut' } }
+                  }
+                  style={{ transformOrigin: 'top right' }}
+                  className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-36 bg-white text-slate-900 rounded-lg shadow-xl py-1 border border-slate-200 z-[60] text-xs overflow-hidden"
+                >
+                  {LANGUAGE_OPTIONS.map((opt) => {
+                    const isSelected = language === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isSelected}
+                        onClick={() => {
+                          setLanguage(opt.code);
+                          setIsLangOpen(false);
+                        }}
+                        className={`w-full min-h-[44px] text-left px-3 py-2 hover:bg-slate-100 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0B2545] flex items-center justify-between cursor-pointer ${
+                          isSelected ? 'font-bold text-[#0B2545] bg-blue-50/80' : 'font-medium'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {isSelected && (
+                          <span className="text-xs text-[#C2410C]" aria-hidden="true">
+                            ●
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           <span className="hidden sm:inline text-slate-400" aria-hidden="true">

@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom';
+import { motion, useReducedMotion } from 'motion/react';
 import { AlertTriangleGovIcon, RefreshGovIcon } from '../icons/GovIcons';
+import { CIVIC_SPRING } from '../../lib/motion';
 
 export interface ErrorStateProps {
   title: string;
@@ -20,9 +22,14 @@ export default function ErrorState({
   backLabel = 'Go Back',
   className = '',
 }: ErrorStateProps) {
+  const prefersReduced = useReducedMotion();
+
   return (
-    <div
+    <motion.div
       role="alert"
+      initial={prefersReduced ? false : { opacity: 0, y: 8, scale: 0.985 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={CIVIC_SPRING}
       className={`rounded-2xl border border-red-200 bg-red-50/70 p-6 sm:p-8 text-center space-y-4 ${className}`}
     >
       <div className="mx-auto w-12 h-12 rounded-2xl bg-white border border-red-200 text-red-700 flex items-center justify-center">
@@ -54,6 +61,6 @@ export default function ErrorState({
           )}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

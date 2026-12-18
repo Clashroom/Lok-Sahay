@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronDownIcon, ArrowRightOnRectangleIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { UserGovIcon } from '../icons/GovIcons';
 import { useApp } from '../../context/AppContext';
 import { LANDING_ROUTES } from '../../config/landingConfig';
+import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import { getSession, logout, subscribeSession } from '../../services/authSession';
 import type { UserSession } from '../../types/domain';
 import GlobalModals from './GlobalModals';
@@ -14,6 +16,7 @@ export default function MainNavbar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { openModal, t, language } = useApp();
+  const prefersReduced = useReducedMotion();
   const officerDeskLabel =
     language === 'hi' ? 'अधिकारी डेस्क' : language === 'mr' ? 'अधिकारी डेस्क' : 'Officer Desk';
   const logoutLabel =
@@ -52,6 +55,7 @@ export default function MainNavbar() {
   const isStaffSession = Boolean(
     session && session.authenticated && (session.role === 'officer' || session.role === 'admin'),
   );
+  const isCitizenSession = Boolean(session && session.authenticated && session.role === 'citizen');
 
   const deskPath = session?.role === 'admin' ? '/admin/policy' : '/officer';
 
@@ -82,62 +86,124 @@ export default function MainNavbar() {
     setUserMenuOpen(false);
     setMobileMenuOpen(false);
     logout();
-    if (pathname.startsWith('/officer') || pathname.startsWith('/admin')) {
+    if (
+      pathname.startsWith('/officer') ||
+      pathname.startsWith('/admin') ||
+      pathname.startsWith('/citizen')
+    ) {
       navigate('/');
     }
   };
 
-  const renderStaffUserMenu = (compact = false) => (
-    <div className="relative" ref={compact ? mobileUserMenuRef : userMenuRef}>
-      <button
-        type="button"
-        onClick={() => setUserMenuOpen((prev) => !prev)}
-        aria-expanded={userMenuOpen}
-        aria-haspopup="menu"
-        className={`min-h-[44px] flex items-center space-x-1.5 rounded-full bg-[#0B2545] text-white font-semibold hover:bg-[#16355C] transition-colors shadow-sm whitespace-nowrap cursor-pointer ${
-          compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'
-        }`}
-      >
-        <ShieldCheckIcon className="w-4 h-4 text-orange-300 shrink-0" aria-hidden="true" />
-        <span>{officerDeskLabel}</span>
-        <ChevronDownIcon
-          className={`w-3.5 h-3.5 text-slate-300 transition-transform ${
-            userMenuOpen ? 'rotate-180' : ''
-          }`}
-          aria-hidden="true"
-        />
-      </button>
+  const renderUserMenu = (kind: 'staff' | 'citizen', compact = false) => {
+    const isStaff = kind === 'staff';
+    const menuLinks = isStaff
+      ? [{ to: deskPath, label: officerDeskLabel, primary: true }]
+      : [
+          { to: LANDING_ROUTES.citizenDashboard, label: t.nav.citizenDashboard, primary: true },
+          { to: LANDING_ROUTES.intake, label: t.nav.fileGrievance, primary: false },
+        ];
 
-      {userMenuOpen && (
-        <div
-          role="menu"
-          className="absolute right-0 mt-1.5 w-60 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50 text-sm"
+    return (
+      <div className="relative" ref={compact ? mobileUserMenuRef : userMenuRef}>
+        <button
+          type="button"
+          onClick={() => setUserMenuOpen((prev) => !prev)}
+          aria-expanded={userMenuOpen}
+          aria-haspopup="menu"
+          className={`min-h-[44px] flex items-center space-x-1.5 rounded-full font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+            isStaff
+              ? 'bg-[#0B2545] text-white hover:bg-[#16355C] shadow-sm'
+              : 'bg-white border-[1.5px] border-[#0B2545] text-[#0B2545] hover:border-[#C2410C] shadow-xs'
+          } ${compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'}`}
         >
-          <div className="px-3.5 py-2 border-b border-slate-100">
-            <p className="text-xs font-bold text-[#0B2545] truncate">{session?.display_name}</p>
-            <p className="text-xs text-slate-600 uppercase">{session?.role}</p>
-          </div>
-          <Link
-            to={deskPath}
-            role="menuitem"
-            onClick={() => setUserMenuOpen(false)}
-            className="min-h-[44px] flex items-center px-3.5 py-2 text-slate-800 hover:bg-slate-50 font-semibold"
-          >
-            {officerDeskLabel}
-          </Link>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={handleLogout}
-            className="w-full min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-left text-red-700 hover:bg-red-50 font-semibold cursor-pointer"
-          >
-            <ArrowRightOnRectangleIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{logoutLabel}</span>
-          </button>
-        </div>
-      )}
-    </div>
-  );
+          {isStaff ? (
+            <ShieldCheckIcon className="w-4 h-4 text-orange-300 shrink-0" aria-hidden="true" />
+          ) : (
+            <UserGovIcon className="w-4 h-4 text-[#0B2545] shrink-0" />
+          )}
+          <span className={isStaff ? '' : 'max-w-[120px] truncate'}>
+            {isStaff ? officerDeskLabel : session?.display_name || t.nav.citizenDashboard}
+          </span>
+          <ChevronDownIcon
+            className={`w-3.5 h-3.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              isStaff ? 'text-slate-300' : 'text-slate-500'
+            } ${userMenuOpen ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+
+        <AnimatePresence>
+          {userMenuOpen && (
+            <motion.div
+              role="menu"
+              initial={prefersReduced ? false : { opacity: 0, y: -8, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReduced ? undefined : { opacity: 0, y: -6, scale: 0.96 }}
+              transition={
+                prefersReduced
+                  ? { duration: 0 }
+                  : { ...CIVIC_SPRING, opacity: { duration: 0.12, ease: 'easeOut' } }
+              }
+              style={{ transformOrigin: 'top right' }}
+              className="absolute right-0 mt-1.5 w-60 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50 text-sm overflow-hidden"
+            >
+              <motion.div
+                initial={prefersReduced ? false : { scaleX: 0 }}
+                animate={{ scaleX: 1 }}
+                transition={{ duration: 0.28, ease: CIVIC_EASE }}
+                style={{ originX: 0 }}
+                className="h-0.5 w-full bg-[#C2410C] -mt-1.5 mb-1.5"
+                aria-hidden="true"
+              />
+              <div className="px-3.5 py-2 border-b border-slate-100">
+                <p className="text-xs font-bold text-[#0B2545] truncate">{session?.display_name}</p>
+                <p className="text-xs text-slate-600 uppercase">{session?.role}</p>
+              </div>
+              {menuLinks.map((item, idx) => (
+                <motion.div
+                  key={item.to}
+                  initial={prefersReduced ? false : { opacity: 0, x: -6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.2, delay: prefersReduced ? 0 : 0.04 * (idx + 1), ease: CIVIC_EASE }}
+                >
+                  <Link
+                    to={item.to}
+                    role="menuitem"
+                    onClick={() => setUserMenuOpen(false)}
+                    className={`min-h-[44px] flex items-center px-3.5 py-2 text-slate-800 hover:bg-slate-50 hover:pl-4 transition-[background-color,padding] duration-150 ${
+                      item.primary ? 'font-semibold' : 'font-medium'
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                </motion.div>
+              ))}
+              <motion.div
+                initial={prefersReduced ? false : { opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{
+                  duration: 0.2,
+                  delay: prefersReduced ? 0 : 0.04 * (menuLinks.length + 1),
+                  ease: CIVIC_EASE,
+                }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleLogout}
+                  className="w-full min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-left text-red-700 hover:bg-red-50 hover:pl-4 transition-[background-color,padding] duration-150 font-semibold cursor-pointer"
+                >
+                  <ArrowRightOnRectangleIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{logoutLabel}</span>
+                </button>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  };
 
   return (
     <>
@@ -185,9 +251,11 @@ export default function MainNavbar() {
               </Link>
             ))}
 
-            {/* Login Button or Officer User Menu */}
+            {/* Login Button or Active Role Menu */}
             {isStaffSession ? (
-              renderStaffUserMenu(false)
+              renderUserMenu('staff', false)
+            ) : isCitizenSession ? (
+              renderUserMenu('citizen', false)
             ) : (
               <button
                 type="button"
@@ -203,7 +271,9 @@ export default function MainNavbar() {
           {/* Mobile Controls */}
           <div className="lg:hidden flex items-center space-x-2 shrink-0">
             {isStaffSession ? (
-              renderStaffUserMenu(true)
+              renderUserMenu('staff', true)
+            ) : isCitizenSession ? (
+              renderUserMenu('citizen', true)
             ) : (
               <button
                 type="button"
@@ -244,29 +314,35 @@ export default function MainNavbar() {
         </div>
 
         {/* Mobile Menu Dropdown */}
-        {mobileMenuOpen && (
-          <nav
-            id="mobile-nav-menu"
-            aria-label="Mobile navigation"
-            className="lg:hidden bg-white border-t border-slate-200 px-4 pt-2 pb-4 space-y-1 shadow-lg"
-          >
-            {routeLinks.map((link) => (
-              <Link
-                key={link.to}
-                to={link.to}
-                aria-current={link.isActive ? 'page' : undefined}
-                onClick={() => setMobileMenuOpen(false)}
-                className={`min-h-[44px] flex items-center px-3.5 py-2.5 rounded-lg text-base font-medium transition-colors ${
-                  link.isActive
-                    ? 'bg-blue-50 text-[#0B2545] font-semibold'
-                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                {link.label}
-              </Link>
-            ))}
-          </nav>
-        )}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.nav
+              id="mobile-nav-menu"
+              aria-label="Mobile navigation"
+              initial={prefersReduced ? false : { opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
+              transition={{ duration: 0.22, ease: CIVIC_EASE }}
+              className="lg:hidden overflow-hidden bg-white border-t border-slate-200 px-4 pt-2 pb-4 space-y-1 shadow-lg"
+            >
+              {routeLinks.map((link) => (
+                <Link
+                  key={link.to}
+                  to={link.to}
+                  aria-current={link.isActive ? 'page' : undefined}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`min-h-[44px] flex items-center px-3.5 py-2.5 rounded-lg text-base font-medium transition-colors ${
+                    link.isActive
+                      ? 'bg-blue-50 text-[#0B2545] font-semibold'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              ))}
+            </motion.nav>
+          )}
+        </AnimatePresence>
       </header>
 
       <GlobalModals />

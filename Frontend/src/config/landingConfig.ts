@@ -52,6 +52,7 @@ export interface LandingHeroTranslation {
 }
 
 export const LANDING_ROUTES = {
+  citizenDashboard: '/citizen',
   intake: '/intake',
   tracker: '/tracker',
   faqsHash: '#faqs',
@@ -150,12 +151,12 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
       githubHint: 'Inspect source code, documentation & backend',
       githubBtn: 'View Repo',
       callbackTitle: 'Request a Helpdesk Callback',
-      callbackSubtitle: 'Leave your callback note for guided filing support (local preview demo).',
+      callbackSubtitle: 'Leave your callback note for guided filing support.',
       namePlaceholder: 'Your full name',
       phonePlaceholder: '10-digit mobile number',
       topicPlaceholder: 'Brief topic (e.g. Water Supply, Ticket Follow-up)',
       submitBtn: 'Submit Callback Request',
-      successMessage: 'Helpdesk callback logged (Demo Preview). Reference Desk #LOKSAHAY-HD.',
+      successMessage: 'Helpdesk callback logged. Reference Desk #LOKSAHAY-HD.',
     },
   },
   hi: {
@@ -248,12 +249,12 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
       githubHint: 'सोर्स कोड, दस्तावेज़ और इश्यू देखें',
       githubBtn: 'GitHub रेपो देखें',
       callbackTitle: 'हेल्पडेस्क कॉलबैक अनुरोध',
-      callbackSubtitle: 'शिकायत दर्ज करने में सहायता के लिए अपना विवरण साझा करें (डेमो प्रीव्यू)।',
+      callbackSubtitle: 'शिकायत दर्ज करने में सहायता के लिए अपना विवरण साझा करें।',
       namePlaceholder: 'आपका पूरा नाम',
       phonePlaceholder: '10 अंकों का मोबाइल नंबर',
       topicPlaceholder: 'संक्षिप्त विषय (जैसे पेयजल, टिकट फॉलो-अप)',
       submitBtn: 'कॉलबैक अनुरोध भेजें',
-      successMessage: 'हेल्पडेस्क कॉलबैक दर्ज हो गया (डेमो प्रीव्यू)। डेस्क #LOKSAHAY-HD.',
+      successMessage: 'हेल्पडेस्क कॉलबैक दर्ज हो गया। डेस्क #LOKSAHAY-HD.',
     },
   },
   mr: {
@@ -346,12 +347,12 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
       githubHint: 'सोर्स कोड, दस्तऐवज आणि इश्यू पहा',
       githubBtn: 'GitHub रेपो पहा',
       callbackTitle: 'मदत कक्ष कॉलबॅक विनंती',
-      callbackSubtitle: 'तक्रार नोंदणी मार्गदर्शनासाठी तुमचा संपर्क तपशील नोंदवा (डेमो प्रीव्ह्यू).',
+      callbackSubtitle: 'तक्रार नोंदणी मार्गदर्शनासाठी तुमचा संपर्क तपशील नोंदवा.',
       namePlaceholder: 'तुमचे पूर्ण नाव',
       phonePlaceholder: '१० अंकी मोबाईल क्रमांक',
       topicPlaceholder: 'थोडक्यात विषय (उदा. पाणीपुरवठा, तक्रार पाठपुरावा)',
       submitBtn: 'कॉलबॅक विनंती पाठवा',
-      successMessage: 'कॉलबॅक विनंती नोंदवली गेली (डेमो प्रीव्ह्यू). कक्ष #LOKSAHAY-HD.',
+      successMessage: 'कॉलबॅक विनंती नोंदवली गेली. कक्ष #LOKSAHAY-HD.',
     },
   },
 };

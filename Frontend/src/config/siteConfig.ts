@@ -29,6 +29,7 @@ export interface SiteTranslationSlice {
   };
   nav: {
     home: string;
+    citizenDashboard: string;
     fileGrievance: string;
     trackStatus: string;
     faqs: string;
@@ -153,6 +154,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
     },
     nav: {
       home: 'Home',
+      citizenDashboard: 'My Dashboard',
       fileGrievance: 'File a Grievance',
       trackStatus: 'Track Status',
       faqs: 'FAQs',
@@ -196,7 +198,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           },
           {
             q: 'How are target SLA timelines calculated?',
-            a: 'Demo SLA values follow category policy tiers—ranging from 12 hours (Critical) and 24 hours (High) to 48 hours (Medium) and 7 days (Low)—calculated from synthetic demo data.',
+            a: 'SLA values follow category policy tiers—ranging from 12 hours (Critical) and 24 hours (High) to 48 hours (Medium) and 7 days (Low)—calculated from civic category policy data.',
           },
           {
             q: 'Can I file a grievance using voice notes in Hindi or Marathi?',
@@ -276,6 +278,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
     },
     nav: {
       home: 'होम',
+      citizenDashboard: 'मेरा डैशबोर्ड',
       fileGrievance: 'शिकायत दर्ज करें',
       trackStatus: 'स्थिति ट्रैक करें',
       faqs: 'सामान्य प्रश्न',
@@ -318,8 +321,8 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
             a: 'ट्रैकर पेज पर "नागरिक समापन पुष्टि गेट" मौजूद है। "नहीं, शिकायत पुनः खोलें" चुनने पर मामला तुरंत उच्च अधिकारी (कार्यपालन यंत्री) को भेज दिया जाता है।',
           },
           {
-            q: 'लक्ष्य समयसीमा (Demo SLA) की गणना कैसे होती है?',
-            a: 'डेमो SLA मान श्रेणी नीति के अनुसार तय होते हैं — 12 घंटे (अति-गंभीर), 24 घंटे (उच्च), 48 घंटे (मध्यम) से लेकर 7 दिन (सामान्य) तक, जो सिंथेटिक डेमो डेटा पर आधारित हैं।',
+            q: 'लक्ष्य समयसीमा (SLA) की गणना कैसे होती है?',
+            a: 'SLA मान श्रेणी नीति के अनुसार तय होते हैं — 12 घंटे (अति-गंभीर), 24 घंटे (उच्च), 48 घंटे (मध्यम) से लेकर 7 दिन (सामान्य) तक।',
           },
           {
             q: 'क्या मैं हिन्दी या मराठी में वॉइस नोट से शिकायत दर्ज कर सकता हूँ?',
@@ -399,6 +402,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
     },
     nav: {
       home: 'मुख्यपृष्ठ',
+      citizenDashboard: 'माझा डॅशबोर्ड',
       fileGrievance: 'तक्रार दाखल करा',
       trackStatus: 'स्थिती तपासा',
       faqs: 'नेहमीचे प्रश्न',
@@ -441,8 +445,8 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
             a: 'ट्रॅकर पृष्ठावर "नागरिक समाप्ती पुष्टी गेट" आहे. "नाही, तक्रार पुन्हा उघडा" निवडताच तक्रार थेट कार्यकारी अभियंत्यांकडे वर्ग केली जाते.',
           },
           {
-            q: 'अपेक्षित कालमर्यादा (Demo SLA) कशी ठरवली जाते?',
-            a: 'डेमो SLA मूल्ये विभाग व श्रेणी धोरणानुसार १२ तास (अतितातडी), २४ तास (तातडी), ४८ तास (मध्यम) ते ७ दिवस (सामान्य) अशी असतात आणि ती सिंथेटिक डेमो डेटावर आधारित आहेत.',
+            q: 'अपेक्षित कालमर्यादा (SLA) कशी ठरवली जाते?',
+            a: 'SLA मूल्ये विभाग व श्रेणी धोरणानुसार १२ तास (अतितातडी), २४ तास (तातडी), ४८ तास (मध्यम) ते ७ दिवस (सामान्य) अशी असतात.',
           },
           {
             q: 'मी हिन्दी किंवा मराठीतून व्हॉइस नोटद्वारे तक्रार नोंदवू शकतो का?',

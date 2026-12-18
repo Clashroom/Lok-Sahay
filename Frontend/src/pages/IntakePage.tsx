@@ -8,6 +8,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { CIVIC_EASE, CIVIC_SPRING } from '../lib/motion';
 import {
   ChatBubbleLeftRightIcon,
   CheckIcon,
@@ -131,6 +133,7 @@ const ENABLE_THREE_STEP_FORM = false;
 
 export default function IntakePage() {
   const { language, t } = useApp();
+  const prefersReduced = useReducedMotion();
   const p2 = intakePhase2Copy[language];
   const [searchParams] = useSearchParams();
   const demoUnlockedByUrl = searchParams.get('demo') === '1';
@@ -1662,44 +1665,65 @@ export default function IntakePage() {
               </button>
             </div>
 
-            {otpSent && (
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <div className="flex-1">
-                  <label htmlFor={`${idPrefix}-otp-code`} className="sr-only">
-                    {p2.otpCodeLabel}
-                  </label>
-                  <input
-                    id={`${idPrefix}-otp-code`}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={otpInput}
-                    onChange={(e) => {
-                      setOtpInput(e.target.value);
-                      setOtpError(null);
-                    }}
-                    placeholder={p2.otpCodeLabel}
-                    className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545]"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleVerifyDemoOtp}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold whitespace-nowrap"
+            <AnimatePresence initial={false}>
+              {otpSent && (
+                <motion.div
+                  key={`${idPrefix}-otp-row`}
+                  initial={prefersReduced ? false : { opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
+                  transition={{ duration: 0.22, ease: CIVIC_EASE }}
+                  className="overflow-hidden"
                 >
-                  {p2.otpVerifyBtn}
-                </button>
-              </div>
-            )}
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <div className="flex-1">
+                      <label htmlFor={`${idPrefix}-otp-code`} className="sr-only">
+                        {p2.otpCodeLabel}
+                      </label>
+                      <input
+                        id={`${idPrefix}-otp-code`}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={otpInput}
+                        onChange={(e) => {
+                          setOtpInput(e.target.value);
+                          setOtpError(null);
+                        }}
+                        placeholder={p2.otpCodeLabel}
+                        className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleVerifyDemoOtp}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+                    >
+                      {p2.otpVerifyBtn}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-            {(otpError || stepErrors.otp) && (
-              <p role="alert" className="text-xs font-semibold text-red-700 flex items-center gap-1.5">
-                <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
-                <span>{otpError || stepErrors.otp}</span>
-              </p>
-            )}
+            <AnimatePresence initial={false}>
+              {(otpError || stepErrors.otp) && (
+                <motion.p
+                  key="otp-error-msg"
+                  role="alert"
+                  initial={prefersReduced ? false : { opacity: 0, y: -4, height: 0 }}
+                  animate={{ opacity: 1, y: 0, height: 'auto' }}
+                  exit={prefersReduced ? undefined : { opacity: 0, y: -4, height: 0 }}
+                  transition={{ duration: 0.18, ease: CIVIC_EASE }}
+                  className="overflow-hidden text-xs font-semibold text-red-700 flex items-center gap-1.5"
+                >
+                  <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+                  <span>{otpError || stepErrors.otp}</span>
+                </motion.p>
+              )}
+            </AnimatePresence>
             {demoOtp && (
-              <p className="text-xs font-bold text-[#0B2545]">Demo OTP: {demoOtp}</p>
+              <p className="text-xs font-bold text-[#0B2545]">OTP: {demoOtp}</p>
             )}
             <p className="text-xs text-slate-600">{p2.otpDemoHint}</p>
           </div>
@@ -1713,16 +1737,23 @@ export default function IntakePage() {
       <TopGovBar />
       <MainNavbar />
 
-      {showDraftSavedToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed top-24 right-6 z-50 bg-[#0B2545] text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 text-sm"
-        >
-          <CheckCircleGovIcon className="w-5 h-5 text-emerald-300 shrink-0" />
-          <span>{t.intake.draft.savedToast}</span>
-        </div>
-      )}
+      <AnimatePresence>
+        {showDraftSavedToast && (
+          <motion.div
+            key="draft-saved-toast"
+            role="status"
+            aria-live="polite"
+            initial={prefersReduced ? false : { opacity: 0, y: -12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={prefersReduced ? undefined : { opacity: 0, y: -10, scale: 0.96 }}
+            transition={CIVIC_SPRING}
+            className="fixed top-24 right-6 z-50 bg-[#0B2545] text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 text-sm"
+          >
+            <CheckCircleGovIcon className="w-5 h-5 text-emerald-300 shrink-0" />
+            <span>{t.intake.draft.savedToast}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <main
         id="main-content"
@@ -1816,25 +1847,36 @@ export default function IntakePage() {
         </div>
 
         {/* Restored Draft Banner */}
-        {draftRestored && (
-          <div
-            role="status"
-            className="mb-6 px-4 sm:px-6 py-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-950"
-          >
-            <span className="flex items-center gap-2 font-semibold">
-              <DocumentGovIcon className="w-4 h-4 text-amber-800 shrink-0" />
-              <span>{t.intake.draft.restoredBanner}</span>
-            </span>
-            <button
-              type="button"
-              onClick={handleDiscardDraft}
-              className="min-h-[44px] inline-flex items-center gap-1.5 text-amber-900 hover:text-red-700 font-bold underline underline-offset-2 self-start sm:self-auto whitespace-nowrap"
+        <AnimatePresence initial={false}>
+          {draftRestored && (
+            <motion.div
+              key="draft-restored-banner"
+              initial={prefersReduced ? false : { opacity: 0, height: 0, y: -6 }}
+              animate={{ opacity: 1, height: 'auto', y: 0 }}
+              exit={prefersReduced ? undefined : { opacity: 0, height: 0, y: -4 }}
+              transition={{ duration: 0.22, ease: CIVIC_EASE }}
+              className="overflow-hidden mb-6"
             >
-              <TrashIcon className="w-4 h-4" />
-              <span>{t.intake.draft.discardBtn}</span>
-            </button>
-          </div>
-        )}
+              <div
+                role="status"
+                className="px-4 sm:px-6 py-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-950"
+              >
+                <span className="flex items-center gap-2 font-semibold">
+                  <DocumentGovIcon className="w-4 h-4 text-amber-800 shrink-0" />
+                  <span>{t.intake.draft.restoredBanner}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDiscardDraft}
+                  className="min-h-[44px] inline-flex items-center gap-1.5 text-amber-900 hover:text-red-700 font-bold underline underline-offset-2 self-start sm:self-auto whitespace-nowrap cursor-pointer"
+                >
+                  <TrashIcon className="w-4 h-4" />
+                  <span>{t.intake.draft.discardBtn}</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* 3:2 Horizontal Split */}
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
@@ -1904,66 +1946,86 @@ export default function IntakePage() {
                     aria-label={p2.chatTabLabel}
                     className="min-h-[220px] max-h-[300px] p-5 sm:p-6 space-y-4 overflow-y-auto bg-[#F8FAFC]"
                   >
-                    {effectiveChatMessages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className={`flex ${
-                          msg.sender === 'citizen' ? 'justify-end' : 'justify-start'
-                        }`}
-                      >
-                        <div
-                          className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                            msg.sender === 'citizen'
-                              ? 'bg-[#0B2545] text-white rounded-br-xs'
-                              : 'bg-white border border-slate-300 text-slate-800 rounded-bl-xs shadow-2xs'
+                    <AnimatePresence initial={false}>
+                      {effectiveChatMessages.map((msg) => (
+                        <motion.div
+                          key={msg.id}
+                          initial={prefersReduced ? false : { opacity: 0, y: 8, scale: 0.985 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          transition={CIVIC_SPRING}
+                          className={`flex ${
+                            msg.sender === 'citizen' ? 'justify-end' : 'justify-start'
                           }`}
                         >
-                          <p className="whitespace-pre-line">{msg.text}</p>
                           <div
-                            className={`mt-1.5 flex items-center gap-2 text-xs ${
-                              msg.sender === 'citizen' ? 'text-slate-300' : 'text-slate-500'
+                            className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                              msg.sender === 'citizen'
+                                ? 'bg-[#0B2545] text-white rounded-br-xs'
+                                : 'bg-white border border-slate-300 text-slate-800 rounded-bl-xs shadow-2xs'
                             }`}
                           >
-                            {msg.timestamp && <span>{msg.timestamp}</span>}
-                            {msg.hadPiiMasked && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-semibold">
-                                PII masked
+                            <p className="whitespace-pre-line">{msg.text}</p>
+                            <div
+                              className={`mt-1.5 flex items-center gap-2 text-xs ${
+                                msg.sender === 'citizen' ? 'text-slate-300' : 'text-slate-500'
+                              }`}
+                            >
+                              {msg.timestamp && <span>{msg.timestamp}</span>}
+                              {msg.hadPiiMasked && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 font-semibold">
+                                  PII masked
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </motion.div>
+                      ))}
+
+                      {chatSafetyFlagged && (
+                        <motion.p
+                          key="chat-safety-flagged"
+                          role="status"
+                          initial={prefersReduced ? false : { opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
+                          transition={{ duration: 0.18, ease: CIVIC_EASE }}
+                          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950"
+                        >
+                          This message needs staff review. The chat cannot change routing or close a case.
+                        </motion.p>
+                      )}
+
+                      {chatThinking && (
+                        <motion.div
+                          key="chat-thinking-indicator"
+                          initial={prefersReduced ? false : { opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
+                          transition={{ duration: 0.18, ease: CIVIC_EASE }}
+                          className="flex justify-start"
+                        >
+                          <div className="bg-white border border-slate-300 rounded-2xl rounded-bl-xs px-4 py-3 text-xs sm:text-sm text-slate-700 space-y-2 shadow-2xs">
+                            <div className="flex items-center gap-2">
+                              <span className="inline-flex gap-1" aria-hidden="true">
+                                <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse" />
+                                <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse [animation-delay:120ms]" />
+                                <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse [animation-delay:240ms]" />
                               </span>
+                              <span className="font-medium">{p2.chatThinking}</span>
+                            </div>
+                            {chatFallbackVisible && (
+                              <button
+                                type="button"
+                                onClick={() => setMode('form')}
+                                className="text-xs font-bold text-[#C2410C] underline underline-offset-2"
+                              >
+                                {p2.chatFallbackLink}
+                              </button>
                             )}
                           </div>
-                        </div>
-                      </div>
-                    ))}
-
-                    {chatSafetyFlagged && (
-                      <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
-                        This message needs staff review. The chat cannot change routing or close a case.
-                      </p>
-                    )}
-
-                    {chatThinking && (
-                      <div className="flex justify-start">
-                        <div className="bg-white border border-slate-300 rounded-2xl rounded-bl-xs px-4 py-3 text-xs sm:text-sm text-slate-700 space-y-2 shadow-2xs">
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex gap-1" aria-hidden="true">
-                              <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse" />
-                              <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse [animation-delay:120ms]" />
-                              <span className="w-2 h-2 rounded-full bg-[#C2410C] animate-pulse [animation-delay:240ms]" />
-                            </span>
-                            <span className="font-medium">{p2.chatThinking}</span>
-                          </div>
-                          {chatFallbackVisible && (
-                            <button
-                              type="button"
-                              onClick={() => setMode('form')}
-                              className="text-xs font-bold text-[#C2410C] underline underline-offset-2"
-                            >
-                              {p2.chatFallbackLink}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
 
                     {/* Quick-reply chips for missing locality / urgency / jump to draft */}
                     {!chatThinking && (
@@ -2022,11 +2084,22 @@ export default function IntakePage() {
 
                   {/* Chat Composer + Voice Drawer */}
                   <div className="p-4 sm:p-5 border-t border-slate-300 bg-white">
-                    {chatVoiceOpen && (
-                      <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                        {renderVoiceRecorderPanel()}
-                      </div>
-                    )}
+                    <AnimatePresence initial={false}>
+                      {chatVoiceOpen && (
+                        <motion.div
+                          key="chat-voice-drawer"
+                          initial={prefersReduced ? false : { opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
+                          transition={{ duration: 0.22, ease: CIVIC_EASE }}
+                          className="overflow-hidden"
+                        >
+                          <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                            {renderVoiceRecorderPanel()}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -2135,36 +2208,63 @@ export default function IntakePage() {
                     </label>
                   </div>
 
-                  {attachmentError && (
-                    <p role="alert" className="text-xs font-semibold text-red-700 flex items-center gap-1.5">
-                      <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
-                      <span>{attachmentError}</span>
-                    </p>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {attachmentError && (
+                      <motion.p
+                        key="attachment-error-msg"
+                        role="alert"
+                        initial={prefersReduced ? false : { opacity: 0, y: -4, height: 0 }}
+                        animate={{ opacity: 1, y: 0, height: 'auto' }}
+                        exit={prefersReduced ? undefined : { opacity: 0, y: -4, height: 0 }}
+                        transition={{ duration: 0.18, ease: CIVIC_EASE }}
+                        className="overflow-hidden text-xs font-semibold text-red-700 flex items-center gap-1.5"
+                      >
+                        <ExclamationCircleIcon className="w-4 h-4 shrink-0" />
+                        <span>{attachmentError}</span>
+                      </motion.p>
+                    )}
+                  </AnimatePresence>
 
-                  {state.attachmentNames.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <span className="text-xs font-semibold text-slate-600">
-                        {state.attachmentNames.length} {t.intake.attachments.selectedCountLabel}:
-                      </span>
-                      {state.attachmentNames.map((fileName) => (
-                        <span
-                          key={fileName}
-                          className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-xs font-medium text-slate-800"
-                        >
-                          <span className="max-w-[180px] truncate">{fileName}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveAttachment(fileName)}
-                            aria-label={`${t.intake.attachments.removeBtn} ${fileName}`}
-                            className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded hover:bg-slate-200 text-slate-600 hover:text-red-700"
-                          >
-                            <XMarkIcon className="w-3.5 h-3.5" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {state.attachmentNames.length > 0 && (
+                      <motion.div
+                        key="attachments-list"
+                        initial={prefersReduced ? false : { opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={prefersReduced ? undefined : { opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2, ease: CIVIC_EASE }}
+                        className="overflow-hidden"
+                      >
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <span className="text-xs font-semibold text-slate-600">
+                            {state.attachmentNames.length} {t.intake.attachments.selectedCountLabel}:
+                          </span>
+                          <AnimatePresence initial={false}>
+                            {state.attachmentNames.map((fileName) => (
+                              <motion.span
+                                key={fileName}
+                                initial={prefersReduced ? false : { opacity: 0, scale: 0.9 }}
+                                animate={{ opacity: 1, scale: 1 }}
+                                exit={prefersReduced ? undefined : { opacity: 0, scale: 0.85 }}
+                                transition={CIVIC_SPRING}
+                                className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-xs font-medium text-slate-800"
+                              >
+                                <span className="max-w-[180px] truncate">{fileName}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveAttachment(fileName)}
+                                  aria-label={`${t.intake.attachments.removeBtn} ${fileName}`}
+                                  className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded hover:bg-slate-200 text-slate-600 hover:text-red-700 cursor-pointer"
+                                >
+                                  <XMarkIcon className="w-3.5 h-3.5" />
+                                </button>
+                              </motion.span>
+                            ))}
+                          </AnimatePresence>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </section>
               </div>
             )}
@@ -2837,15 +2937,24 @@ export default function IntakePage() {
                     <p className="text-xs text-slate-600">{p2.draftCardSubtitle}</p>
                   </div>
 
-                  {hasValidationErrors && (
-                    <div
-                      role="alert"
-                      className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs font-semibold flex items-center gap-2"
-                    >
-                      <ExclamationCircleIcon className="w-4 h-4 text-red-700 shrink-0" />
-                      <span>{t.intake.validation.validationBanner}</span>
-                    </div>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {hasValidationErrors && (
+                      <motion.div
+                        key="chat-validation-banner"
+                        role="alert"
+                        initial={prefersReduced ? false : { opacity: 0, height: 0, y: -4 }}
+                        animate={{ opacity: 1, height: 'auto', y: 0 }}
+                        exit={prefersReduced ? undefined : { opacity: 0, height: 0, y: -4 }}
+                        transition={{ duration: 0.2, ease: CIVIC_EASE }}
+                        className="overflow-hidden"
+                      >
+                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs font-semibold flex items-center gap-2">
+                          <ExclamationCircleIcon className="w-4 h-4 text-red-700 shrink-0" />
+                          <span>{t.intake.validation.validationBanner}</span>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
                   {/* Category Master (30 rows) + Nanded Location */}
                   {renderCategoryMasterFields('chat')}
@@ -3011,38 +3120,49 @@ export default function IntakePage() {
           )}
         </div>
 
-        {(demoUnlockedByUrl || showDemoPanel) && (
-          <div className="mt-4 rounded-2xl border border-slate-300 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <h3 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
-                {t.intake.sidebar.demoTitle}
-              </h3>
-              <span className="text-xs font-semibold text-slate-600">
-                {t.intake.sidebar.demoBadge}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {QUICK_DEMO_SCENARIOS.map((scenario) => (
-                <button
-                  key={scenario.id}
-                  type="button"
-                  onClick={() => {
-                    applySampleScenario(scenario);
-                    setStepErrors({});
-                  }}
-                  className="min-h-[44px] w-full text-left rounded-xl border border-slate-300 p-3 hover:border-[#C2410C] hover:bg-orange-50/40 transition-colors group cursor-pointer"
-                >
-                  <span className="block text-xs font-bold text-slate-800 group-hover:text-[#0B2545]">
-                    {t.intake.sidebar[scenario.titleKey]}
+        <AnimatePresence initial={false}>
+          {(demoUnlockedByUrl || showDemoPanel) && (
+            <motion.div
+              key="intake-sample-scenarios"
+              initial={prefersReduced ? false : { opacity: 0, height: 0, y: 8 }}
+              animate={{ opacity: 1, height: 'auto', y: 0 }}
+              exit={prefersReduced ? undefined : { opacity: 0, height: 0, y: 6 }}
+              transition={{ duration: 0.24, ease: CIVIC_EASE }}
+              className="overflow-hidden"
+            >
+              <div className="mt-4 rounded-2xl border border-slate-300 bg-white p-4 shadow-xs">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h3 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
+                    {t.intake.sidebar.demoTitle}
+                  </h3>
+                  <span className="text-xs font-semibold text-slate-600">
+                    {t.intake.sidebar.demoBadge}
                   </span>
-                  <span className="block text-xs text-slate-600 mt-1">
-                    {scenario.taluka} · {scenario.locality}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {QUICK_DEMO_SCENARIOS.map((scenario) => (
+                    <button
+                      key={scenario.id}
+                      type="button"
+                      onClick={() => {
+                        applySampleScenario(scenario);
+                        setStepErrors({});
+                      }}
+                      className="min-h-[44px] w-full text-left rounded-xl border border-slate-300 p-3 hover:border-[#C2410C] hover:bg-orange-50/40 transition-colors group cursor-pointer"
+                    >
+                      <span className="block text-xs font-bold text-slate-800 group-hover:text-[#0B2545]">
+                        {t.intake.sidebar[scenario.titleKey]}
+                      </span>
+                      <span className="block text-xs text-slate-600 mt-1">
+                        {scenario.taluka} · {scenario.locality}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
 
       <BottomFooterStrip />
@@ -3072,99 +3192,110 @@ export default function IntakePage() {
       {/* ========================================================
           SUBMISSION SUCCESS MODAL (Focus-trapped & Escape-dismissible)
          ======================================================== */}
-      {submissionSuccess && submittedRecord && (
-        <div
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              handleFileAnother();
-            }
-          }}
-        >
-          <div
-            ref={successModalRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="success-modal-title"
-            tabIndex={-1}
-            className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-300 text-center space-y-4 focus:outline-none"
+      <AnimatePresence>
+        {submissionSuccess && submittedRecord && (
+          <motion.div
+            key="intake-success-backdrop"
+            initial={prefersReduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={prefersReduced ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.2, ease: CIVIC_EASE }}
+            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                handleFileAnother();
+              }
+            }}
           >
-            <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center">
-              <CheckCircleGovIcon className="w-7 h-7" />
-            </div>
+            <motion.div
+              ref={successModalRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="success-modal-title"
+              tabIndex={-1}
+              initial={prefersReduced ? false : { opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={prefersReduced ? undefined : { opacity: 0, scale: 0.96, y: 10 }}
+              transition={CIVIC_SPRING}
+              className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-300 text-center space-y-4 focus:outline-none"
+            >
+              <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center">
+                <CheckCircleGovIcon className="w-7 h-7" />
+              </div>
 
-            <div>
-              <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                {t.intake.successModal.badge}
-              </span>
-              <h3 id="success-modal-title" className="text-xl font-extrabold text-[#0B2545] mt-2.5">
-                {t.intake.successModal.title}
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
-                {t.intake.successModal.subtitlePrefix}{' '}
-                {submittedCategoryRow
-                  ? getLocalizedDept(submittedCategoryRow.responsible_department_id, language)
-                  : submittedRecord.district}{' '}
-                {t.intake.successModal.subtitleSuffix}
-              </p>
-            </div>
+              <div>
+                <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  {t.intake.successModal.badge}
+                </span>
+                <h3 id="success-modal-title" className="text-xl font-extrabold text-[#0B2545] mt-2.5">
+                  {t.intake.successModal.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
+                  {t.intake.successModal.subtitlePrefix}{' '}
+                  {submittedCategoryRow
+                    ? getLocalizedDept(submittedCategoryRow.responsible_department_id, language)
+                    : submittedRecord.district}{' '}
+                  {t.intake.successModal.subtitleSuffix}
+                </p>
+              </div>
 
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
-              <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider block">
-                {t.intake.successModal.ticketLabel}
-              </span>
-              <span className="text-2xl font-mono font-black text-[#0B2545] tracking-wider tabular-nums block select-all">
-                {submittedRecord.id}
-              </span>
-              <div className="flex items-center justify-center pt-1">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
+                <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider block">
+                  {t.intake.successModal.ticketLabel}
+                </span>
+                <span className="text-2xl font-mono font-black text-[#0B2545] tracking-wider tabular-nums block select-all">
+                  {submittedRecord.id}
+                </span>
+                <div className="flex items-center justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyTicket()}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-[#0B2545] transition-colors cursor-pointer"
+                  >
+                    {copiedTicket ? (
+                      <>
+                        <ClipboardDocumentCheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <span className="text-emerald-800">
+                          {t.intake.successModal.copiedTicketBtn}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardDocumentIcon className="w-4 h-4 text-slate-600 shrink-0" />
+                        <span>{t.intake.successModal.copyTicketBtn}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <span className="text-xs text-emerald-800 font-semibold block">
+                  {t.intake.successModal.targetLabel}:{' '}
+                  {submittedCategoryRow
+                    ? `${submittedCategoryRow.sla_days} ${p2.slaUnitDays} (${p2.demoSlaLabel})`
+                    : submittedUrgencyInfo.sla}
+                </span>
+              </div>
+
+              <div className="pt-2 flex flex-col sm:flex-row items-center gap-2.5">
+                <Link
+                  to={`/tracker?id=${submittedRecord.id}`}
+                  className="min-h-[44px] w-full sm:flex-1 py-2.5 px-4 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white font-semibold text-sm shadow-xs transition-all flex items-center justify-center gap-2"
+                >
+                  <span>{t.intake.successModal.trackBtn}</span>
+                  <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
+                </Link>
+
                 <button
                   type="button"
-                  onClick={() => void handleCopyTicket()}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-[#0B2545] transition-colors"
+                  onClick={handleFileAnother}
+                  className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  {copiedTicket ? (
-                    <>
-                      <ClipboardDocumentCheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
-                      <span className="text-emerald-800">
-                        {t.intake.successModal.copiedTicketBtn}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <ClipboardDocumentIcon className="w-4 h-4 text-slate-600 shrink-0" />
-                      <span>{t.intake.successModal.copyTicketBtn}</span>
-                    </>
-                  )}
+                  {t.intake.successModal.fileAnotherBtn}
                 </button>
               </div>
-              <span className="text-xs text-emerald-800 font-semibold block">
-                {t.intake.successModal.targetLabel}:{' '}
-                {submittedCategoryRow
-                  ? `${submittedCategoryRow.sla_days} ${p2.slaUnitDays} (${p2.demoSlaLabel})`
-                  : submittedUrgencyInfo.sla}
-              </span>
-            </div>
-
-            <div className="pt-2 flex flex-col sm:flex-row items-center gap-2.5">
-              <Link
-                to={`/tracker?id=${submittedRecord.id}`}
-                className="min-h-[44px] w-full sm:flex-1 py-2.5 px-4 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white font-semibold text-sm shadow-xs transition-all flex items-center justify-center gap-2"
-              >
-                <span>{t.intake.successModal.trackBtn}</span>
-                <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
-              </Link>
-
-              <button
-                type="button"
-                onClick={handleFileAnother}
-                className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors whitespace-nowrap"
-              >
-                {t.intake.successModal.fileAnotherBtn}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
