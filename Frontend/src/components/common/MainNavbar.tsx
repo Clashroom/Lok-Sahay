@@ -111,18 +111,18 @@ export default function MainNavbar() {
           onClick={() => setUserMenuOpen((prev) => !prev)}
           aria-expanded={userMenuOpen}
           aria-haspopup="menu"
-          className={`min-h-[44px] flex items-center space-x-1.5 rounded-full font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+          className={`min-h-[40px] sm:min-h-[44px] flex items-center space-x-1.5 rounded-full font-semibold transition-colors whitespace-nowrap cursor-pointer ${
             isStaff
               ? 'bg-[#0B2545] text-white hover:bg-[#16355C] shadow-sm'
               : 'bg-white border-[1.5px] border-[#0B2545] text-[#0B2545] hover:border-[#C2410C] shadow-xs'
-          } ${compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'}`}
+          } ${compact ? 'px-2.5 sm:px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'}`}
         >
           {isStaff ? (
             <ShieldCheckIcon className="w-4 h-4 text-orange-300 shrink-0" aria-hidden="true" />
           ) : (
             <UserGovIcon className="w-4 h-4 text-[#0B2545] shrink-0" />
           )}
-          <span className={isStaff ? '' : 'max-w-[120px] truncate'}>
+          <span className={isStaff ? '' : compact ? 'max-w-[82px] sm:max-w-[120px] truncate' : 'max-w-[120px] truncate'}>
             {isStaff ? officerDeskLabel : session?.display_name || t.nav.citizenDashboard}
           </span>
           <ChevronDownIcon
@@ -146,7 +146,7 @@ export default function MainNavbar() {
                   : { ...CIVIC_SPRING, opacity: { duration: 0.12, ease: 'easeOut' } }
               }
               style={{ transformOrigin: 'top right' }}
-              className="absolute right-0 mt-1.5 w-60 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50 text-sm overflow-hidden"
+              className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-1.5rem)] rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50 text-sm overflow-hidden"
             >
               <motion.div
                 initial={prefersReduced ? false : { scaleX: 0 }}
@@ -208,23 +208,23 @@ export default function MainNavbar() {
   return (
     <>
       <header className="bg-white border-y-4 border-[#C2410C] sticky top-0 z-40 shadow-[0_2px_4px_rgba(0,0,0,0.03)] shrink-0 w-full">
-        <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 h-16 sm:h-18 lg:h-20 flex items-center justify-between gap-2">
+        <div className="w-full px-3 sm:px-6 lg:px-10 xl:px-12 h-15 sm:h-18 lg:h-20 flex items-center justify-between gap-2">
           {/* Brand: Lok Sahay Icon + Vertical Divider + Lok Sahay Wordmark */}
           <Link
             to="/"
-            className="min-h-[44px] flex items-center space-x-2.5 sm:space-x-4 shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2545]/40 rounded-lg py-0.5"
+            className="min-h-[44px] min-w-0 flex items-center space-x-2 sm:space-x-4 shrink focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2545]/40 rounded-lg py-0.5 overflow-hidden"
             aria-label={`${t.common.portalName} - ${t.nav.home}`}
           >
             <img
               src={lokSahayIcon}
               alt="Lok Sahay Icon"
-              className="h-10 sm:h-12 lg:h-14 w-auto object-contain py-0.5"
+              className="h-8 sm:h-12 lg:h-14 w-auto object-contain py-0.5 shrink-0"
             />
-            <div className="h-7 sm:h-9 w-[1px] bg-slate-300" aria-hidden="true" />
+            <div className="h-6 sm:h-9 w-[1px] bg-slate-300 shrink-0" aria-hidden="true" />
             <img
               src={lokSahayWordmark}
               alt="Lok Sahay - Aapli Samasya, Aamcha Prayas"
-              className="h-7 sm:h-9 lg:h-11 w-auto object-contain"
+              className="h-5 sm:h-9 lg:h-11 max-w-[112px] sm:max-w-none w-auto object-contain"
             />
           </Link>
 
@@ -269,7 +269,7 @@ export default function MainNavbar() {
           </nav>
 
           {/* Mobile Controls */}
-          <div className="lg:hidden flex items-center space-x-2 shrink-0">
+          <div className="lg:hidden flex items-center space-x-1.5 sm:space-x-2 shrink-0">
             {isStaffSession ? (
               renderUserMenu('staff', true)
             ) : isCitizenSession ? (
@@ -278,7 +278,7 @@ export default function MainNavbar() {
               <button
                 type="button"
                 onClick={() => openModal('login')}
-                className="group min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[12px] bg-white border-[1.5px] border-[#0B2545] hover:border-[#C2410C] hover:bg-orange-50/40 text-[#0B2545] font-semibold text-xs shadow-xs active:scale-[0.98] transition-[border-color,background-color,transform] duration-[260ms] ease-in-out cursor-pointer"
+                className="group min-h-[40px] sm:min-h-[44px] min-w-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-[12px] bg-white border-[1.5px] border-[#0B2545] hover:border-[#C2410C] hover:bg-orange-50/40 text-[#0B2545] font-semibold text-xs shadow-xs active:scale-[0.98] transition-[border-color,background-color,transform] duration-[260ms] ease-in-out cursor-pointer"
               >
                 <UserGovIcon className="w-4 h-4 text-[#0B2545] group-hover:text-[#C2410C] shrink-0 transition-colors duration-[260ms] ease-in-out" />
                 <span>{t.nav.login}</span>

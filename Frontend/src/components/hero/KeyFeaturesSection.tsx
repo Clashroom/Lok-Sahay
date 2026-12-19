@@ -98,14 +98,14 @@ export default function KeyFeaturesSection({ embedded = false }: KeyFeaturesSect
             whileInView={{ scaleX: 1 }}
             viewport={CIVIC_VIEWPORT}
             transition={{ duration: 0.6, ease: CIVIC_EASE }}
-            className="h-[1px] bg-slate-300 w-16 sm:w-28 md:w-36 rounded-full origin-right"
+            className="h-[1px] bg-slate-300 w-6 sm:w-28 md:w-36 rounded-full origin-right shrink-0"
           />
           <motion.h2
             initial={prefersReduced ? false : { y: 6 }}
             whileInView={{ y: 0 }}
             viewport={CIVIC_VIEWPORT}
             transition={{ duration: 0.45, ease: CIVIC_EASE }}
-            className="mx-3.5 sm:mx-5 text-2xl sm:text-3xl font-bold tracking-tight text-[#0B2545] text-center"
+            className="mx-2.5 sm:mx-5 text-xl sm:text-3xl font-bold tracking-tight text-[#0B2545] text-center"
           >
             {hero.keyFeaturesTitle}
           </motion.h2>
@@ -114,7 +114,7 @@ export default function KeyFeaturesSection({ embedded = false }: KeyFeaturesSect
             whileInView={{ scaleX: 1 }}
             viewport={CIVIC_VIEWPORT}
             transition={{ duration: 0.6, ease: CIVIC_EASE }}
-            className="h-[1px] bg-slate-300 w-16 sm:w-28 md:w-36 rounded-full origin-left"
+            className="h-[1px] bg-slate-300 w-6 sm:w-28 md:w-36 rounded-full origin-left shrink-0"
           />
         </div>
 

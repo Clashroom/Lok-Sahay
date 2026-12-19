@@ -309,7 +309,7 @@ export function FeatureSection({
                 animate="center"
                 exit="exit"
                 transition={{ duration: 0.3, ease: EASE_OUT }}
-                className="absolute inset-0"
+                className="h-full"
               >
                 {current.visual}
               </motion.div>

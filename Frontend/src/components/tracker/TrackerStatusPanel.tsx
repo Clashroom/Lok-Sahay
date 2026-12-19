@@ -88,7 +88,7 @@ export default function TrackerStatusPanel({
       layout={!prefersReduced}
       transition={CIVIC_SPRING}
       aria-labelledby="grievance-tracker-heading"
-      className="relative overflow-hidden bg-white rounded-2xl border border-slate-300 shadow-xs p-5 sm:p-6 space-y-4"
+      className="relative overflow-hidden bg-white rounded-2xl border border-slate-300 shadow-xs p-4 sm:p-6 space-y-4"
     >
       {activeRecord && (
         <motion.div
@@ -238,39 +238,39 @@ export default function TrackerStatusPanel({
             </div>
 
             {/* Verified Factual Stats Row (labels aligned on one line, values on another) */}
-            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-3 pt-3 border-t border-slate-200">
-              <div className="flex flex-col justify-between gap-1">
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 sm:gap-x-5 gap-y-3 pt-3 border-t border-slate-200">
+              <div className="flex flex-col justify-between gap-1 min-w-0">
                 <dt className="text-[11px] font-medium text-slate-500 leading-tight">
                   {extra.statsIdLabel}
                 </dt>
-                <dd className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-[#0B2545] whitespace-nowrap">
+                <dd className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-[#0B2545] break-words">
                   {activeRecord.grievance_id}
                 </dd>
               </div>
 
-              <div className="flex flex-col justify-between gap-1">
+              <div className="flex flex-col justify-between gap-1 min-w-0">
                 <dt className="text-[11px] font-medium text-slate-500 leading-tight">
                   {extra.statsRemainingLabel}
                 </dt>
-                <dd className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-slate-900 whitespace-nowrap">
+                <dd className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-slate-900 break-words">
                   {formatRemainingText(activeRecord.status, metrics.daysRemaining, extra)}
                 </dd>
               </div>
 
-              <div className="flex flex-col justify-between gap-1">
+              <div className="flex flex-col justify-between gap-1 min-w-0">
                 <dt className="text-[11px] font-medium text-slate-500 leading-tight">
                   {extra.statsUpdatesLabel}
                 </dt>
-                <dd className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-slate-900 whitespace-nowrap">
+                <dd className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-slate-900 break-words">
                   {metrics.completedUpdates}/{metrics.totalUpdates}
                 </dd>
               </div>
 
-              <div className="flex flex-col justify-between gap-1">
+              <div className="flex flex-col justify-between gap-1 min-w-0">
                 <dt className="text-[11px] font-medium text-slate-500 leading-tight">
                   {extra.lastUpdatedLabel}
                 </dt>
-                <dd className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-slate-900 whitespace-nowrap">
+                <dd className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-slate-900 break-words">
                   {getLocalizedTime(metrics.lastUpdatedRaw, language)}
                 </dd>
               </div>

@@ -6,7 +6,6 @@ import TopGovBar from '../components/common/TopGovBar';
 import MainNavbar from '../components/common/MainNavbar';
 import BottomFooterStrip from '../components/common/BottomFooterStrip';
 import LanguageChoiceModal from '../components/common/LanguageChoiceModal';
-import { ENABLE_BACKEND_API } from '../config/siteConfig';
 import { useApp } from '../context/AppContext';
 import { TRACKER_SETTINGS } from '../config/trackerConfig';
 import { getAllGrievances, getLocalizedDept } from '../services/grievanceStore';
@@ -21,7 +20,6 @@ import {
 } from '../services/dataRepo';
 import type { CaseStatus, HistoryCaseRow } from '../types/domain';
 import { SkeletonCard } from '../components/shared/Skeleton';
-import { getSession } from '../services/authSession';
 import TrackerSidebar from '../components/tracker/TrackerSidebar';
 import TrackerStatusPanel from '../components/tracker/TrackerStatusPanel';
 import TrackerFeedbackCard from '../components/tracker/TrackerFeedbackCard';
@@ -53,21 +51,6 @@ function TrackerContent({
   const [emptySubmitted, setEmptySubmitted] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [storeVersion, setStoreVersion] = useState<number>(0);
-  const [phoneGrievances, setPhoneGrievances] = useState<Array<{ id: string; status: string; submittedAt: string; categoryId: string }>>([]);
-
-  useEffect(() => {
-    const session = getSession();
-    if (!ENABLE_BACKEND_API || !session || session.role !== 'citizen') {
-      setPhoneGrievances([]);
-      return;
-    }
-    void fetch('/api/citizen/grievances', { credentials: 'same-origin' })
-      .then(async (response) => response.ok ? response.json() : null)
-      .then((payload: { data?: { grievances?: Array<{ id: string; status: string; submittedAt: string; categoryId: string }> } } | null) => {
-        setPhoneGrievances(payload?.data?.grievances ?? []);
-      })
-      .catch(() => setPhoneGrievances([]));
-  }, []);
 
   const quickChips = useMemo<HistoryCaseRow[]>(() => {
     void storeVersion;
@@ -262,31 +245,8 @@ function TrackerContent({
   return (
     <main
       id="main-content"
-      className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 xl:px-12 py-6 sm:py-8 space-y-6 flex-1"
+      className="w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-10 xl:px-12 py-5 sm:py-8 space-y-5 sm:space-y-6 flex-1"
     >
-      {getSession()?.role === 'citizen' && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-label="My grievances">
-          <h2 className="text-sm font-bold text-[#0B2545]">My grievances for this phone number</h2>
-          {phoneGrievances.length > 0 ? (
-            <div className="mt-3 grid gap-2">
-              {phoneGrievances.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onNavigateTicket(item.id)}
-                  className="min-h-[44px] w-full text-left rounded-lg border border-slate-200 px-3.5 py-2 hover:bg-slate-50"
-                >
-                  <span className="block text-xs font-bold text-[#0B2545]">{item.id}</span>
-                  <span className="block text-xs text-slate-600">{item.status} • {item.categoryId}</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-2 text-xs text-slate-600">No database-linked grievances found.</p>
-          )}
-        </section>
-      )}
-
       {/* Two-Column Skeleton Layout with smooth idle-to-selected morph */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start">
         {/* Left Column: Grievance Summary, Assigned Unit, Grievant Info */}
@@ -419,12 +379,12 @@ function TrackerContent({
       {quickChips.length > 0 && (
         <section
           aria-label="Demo cases"
-          className="border-t border-slate-200 pt-5 flex flex-wrap items-center justify-between gap-3 text-xs"
+          className="border-t border-slate-200 pt-4 sm:pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs"
         >
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
             Demo Cases:
           </span>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-4 sm:gap-x-5 gap-y-1.5">
             {quickChips.map((item) => {
               const isSelected = activeRecord?.grievance_id === item.grievance_id;
               return (

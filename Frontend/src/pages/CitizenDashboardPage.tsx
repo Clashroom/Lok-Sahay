@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   FileSearch,
   Lock,
+  MapPin,
   Plus,
   RefreshCw,
   Search,
@@ -27,7 +28,7 @@ import { useApp } from '../context/AppContext';
 import { ENABLE_BACKEND_API } from '../config/siteConfig';
 import { LANDING_ROUTES } from '../config/landingConfig';
 import { CIVIC_EASE, CIVIC_SPRING } from '../lib/motion';
-import { getSession, subscribeSession } from '../services/authSession';
+import { CITIZEN_PREVIEW_ACCOUNTS, getSession, subscribeSession } from '../services/authSession';
 import {
   getCaseById,
   getCategoryById,
@@ -61,7 +62,7 @@ function getStageIndex(status: CaseStatus): number {
 }
 
 export default function CitizenDashboardPage() {
-  const { language, t, openModal } = useApp();
+  const { language, t } = useApp();
   const cs = CITIZEN_DASHBOARD_STRINGS[language];
   const trackerExtra = TRACKER_STRINGS[language];
   const prefersReduced = useReducedMotion();
@@ -76,6 +77,20 @@ export default function CitizenDashboardPage() {
   const [ratingScore, setRatingScore] = useState<number>(8);
   const [ratingSavedId, setRatingSavedId] = useState<string | null>(null);
   const [backendIds, setBackendIds] = useState<string[]>([]);
+  const inspectorRef = useRef<HTMLElement>(null);
+
+  const selectCaseWithScroll = (grievanceId: string | null) => {
+    setSelectedId(grievanceId);
+    setReopenOpen(false);
+    if (grievanceId && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      window.requestAnimationFrame(() => {
+        inspectorRef.current?.scrollIntoView({
+          behavior: prefersReduced ? 'auto' : 'smooth',
+          block: 'start',
+        });
+      });
+    }
+  };
 
   useEffect(() => {
     document.title = `${cs.pageTitle} | ${t.common.portalName}`;
@@ -264,6 +279,44 @@ export default function CitizenDashboardPage() {
 
   const isCitizenSignedIn = Boolean(session?.authenticated && session.role === 'citizen');
 
+  const citizenProfile = useMemo(() => {
+    const rawName = (session?.display_name ?? '').trim();
+    const parenMatch = rawName.match(/^(.*?)\s*\((\d{4,10})\)\s*$/);
+    const extractedPhone = parenMatch?.[2] ?? '';
+    const cleanName = (parenMatch?.[1] ?? rawName) || cs.headingDefault;
+
+    const previewAcct =
+      CITIZEN_PREVIEW_ACCOUNTS.find(
+        (acct) =>
+          (extractedPhone && acct.mobile === extractedPhone) ||
+          (session?.ticket_ref && acct.ticketRef === session.ticket_ref) ||
+          cleanName.toLowerCase().includes(acct.display_name.toLowerCase()),
+      ) ?? CITIZEN_PREVIEW_ACCOUNTS[0];
+
+    const digits = extractedPhone || previewAcct?.mobile || '';
+    const mobileMasked =
+      session?.mobile_masked ??
+      (digits.length >= 4 ? `XXXXXX${digits.slice(-4)}` : previewAcct?.mobileMasked ?? 'XXXXXX3210');
+
+    const aadhaarMasked =
+      session?.aadhaar_masked ?? previewAcct?.aadhaarMasked ?? 'XXXX-XXXX-4812';
+
+    const primaryCase = workspaceCases[0];
+    const area = primaryCase?.broad_location_locality || previewAcct?.area || 'Vazirabad';
+    const taluka = primaryCase?.broad_location_taluka || previewAcct?.taluka || 'Nanded';
+    const district = cs.districtSuffix;
+    const addressLine = session?.address_line
+      ? session.address_line.replace(/,\s*Nanded\s*$/i, `, ${district}`)
+      : `${area}, ${taluka}, ${district}`;
+
+    return {
+      name: cleanName,
+      aadhaarMasked,
+      mobileMasked,
+      addressLine,
+    };
+  }, [session, workspaceCases, cs.headingDefault, cs.districtSuffix]);
+
   const filterTabs: Array<{ id: CitizenTab; label: string; count: number }> = [
     { id: 'all', label: cs.tabs.all, count: kpis.total },
     { id: 'active', label: cs.tabs.active, count: kpis.active },
@@ -286,84 +339,86 @@ export default function CitizenDashboardPage() {
 
       <main
         id="main-content"
-        className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 xl:px-12 py-5 sm:py-6 space-y-4 flex-1"
+        className="w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-10 xl:px-12 py-4 sm:py-6 space-y-4 flex-1"
       >
-        {/* Top Header + Finding + Primary Action */}
-        <header className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-slate-200 pb-3.5">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold text-[#0B2545] tracking-tight">
-                {isCitizenSignedIn && session?.display_name
-                  ? cs.headingWithUser(session.display_name)
-                  : cs.headingDefault}
-              </h1>
-              {isCitizenSignedIn && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-semibold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
-                  {cs.signedInAs}
-                </span>
-              )}
-            </div>
+        {/* Top Identity Hierarchy + Right Action Cluster */}
+        <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+          <div className="min-w-0 space-y-1.5">
+            <h1 className="text-2xl sm:text-3xl lg:text-[2rem] font-extrabold text-[#0B2545] tracking-[-0.02em] leading-tight">
+              {citizenProfile.name}
+            </h1>
 
-            <p className="text-sm text-slate-600">
-              <span className={kpis.needsAction > 0 ? 'font-semibold text-[#C2410C]' : ''}>
-                {findingText}
-              </span>{' '}
-              {!isCitizenSignedIn && (
-                <span className="text-slate-500 text-xs">{cs.guestScopeHint}</span>
-              )}
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-slate-600">
+              <span>
+                <span className="text-slate-500 font-medium">{cs.aadhaarLabel}</span>{' '}
+                <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                  {citizenProfile.aadhaarMasked}
+                </span>
+              </span>
+              <span aria-hidden="true" className="text-slate-400">
+                •
+              </span>
+              <span>
+                <span className="text-slate-500 font-medium">{cs.mobileLabel}</span>{' '}
+                <span className="font-mono font-semibold text-slate-700 tabular-nums">
+                  {citizenProfile.mobileMasked}
+                </span>
+              </span>
+            </p>
+
+            <p className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+              <MapPin className="w-4 h-4 text-[#C2410C] shrink-0" aria-hidden="true" />
+              <span>{citizenProfile.addressLine}</span>
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {firstActionItem && selectedCase?.grievance_id !== firstActionItem.grievance_id && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('needs_action');
-                  setSelectedId(firstActionItem.grievance_id);
-                  setReopenOpen(false);
-                }}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#C2410C]/40 bg-orange-50/70 hover:bg-orange-100/70 text-[#9A3412] text-xs font-bold transition-colors cursor-pointer"
+          <div className="flex flex-col items-stretch sm:items-start md:items-end gap-2 w-full md:w-auto shrink-0">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full md:w-auto">
+              {firstActionItem && selectedCase?.grievance_id !== firstActionItem.grievance_id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('needs_action');
+                    selectCaseWithScroll(firstActionItem.grievance_id);
+                  }}
+                  className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#C2410C]/40 bg-orange-50/70 hover:bg-orange-100/70 text-[#9A3412] text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <span>{cs.inspectActionBtn}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+
+              <Link
+                to={LANDING_ROUTES.tracker}
+                className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center px-3.5 sm:px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
               >
-                <span>{cs.inspectActionBtn}</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
+                {cs.trackByIdBtn}
+              </Link>
 
-            {!isCitizenSignedIn && (
-              <button
-                type="button"
-                onClick={() => openModal('login')}
-                className="min-h-[40px] inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs font-semibold transition-colors cursor-pointer"
+              <Link
+                to={LANDING_ROUTES.intake}
+                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-bold transition-colors shadow-2xs"
               >
-                {cs.signInBtn}
-              </button>
-            )}
+                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{cs.fileNewBtn}</span>
+              </Link>
+            </div>
 
-            <Link
-              to={LANDING_ROUTES.tracker}
-              className="min-h-[40px] inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs font-semibold transition-colors"
-            >
-              {cs.trackByIdBtn}
-            </Link>
-
-            <Link
-              to={LANDING_ROUTES.intake}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white text-xs sm:text-sm font-bold transition-colors shadow-2xs"
-            >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>{cs.fileNewBtn}</span>
-            </Link>
+            <p className={`text-xs ${kpis.needsAction > 0 ? 'font-semibold text-[#C2410C]' : 'text-slate-600'}`}>
+              {findingText}
+              {!isCitizenSignedIn && (
+                <span className="text-slate-500 ml-1.5">{cs.guestScopeHint}</span>
+              )}
+            </p>
           </div>
         </header>
 
         {/* Flat Typographic KPI Summary Strip */}
         <section
           aria-label="Citizen grievance metrics"
-          className="bg-white rounded-2xl border border-slate-200 grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 overflow-hidden"
+          className="bg-white rounded-2xl border border-slate-200 grid grid-cols-2 lg:grid-cols-4 overflow-hidden"
         >
-          <div className="px-5 py-3 space-y-0.5">
+          <div className="px-4 py-3 sm:px-5 space-y-0.5 border-b border-r border-slate-200 lg:border-b-0">
             <span className="text-xs font-medium text-slate-600 block">{cs.kpiTotalLabel}</span>
             <strong className="text-2xl font-mono font-bold tabular-nums text-[#0B2545] block leading-none pt-1">
               {kpis.total}
@@ -371,7 +426,7 @@ export default function CitizenDashboardPage() {
             <span className="text-[11px] text-slate-500 block">{cs.kpiTotalSub}</span>
           </div>
 
-          <div className="px-5 py-3 space-y-0.5 border-l border-slate-200 lg:border-l-0">
+          <div className="px-4 py-3 sm:px-5 space-y-0.5 border-b border-slate-200 lg:border-b-0 lg:border-r">
             <span className="text-xs font-medium text-slate-600 block">{cs.kpiActiveLabel}</span>
             <strong className="text-2xl font-mono font-bold tabular-nums text-[#0B2545] block leading-none pt-1">
               {kpis.active}
@@ -379,7 +434,7 @@ export default function CitizenDashboardPage() {
             <span className="text-[11px] text-slate-500 block">{cs.kpiActiveSub}</span>
           </div>
 
-          <div className="px-5 py-3 space-y-0.5">
+          <div className="px-4 py-3 sm:px-5 space-y-0.5 border-r border-slate-200">
             <span className="text-xs font-medium text-slate-600 block">{cs.kpiNeedsActionLabel}</span>
             <strong
               className={`text-2xl font-mono font-bold tabular-nums block leading-none pt-1 ${
@@ -391,7 +446,7 @@ export default function CitizenDashboardPage() {
             <span className="text-[11px] text-slate-500 block">{cs.kpiNeedsActionSub}</span>
           </div>
 
-          <div className="px-5 py-3 space-y-0.5 border-l border-slate-200 lg:border-l-0">
+          <div className="px-4 py-3 sm:px-5 space-y-0.5">
             <span className="text-xs font-medium text-slate-600 block">{cs.kpiClosedLabel}</span>
             <strong className="text-2xl font-mono font-bold tabular-nums text-[#047857] block leading-none pt-1">
               {kpis.closed}
@@ -501,12 +556,9 @@ export default function CitizenDashboardPage() {
                     <li key={row.grievance_id}>
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedId(isSelected ? null : row.grievance_id);
-                          setReopenOpen(false);
-                        }}
+                        onClick={() => selectCaseWithScroll(isSelected ? null : row.grievance_id)}
                         aria-pressed={isSelected}
-                        className={`relative w-full text-left px-5 py-4 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        className={`relative w-full text-left px-4 sm:px-5 py-3.5 sm:py-4 transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 ${
                           isSelected
                             ? 'bg-slate-50/90'
                             : 'bg-white hover:bg-slate-50/60'
@@ -569,7 +621,7 @@ export default function CitizenDashboardPage() {
           </section>
 
           {/* Right Focus Inspector (5 columns) */}
-          <aside className="lg:col-span-5 lg:sticky lg:top-[84px]">
+          <aside ref={inspectorRef} id="citizen-case-inspector" className="lg:col-span-5 lg:sticky lg:top-[84px] scroll-mt-20">
             <AnimatePresence mode="wait">
               {!selectedCase || !selectedMetrics ? (
                 <motion.div

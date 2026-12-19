@@ -47,7 +47,7 @@ export default function TopGovBar() {
   }, [isLangOpen]);
 
   return (
-    <div className="relative z-[55] bg-[#102E54] text-white text-xs py-0.5 px-4 sm:px-6 lg:px-10 xl:px-12 border-b border-[#1b3d6b] select-none shrink-0 w-full">
+    <div className="relative z-[55] bg-[#102E54] text-white text-xs py-1 px-3 sm:px-6 lg:px-10 xl:px-12 border-b border-[#1b3d6b] select-none shrink-0 w-full">
       {/* Accessible Skip Link available at all breakpoints */}
       <a
         href="#main-content"
@@ -56,7 +56,7 @@ export default function TopGovBar() {
         {t.topBar.skipToContent}
       </a>
 
-      <div className="w-full min-h-[30px] flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+      <div className="w-full min-h-[26px] flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
         {/* Left: Indian Flag and Official Portal Identity */}
         <div className="flex items-center space-x-2 min-w-0">
           <img
@@ -64,7 +64,7 @@ export default function TopGovBar() {
             alt="Flag of India"
             className="w-4 h-3 object-cover rounded-[1px] shadow-sm border border-white/20 shrink-0"
           />
-          <span className="text-xs font-medium tracking-wide text-slate-100 truncate">
+          <span className="text-[11px] sm:text-xs font-medium tracking-wide text-slate-100 truncate">
             {t.topBar.brandTitle}
           </span>
         </div>

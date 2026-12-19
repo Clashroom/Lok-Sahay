@@ -83,10 +83,10 @@ export interface SiteTranslationSlice {
       subtitle: string;
       citizenTab: string;
       officerTab: string;
-      mobileLabel: string;
-      mobilePlaceholder: string;
-      ticketLabel: string;
-      ticketPlaceholder: string;
+      aadhaarLabel: string;
+      aadhaarPlaceholder: string;
+      noAadhaarPrompt: string;
+      createAadhaarLink: string;
       otpLabel: string;
       otpPlaceholder: string;
       sendOtpBtn: string;
@@ -100,7 +100,7 @@ export interface SiteTranslationSlice {
       offlineNoticeBody: string;
       demoSuccessMessage: string;
       emptyCitizenError: string;
-      invalidMobileError: string;
+      invalidAadhaarError: string;
       emptyOfficerError: string;
       closeBtn: string;
     };
@@ -233,10 +233,10 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
         subtitle: 'Access your citizen grievance history or municipal officer dashboard.',
         citizenTab: 'Citizen Login',
         officerTab: 'Municipal Officer',
-        mobileLabel: 'Registered Mobile Number',
-        mobilePlaceholder: 'e.g. +91 98XXXXXXXX',
-        ticketLabel: 'Or Reference Ticket ID',
-        ticketPlaceholder: 'e.g. LOK-2026-98124',
+        aadhaarLabel: 'Aadhaar Number',
+        aadhaarPlaceholder: 'e.g. 4281 9034 4812',
+        noAadhaarPrompt: "Don't have Aadhaar number?",
+        createAadhaarLink: 'Create one',
         otpLabel: 'One-Time Password (OTP)',
         otpPlaceholder: 'Enter 6-digit OTP',
         sendOtpBtn: 'Request OTP',
@@ -251,8 +251,8 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           'Authentication services are in offline preview mode. You can file and track grievances directly without signing in.',
         demoSuccessMessage:
           'Preview login verified! Use File a Grievance or Track Status to test live local persistence.',
-        emptyCitizenError: 'Enter a registered 10-digit mobile number or a Ticket ID to continue.',
-        invalidMobileError: 'Please enter a valid 10-digit Indian mobile number.',
+        emptyCitizenError: 'Enter your 12-digit Aadhaar number to continue.',
+        invalidAadhaarError: 'Please enter a valid 12-digit Aadhaar number.',
         emptyOfficerError: 'Enter both your Officer Portal ID and passkey to sign in.',
         closeBtn: 'Close',
       },
@@ -357,10 +357,10 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
         subtitle: 'अपना नागरिक शिकायत इतिहास या नगर अधिकारी डैशबोर्ड खोलें।',
         citizenTab: 'नागरिक लॉगिन',
         officerTab: 'नगर अधिकारी',
-        mobileLabel: 'पंजीकृत मोबाइल नंबर',
-        mobilePlaceholder: 'उदा. +91 98XXXXXXXX',
-        ticketLabel: 'या टिकट आईडी दर्ज करें',
-        ticketPlaceholder: 'उदा. LOK-2026-98124',
+        aadhaarLabel: 'आधार नंबर',
+        aadhaarPlaceholder: 'उदा. 4281 9034 4812',
+        noAadhaarPrompt: 'आधार नंबर नहीं है?',
+        createAadhaarLink: 'नया बनाएं',
         otpLabel: 'वन-टाइम पासवर्ड (OTP)',
         otpPlaceholder: '6 अंकों का OTP दर्ज करें',
         sendOtpBtn: 'OTP भेजें',
@@ -375,8 +375,8 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           'लॉगिन सेवा अभी प्रीव्यू मोड में है। आप बिना साइन-इन किए भी सीधे शिकायत दर्ज और ट्रैक कर सकते हैं।',
         demoSuccessMessage:
           'प्रीव्यू लॉगिन सत्यापित! लाइव लोकल स्टोरेज जांचने के लिए शिकायत दर्ज करें या ट्रैक करें।',
-        emptyCitizenError: 'आगे बढ़ने के लिए कृपया पंजीकृत मोबाइल नंबर या टिकट आईडी दर्ज करें।',
-        invalidMobileError: 'कृपया एक मान्य 10 अंकों का मोबाइल नंबर दर्ज करें।',
+        emptyCitizenError: 'आगे बढ़ने के लिए कृपया 12 अंकों का आधार नंबर दर्ज करें।',
+        invalidAadhaarError: 'कृपया एक मान्य 12 अंकों का आधार नंबर दर्ज करें।',
         emptyOfficerError: 'साइन इन करने के लिए अधिकारी पोर्टल आईडी और पासवर्ड दोनों दर्ज करें।',
         closeBtn: 'बंद करें',
       },
@@ -481,10 +481,10 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
         subtitle: 'आपला नागरी तक्रार इतिहास किंवा अधिकारी डॅशबोर्ड उघडा.',
         citizenTab: 'नागरिक लॉगिन',
         officerTab: 'महानगरपालिका अधिकारी',
-        mobileLabel: 'नोंदणीकृत मोबाईल क्रमांक',
-        mobilePlaceholder: 'उदा. +91 98XXXXXXXX',
-        ticketLabel: 'किंवा तक्रार तिकीट क्रमांक',
-        ticketPlaceholder: 'उदा. LOK-2026-98124',
+        aadhaarLabel: 'आधार क्रमांक',
+        aadhaarPlaceholder: 'उदा. 4281 9034 4812',
+        noAadhaarPrompt: 'आधार क्रमांक नाही का?',
+        createAadhaarLink: 'नवीन तयार करा',
         otpLabel: 'वन-टाइम पासवर्ड (OTP)',
         otpPlaceholder: '६ अंकी OTP टाका',
         sendOtpBtn: 'OTP मिळवा',
@@ -499,8 +499,8 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           'लॉगिन सेवा सध्या प्रीव्ह्यू मोडमध्ये आहे. साइन-इन न करताही आपण थेट तक्रार दाखल व ट्रॅक करू शकता.',
         demoSuccessMessage:
           'प्रीव्ह्यू लॉगिन यशस्वी! स्थानिक स्टोरेज तपासण्यासाठी तक्रार दाखल करा किंवा स्थिती तपासा.',
-        emptyCitizenError: 'पुढे जाण्यासाठी कृपया नोंदणीकृत मोबाईल क्रमांक किंवा तिकीट क्रमांक टाका.',
-        invalidMobileError: 'कृपया वैध १० अंकी मोबाईल क्रमांक टाका.',
+        emptyCitizenError: 'पुढे जाण्यासाठी कृपया १२ अंकी आधार क्रमांक टाका.',
+        invalidAadhaarError: 'कृपया वैध १२ अंकी आधार क्रमांक टाका.',
         emptyOfficerError: 'साइन इन करण्यासाठी अधिकारी पोर्टल आयडी आणि पासवर्ड दोन्ही टाका.',
         closeBtn: 'बंद करा',
       },

@@ -311,13 +311,13 @@ export default function AlertsPage() {
           {activeTab === 'sla' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
                   {(['ALL', '100%', '80%', '50%'] as const).map((th) => (
                     <button
                       key={th}
                       type="button"
                       onClick={() => setThresholdFilter(th)}
-                      className={`min-h-[44px] w-[164px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                      className={`min-h-[44px] w-full sm:w-[164px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                         thresholdFilter === th
                           ? 'bg-[#C2410C] text-white border-[#C2410C]'
                           : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'

@@ -227,6 +227,9 @@ export interface UserSession {
   display_name: string;
   department_id?: string;
   ticket_ref?: string;
+  mobile_masked?: string;
+  aadhaar_masked?: string;
+  address_line?: string;
   login_at: string;
   is_demo_session: boolean;
 }

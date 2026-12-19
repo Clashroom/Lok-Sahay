@@ -38,7 +38,7 @@ export function ContactCard({
 			)}
 			{...props}
 		>
-			<div className="flex flex-col justify-start lg:col-span-7 p-5 sm:p-8">
+			<div className="flex flex-col justify-start lg:col-span-7 p-4 sm:p-8 min-w-0">
 				{(title || description) && (
 					<div className="space-y-1 mb-4">
 						{title && (
@@ -53,7 +53,7 @@ export function ContactCard({
 						)}
 					</div>
 				)}
-				<div className="grid gap-3.5">
+				<div className="grid gap-3">
 					{contactInfo?.map((info, index) => (
 						<ContactInfoRow key={index} {...info} />
 					))}
@@ -61,7 +61,7 @@ export function ContactCard({
 			</div>
 			<div
 				className={cn(
-					'bg-slate-50/80 flex h-full w-full items-center border-t border-slate-200/90 p-5 sm:p-8 md:col-span-1 lg:col-span-5 md:border-t-0 md:border-l',
+					'bg-slate-50/80 flex h-full w-full items-center border-t border-slate-200/90 p-4 sm:p-8 md:col-span-1 lg:col-span-5 md:border-t-0 md:border-l min-w-0',
 					formSectionClassName,
 				)}
 			>
@@ -83,15 +83,15 @@ function ContactInfoRow({
 	className,
 }: ContactInfoItem) {
 	const infoBlock = (
-		<div className="flex items-center gap-3.5 min-w-0">
-			<div className="size-11 shrink-0 rounded-2xl bg-slate-100 text-[#0B2545] flex items-center justify-center transition-colors duration-200 group-hover/info:bg-[#C2410C] group-hover/info:text-white">
-				<Icon className="h-5 w-5" aria-hidden="true" />
+		<div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+			<div className="size-9 sm:size-11 shrink-0 rounded-xl sm:rounded-2xl bg-slate-100 text-[#0B2545] flex items-center justify-center transition-colors duration-200 group-hover/info:bg-[#C2410C] group-hover/info:text-white">
+				<Icon className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
 			</div>
 			<div className="min-w-0">
 				<p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
 					{label}
 				</p>
-				<p className="text-sm sm:text-base font-bold text-[#0B2545] truncate group-hover/info:text-[#C2410C] transition-colors">
+				<p className="text-xs sm:text-base font-bold text-[#0B2545] truncate group-hover/info:text-[#C2410C] transition-colors">
 					{value}
 				</p>
 				{hint && (
@@ -102,7 +102,7 @@ function ContactInfoRow({
 	);
 
 	const actionPill = href ? (
-		<span className="inline-flex items-center gap-1 rounded-full bg-slate-100 group-hover/info:bg-[#0B2545] group-hover/info:text-white px-3 py-1.5 text-xs font-semibold text-[#0B2545] transition-colors duration-200 shrink-0">
+		<span className="inline-flex items-center gap-1 rounded-full bg-slate-100 group-hover/info:bg-[#0B2545] group-hover/info:text-white px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0B2545] transition-colors duration-200 shrink-0">
 			{actionText && <span>{actionText}</span>}
 			<ArrowUpRight className="size-3.5 transition-transform duration-200 group-hover/info:translate-x-0.5 group-hover/info:-translate-y-0.5" aria-hidden="true" />
 		</span>

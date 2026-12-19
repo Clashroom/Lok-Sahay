@@ -10,7 +10,9 @@ export interface CitizenDashboardStrings {
   fileNewBtn: string;
   trackByIdBtn: string;
   signInBtn: string;
-  signedInAs: string;
+  aadhaarLabel: string;
+  mobileLabel: string;
+  districtSuffix: string;
   guestScopeHint: string;
   kpiTotalLabel: string;
   kpiTotalSub: string;
@@ -76,7 +78,9 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     fileNewBtn: 'File a Grievance',
     trackByIdBtn: 'Track by Ticket ID',
     signInBtn: 'Citizen Sign In',
-    signedInAs: 'Citizen Session',
+    aadhaarLabel: 'Aadhaar',
+    mobileLabel: 'Mobile',
+    districtSuffix: 'Nanded District',
     guestScopeHint: 'Showing your browser-filed grievances & Nanded civic preview records.',
     kpiTotalLabel: 'Total Grievances',
     kpiTotalSub: 'In your workspace',
@@ -141,7 +145,9 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     fileNewBtn: 'नई शिकायत दर्ज करें',
     trackByIdBtn: 'ID से ट्रैक करें',
     signInBtn: 'नागरिक लॉगिन',
-    signedInAs: 'नागरिक सत्र',
+    aadhaarLabel: 'आधार',
+    mobileLabel: 'मोबाइल',
+    districtSuffix: 'नांदेड़ जिला',
     guestScopeHint: 'इस ब्राउज़र में दर्ज आपकी शिकायतें और नांदेड नागरिक रिकॉर्ड दिखाए जा रहे हैं।',
     kpiTotalLabel: 'कुल शिकायतें',
     kpiTotalSub: 'आपके डेस्क में',
@@ -206,7 +212,9 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     fileNewBtn: 'नवीन तक्रार नोंदवा',
     trackByIdBtn: 'ID ने तपासा',
     signInBtn: 'नागरिक लॉगिन',
-    signedInAs: 'नागरिक सत्र',
+    aadhaarLabel: 'आधार',
+    mobileLabel: 'मोबाईल',
+    districtSuffix: 'नांदेड जिल्हा',
     guestScopeHint: 'या ब्राउझरमध्ये नोंदवलेल्या तुमच्या तक्रारी आणि नांदेड नागरी नोंदी दर्शवत आहे.',
     kpiTotalLabel: 'एकूण तक्रारी',
     kpiTotalSub: 'तुमच्या कक्षात',

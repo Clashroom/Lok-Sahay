@@ -27,7 +27,7 @@ export default function HeroSection() {
   return (
     <section
       ref={sectionRef}
-      className="relative overflow-clip w-full flex-1 min-h-[400px] sm:min-h-[450px] lg:min-h-[505px] border-b-4 border-[#C2410C] flex items-center bg-white"
+      className="relative overflow-clip w-full flex-1 min-h-[340px] sm:min-h-[450px] lg:min-h-[505px] border-b-4 border-[#C2410C] flex items-center bg-white"
     >
       {/* Subtle architectural photo settle on mount + <6% scroll depth drift */}
       <motion.div
@@ -50,7 +50,7 @@ export default function HeroSection() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-center">
           {/* Left Column: Masked Civic Headline Reveal & Tactile Call-to-Actions */}
           <div className="lg:col-span-7 xl:col-span-6 pt-1 pb-2 sm:pb-3">
-            <h1 className="text-3xl sm:text-4xl lg:text-[44px] xl:text-[48px] font-extrabold tracking-tight leading-[1.15] drop-shadow-[0_1px_1px_rgba(255,255,255,0.9)]">
+            <h1 className="text-[28px] sm:text-4xl lg:text-[44px] xl:text-[48px] font-extrabold tracking-tight leading-[1.18] drop-shadow-[0_1px_1px_rgba(255,255,255,0.9)]">
               <span className="inline-block overflow-hidden align-bottom pb-1 -mb-1">
                 <motion.span
                   className="inline-block text-[#0B2545]"
@@ -84,14 +84,14 @@ export default function HeroSection() {
 
             {/* CTA Buttons */}
             <motion.div
-              className="mt-5 sm:mt-6 flex flex-wrap items-center gap-3.5 sm:gap-4"
+              className="mt-5 sm:mt-6 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 sm:gap-4"
               initial={prefersReduced ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.45, ease: CIVIC_EASE, delay: 0.2 }}
             >
               <Link
                 to={LANDING_ROUTES.intake}
-                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-[12px] bg-[#0B2545] hover:bg-[#C2410C] text-white font-semibold text-sm shadow-md transition-[background-color,box-shadow,transform] duration-[260ms] ease-in-out"
+                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-[12px] bg-[#0B2545] hover:bg-[#C2410C] text-white font-semibold text-sm shadow-md transition-[background-color,box-shadow,transform] duration-[260ms] ease-in-out"
               >
                 <PencilEditGovIcon className="w-4 h-4 text-white shrink-0" />
                 <span>{hero.primaryCta}</span>
@@ -100,7 +100,7 @@ export default function HeroSection() {
 
               <Link
                 to={LANDING_ROUTES.tracker}
-                className="group min-h-[44px] inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-[12px] bg-white border-[1.5px] border-[#0B2545] hover:border-[#C2410C] hover:bg-orange-50/40 text-[#0B2545] font-semibold text-sm shadow-xs active:scale-[0.98] transition-[border-color,background-color,transform] duration-[260ms] ease-in-out"
+                className="group w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-[12px] bg-white border-[1.5px] border-[#0B2545] hover:border-[#C2410C] hover:bg-orange-50/40 text-[#0B2545] font-semibold text-sm shadow-xs active:scale-[0.98] transition-[border-color,background-color,transform] duration-[260ms] ease-in-out"
               >
                 <SearchGovIcon className="w-4 h-4 text-[#0B2545] group-hover:text-[#C2410C] shrink-0 transition-colors duration-[260ms] ease-in-out" />
                 <span>{hero.secondaryCta}</span>

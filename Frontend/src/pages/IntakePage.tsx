@@ -1257,19 +1257,16 @@ export default function IntakePage() {
         >
           {t.intake.section2.districtLabel}
         </label>
-        <div className="relative">
-          <input
-            id={`${idPrefix}-district`}
-            type="text"
-            readOnly
-            value={p2.districtFixedValue}
-            aria-readonly="true"
-            className="w-full min-h-[44px] bg-slate-100 border border-slate-300 rounded-xl px-3.5 pr-28 text-sm font-semibold text-[#0B2545] cursor-default focus:outline-none"
-          />
-          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-md bg-white border border-slate-300 text-xs font-semibold text-slate-600">
-            {p2.districtReadOnlyBadge}
-          </span>
-        </div>
+        <select
+          id={`${idPrefix}-district`}
+          value="Nanded"
+          onChange={() => {
+            // Nanded is the only supported district jurisdiction
+          }}
+          className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm font-semibold text-[#0B2545] focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+        >
+          <option value="Nanded">{p2.districtFixedValue}</option>
+        </select>
       </div>
 
       {/* Automatic Location Detection Button */}
@@ -1621,11 +1618,8 @@ export default function IntakePage() {
 
     return (
       <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
           <span className="text-xs sm:text-sm font-bold text-[#0B2545]">{p2.otpSectionTitle}</span>
-          <span className="px-2 py-0.5 rounded-md bg-white border border-slate-300 text-xs font-semibold text-slate-700">
-            {p2.otpLocalPreviewBadge}
-          </span>
         </div>
 
         {state.otpVerified ? (
@@ -1757,12 +1751,12 @@ export default function IntakePage() {
 
       <main
         id="main-content"
-        className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9 flex-1"
+        className="w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-9 flex-1"
       >
         {/* Page Heading + Dual Mode Switcher */}
-        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5 mb-6">
+        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 sm:gap-5 mb-5 sm:mb-6">
           <div className="max-w-2xl">
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0B2545] tracking-tight leading-tight">
+            <h1 className="text-2xl sm:text-4xl font-extrabold text-[#0B2545] tracking-tight leading-tight">
               {t.intake.title}
             </h1>
             <p className="mt-2 text-sm sm:text-base text-slate-600">{t.intake.subtitle}</p>
@@ -1914,23 +1908,24 @@ export default function IntakePage() {
                   )}
 
                   {/* Chat Header with Detected Language inline */}
-                  <div className="px-5 sm:px-6 py-3.5 border-b border-slate-300 bg-slate-50 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-b border-slate-300 bg-slate-50 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0" aria-hidden="true" />
-                      <span className="text-base sm:text-lg font-extrabold text-[#0B2545] truncate">
+                      <span className="text-sm sm:text-lg font-extrabold text-[#0B2545] truncate">
                         {p2.chatTabLabel}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <label htmlFor="chat-detected-lang" className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                      <label htmlFor="chat-detected-lang" className="sr-only sm:not-sr-only text-xs font-semibold text-slate-600 whitespace-nowrap">
                         {p2.chatDetectedLangLabel}:
                       </label>
                       <select
                         id="chat-detected-lang"
                         value={state.detectedLanguage}
                         onChange={(e) => setDetectedLanguage(e.target.value as Language)}
-                        className="h-9 min-w-[104px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-[#0B2545] focus:outline-none focus:border-[#0B2545]"
+                        aria-label={p2.chatDetectedLangLabel}
+                        className="h-9 min-w-[92px] sm:min-w-[104px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-[#0B2545] focus:outline-none focus:border-[#0B2545]"
                       >
                         <option value="en">English</option>
                         <option value="hi">हिन्दी</option>
@@ -1944,7 +1939,7 @@ export default function IntakePage() {
                     role="log"
                     aria-live="polite"
                     aria-label={p2.chatTabLabel}
-                    className="min-h-[220px] max-h-[300px] p-5 sm:p-6 space-y-4 overflow-y-auto bg-[#F8FAFC]"
+                    className="min-h-[200px] sm:min-h-[220px] max-h-[300px] p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 overflow-y-auto bg-[#F8FAFC]"
                   >
                     <AnimatePresence initial={false}>
                       {effectiveChatMessages.map((msg) => (
@@ -2083,7 +2078,7 @@ export default function IntakePage() {
                   </div>
 
                   {/* Chat Composer + Voice Drawer */}
-                  <div className="p-4 sm:p-5 border-t border-slate-300 bg-white">
+                  <div className="p-3 sm:p-5 border-t border-slate-300 bg-white">
                     <AnimatePresence initial={false}>
                       {chatVoiceOpen && (
                         <motion.div
@@ -2094,7 +2089,7 @@ export default function IntakePage() {
                           transition={{ duration: 0.22, ease: CIVIC_EASE }}
                           className="overflow-hidden"
                         >
-                          <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                          <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4">
                             {renderVoiceRecorderPanel()}
                           </div>
                         </motion.div>
@@ -2105,7 +2100,7 @@ export default function IntakePage() {
                         e.preventDefault();
                         sendChatTurn(chatInput);
                       }}
-                      className="flex items-center gap-2"
+                      className="flex items-center gap-2 min-w-0"
                     >
                       <label htmlFor="chat-composer-input" className="sr-only">
                         {p2.chatPlaceholder}
@@ -2116,7 +2111,7 @@ export default function IntakePage() {
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
                         placeholder={p2.chatPlaceholder}
-                        className="flex-1 min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
+                        className="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 sm:px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
                       />
                       <button
                         type="button"
@@ -2124,7 +2119,7 @@ export default function IntakePage() {
                         aria-label={t.intake.section1.voiceTab}
                         aria-expanded={chatVoiceOpen}
                         title={t.intake.voice.title}
-                        className={`min-h-[44px] px-3.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-bold shrink-0 transition-colors cursor-pointer ${
+                        className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3.5 rounded-xl border inline-flex items-center justify-center gap-1.5 text-xs font-bold shrink-0 transition-colors cursor-pointer ${
                           chatVoiceOpen
                             ? 'bg-[#C2410C] text-white border-[#C2410C]'
                             : 'bg-slate-50 text-[#0B2545] border-slate-300 hover:bg-slate-100'
@@ -2136,7 +2131,7 @@ export default function IntakePage() {
                       <button
                         type="submit"
                         disabled={!chatInput.trim() || chatThinking}
-                        className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed text-white text-sm font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                        className="min-h-[44px] px-3.5 sm:px-5 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition-colors"
                       >
                         <span>{p2.chatSendBtn}</span>
                         <PaperAirplaneGovIcon className="w-4 h-4 shrink-0" />
@@ -2146,7 +2141,7 @@ export default function IntakePage() {
                 </section>
 
                 {/* 2. Describe {Type} Card */}
-                <section className="bg-white rounded-2xl border border-slate-300 shadow-xs p-5 sm:p-6 space-y-3">
+                <section className="bg-white rounded-2xl border border-slate-300 shadow-xs p-4 sm:p-6 space-y-3">
                   <label
                     htmlFor="chat-draft-desc"
                     className="block text-sm font-bold text-[#0B2545]"
@@ -2923,7 +2918,7 @@ export default function IntakePage() {
               <section
                 ref={draftCardRef}
                 aria-labelledby="chat-draft-card-title"
-                className="bg-white rounded-2xl border border-slate-300 shadow-xs p-5 sm:p-6 space-y-5"
+                className="bg-white rounded-2xl border border-slate-300 shadow-xs p-4 sm:p-6 space-y-5"
               >
                 <div className="space-y-5">
                   <div className="border-b border-slate-200 pb-4 space-y-1">

@@ -19,17 +19,17 @@ export default function FaqSection() {
         {/* Section Header */}
         <div className="text-center mb-7 sm:mb-9">
           <div className="flex items-center justify-center">
-            <div className="h-[1px] bg-slate-300 w-12 sm:w-24 rounded-full" />
-            <div className="mx-3.5 sm:mx-5 flex items-center gap-2.5">
-              <HelpCircleGovIcon className="w-6 h-6 text-[#C2410C] shrink-0" />
+            <div className="h-[1px] bg-slate-300 w-6 sm:w-24 rounded-full shrink-0" />
+            <div className="mx-2.5 sm:mx-5 flex items-center gap-2 sm:gap-2.5">
+              <HelpCircleGovIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#C2410C] shrink-0" />
               <h2
                 id="landing-faqs-heading"
-                className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0B2545]"
+                className="text-xl sm:text-3xl font-bold tracking-tight text-[#0B2545]"
               >
                 {t.modals.faqs.title}
               </h2>
             </div>
-            <div className="h-[1px] bg-slate-300 w-12 sm:w-24 rounded-full" />
+            <div className="h-[1px] bg-slate-300 w-6 sm:w-24 rounded-full shrink-0" />
           </div>
           <p className="mt-2.5 text-xs sm:text-sm text-slate-600 max-w-2xl mx-auto">
             {t.modals.faqs.subtitle}
@@ -85,8 +85,11 @@ export default function FaqSection() {
                   role="region"
                   aria-labelledby={buttonId}
                   aria-hidden={!isOpen}
+                  onClick={() => {
+                    if (isOpen) setOpenIdx(null);
+                  }}
                   className={`grid transition-[grid-template-rows,opacity] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                    isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                    isOpen ? 'grid-rows-[1fr] opacity-100 cursor-pointer' : 'grid-rows-[0fr] opacity-0'
                   }`}
                 >
                   <div className="overflow-hidden">

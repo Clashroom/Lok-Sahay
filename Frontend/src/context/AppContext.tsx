@@ -89,10 +89,10 @@ export interface Translations {
       subtitle: string;
       citizenTab: string;
       officerTab: string;
-      mobileLabel: string;
-      mobilePlaceholder: string;
-      ticketLabel: string;
-      ticketPlaceholder: string;
+      aadhaarLabel: string;
+      aadhaarPlaceholder: string;
+      noAadhaarPrompt: string;
+      createAadhaarLink: string;
       otpLabel: string;
       otpPlaceholder: string;
       sendOtpBtn: string;
@@ -106,7 +106,7 @@ export interface Translations {
       offlineNoticeBody: string;
       demoSuccessMessage: string;
       emptyCitizenError: string;
-      invalidMobileError: string;
+      invalidAadhaarError: string;
       emptyOfficerError: string;
       closeBtn: string;
     };

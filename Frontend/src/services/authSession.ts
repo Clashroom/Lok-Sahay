@@ -13,7 +13,13 @@ export interface PreviewAccount {
 
 export interface CitizenPreviewAccount {
   id: string;
+  aadhaar: string;
   mobile: string;
+  mobileMasked: string;
+  aadhaarMasked: string;
+  area: string;
+  taluka: string;
+  district: string;
   otpHint: string;
   ticketRef: string;
   display_name: string;
@@ -22,10 +28,16 @@ export interface CitizenPreviewAccount {
 export const CITIZEN_PREVIEW_ACCOUNTS: CitizenPreviewAccount[] = [
   {
     id: 'CIT-NANDED-01',
+    aadhaar: '428190344812',
     mobile: '9876543210',
+    mobileMasked: 'XXXXXX3210',
+    aadhaarMasked: 'XXXX-XXXX-4812',
+    area: 'Vazirabad',
+    taluka: 'Nanded',
+    district: 'Nanded',
     otpHint: '123456',
     ticketRef: 'LOK-2026-98124',
-    display_name: 'Rajesh Patil (9876543210)',
+    display_name: 'Rajesh Patil',
   },
 ];
 
@@ -96,7 +108,15 @@ export function getSession(): UserSession | null {
   return readStoredSession();
 }
 
-export function loginAsCitizen(ticketRef?: string, mobileOrLabel?: string): UserSession {
+export function loginAsCitizen(
+  ticketRef?: string,
+  mobileOrLabel?: string,
+  profile?: {
+    mobile_masked?: string;
+    aadhaar_masked?: string;
+    address_line?: string;
+  }
+): UserSession {
   const cleanTicket = ticketRef?.trim().toUpperCase() || undefined;
   const cleanLabel = mobileOrLabel?.trim() || cleanTicket || 'Citizen';
   const session: UserSession = {
@@ -105,6 +125,9 @@ export function loginAsCitizen(ticketRef?: string, mobileOrLabel?: string): User
     user_id: cleanTicket || cleanLabel,
     display_name: cleanLabel,
     ticket_ref: cleanTicket,
+    mobile_masked: profile?.mobile_masked,
+    aadhaar_masked: profile?.aadhaar_masked,
+    address_line: profile?.address_line,
     login_at: new Date().toISOString(),
     is_demo_session: true,
   };

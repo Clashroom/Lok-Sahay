@@ -20,8 +20,8 @@ import type { LandingPipelineStep } from '@/config/landingConfig';
 
 function VisualFrame({ children }: { children: ReactNode }) {
   return (
-    <div className="size-full p-4 sm:p-5 flex items-stretch justify-stretch">
-      <div className="w-full h-full rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+    <div className="size-full p-3 sm:p-5 flex items-stretch justify-stretch">
+      <div className="w-full h-full rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-6 shadow-sm flex flex-col justify-between gap-4">
         {children}
       </div>
     </div>
@@ -63,13 +63,13 @@ function StepVisual({
     INTAKE_MODES.find((m) => m.id === intakeMode) ?? INTAKE_MODES[0];
 
   const footerCta = (
-    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
-      <span className="text-xs font-medium text-slate-500 truncate">
+    <div className="pt-3 border-t border-slate-100 flex flex-col items-stretch sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+      <span className="text-xs font-medium text-slate-500 sm:truncate">
         {step.guarantee}
       </span>
       <Link
         to={step.actionTo}
-        className="group/cta shrink-0 inline-flex items-center gap-1.5 rounded-full bg-[#0B2545] hover:bg-[#C2410C] text-white px-4 py-2 text-xs font-semibold transition-colors duration-200"
+        className="group/cta w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white px-4 py-2.5 sm:py-2 text-xs font-semibold transition-colors duration-200"
       >
         <span>{step.actionLabel}</span>
         <ArrowRight className="size-3.5 transition-transform duration-200 group-hover/cta:translate-x-0.5" />
@@ -77,21 +77,21 @@ function StepVisual({
     </div>
   );
 
-  // Step 01: Citizen Intake (Interactive mode buttons, icon-free pill)
+  // Step 01: Citizen Intake (Plain typographic labels, no pill badges)
   if (step.id === 'intake' || index === 0) {
     return (
       <VisualFrame>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs font-bold text-[#0B2545] bg-slate-100 px-2.5 py-1 rounded-md">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <span className="font-mono text-xs font-bold tracking-wide text-[#0B2545]">
             STEP {step.stepNo} • {step.shortTitle}
           </span>
-          <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-[#047857]">
+          <span className="text-xs font-semibold text-[#047857]">
             PII Protected
           </span>
         </div>
 
-        <div className="space-y-3 my-auto py-2">
-          <div className="grid grid-cols-3 gap-2.5">
+        <div className="space-y-3 my-auto py-1 sm:py-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
             {INTAKE_MODES.map(({ id, icon: Icon, label }) => {
               const isSelected = intakeMode === id;
               return (
@@ -102,19 +102,19 @@ function StepVisual({
                   aria-pressed={isSelected}
                   className={
                     isSelected
-                      ? 'flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#0B2545] px-3 py-3 text-xs font-semibold text-white shadow-xs transition-all duration-150 cursor-pointer'
-                      : 'flex flex-col items-center justify-center gap-1.5 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-3 text-xs font-medium text-slate-600 hover:bg-orange-50/60 hover:border-[#C2410C]/40 hover:text-[#0B2545] transition-all duration-150 cursor-pointer'
+                      ? 'flex flex-row sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-1.5 rounded-xl bg-[#0B2545] px-3.5 py-2.5 sm:py-3 text-xs font-semibold text-white shadow-xs transition-all duration-150 cursor-pointer'
+                      : 'flex flex-row sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-1.5 rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 sm:py-3 text-xs font-medium text-slate-600 hover:bg-orange-50/60 hover:border-[#C2410C]/40 hover:text-[#0B2545] transition-all duration-150 cursor-pointer'
                   }
                 >
-                  <Icon className="size-4" aria-hidden />
+                  <Icon className="size-4 shrink-0" aria-hidden />
                   <span>{label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="rounded-xl bg-orange-50/70 border border-orange-200/70 px-4 py-3 flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[#0B2545] truncate">
+          <div className="rounded-xl bg-orange-50/70 border border-orange-200/70 px-3.5 sm:px-4 py-2.5 sm:py-3 flex flex-col items-start sm:flex-row sm:items-center justify-between gap-1 sm:gap-2 text-xs">
+            <span className="font-semibold text-[#0B2545] sm:truncate">
               {activeModeObj.summary}
             </span>
             <span className="font-bold text-[#C2410C] shrink-0">
@@ -128,15 +128,15 @@ function StepVisual({
     );
   }
 
-  // Step 02: AI Routing & Policy (Icon-free pill)
+  // Step 02: AI Routing & Policy (Plain typographic labels, no pill badges)
   if (step.id === 'triage' || index === 1) {
     return (
       <VisualFrame>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs font-bold text-[#0B2545] bg-slate-100 px-2.5 py-1 rounded-md">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <span className="font-mono text-xs font-bold tracking-wide text-[#0B2545]">
             STEP {step.stepNo} • {step.shortTitle}
           </span>
-          <span className="inline-flex items-center rounded-full bg-orange-50 border border-orange-200 px-3 py-1 text-xs font-semibold text-[#C2410C]">
+          <span className="text-xs font-semibold text-[#C2410C]">
             Policy RAG
           </span>
         </div>
@@ -166,34 +166,34 @@ function StepVisual({
     );
   }
 
-  // Step 03: Department SLA (Icon-free pill)
+  // Step 03: Department SLA (Plain typographic status labels, no pill badges)
   if (step.id === 'action' || index === 2) {
     return (
       <VisualFrame>
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs font-bold text-[#0B2545] bg-slate-100 px-2.5 py-1 rounded-md">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <span className="font-mono text-xs font-bold tracking-wide text-[#0B2545]">
             STEP {step.stepNo} • {step.shortTitle}
           </span>
-          <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-[#0B2545]">
+          <span className="text-xs font-semibold text-[#0B2545]">
             Live SLA Clock
           </span>
         </div>
 
         <div className="space-y-2.5 my-auto py-2">
           {[
-            { label: 'Nodal Officer Assigned', badge: 'Completed', tone: 'bg-[#047857]', pill: 'bg-emerald-50 text-[#047857]' },
-            { label: 'Precedent & Field Inspection', badge: 'In Progress', tone: 'bg-[#EA580C]', pill: 'bg-orange-50 text-[#C2410C]' },
-            { label: 'Auto-Escalation Watchdog', badge: 'Armed', tone: 'bg-[#0B2545]', pill: 'bg-slate-100 text-[#0B2545]' },
+            { label: 'Nodal Officer Assigned', badge: 'Completed', tone: 'bg-[#047857]', textTone: 'text-[#047857]' },
+            { label: 'Precedent & Field Inspection', badge: 'In Progress', tone: 'bg-[#EA580C]', textTone: 'text-[#C2410C]' },
+            { label: 'Auto-Escalation Watchdog', badge: 'Armed', tone: 'bg-[#0B2545]', textTone: 'text-[#0B2545]' },
           ].map((item) => (
             <div
               key={item.label}
               className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5 text-xs"
             >
               <span className="flex items-center gap-2.5 font-semibold text-[#0B2545]">
-                <span className={`size-2.5 rounded-full ${item.tone}`} />
+                <span className={`size-2 rounded-full ${item.tone}`} />
                 {item.label}
               </span>
-              <span className={`font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-full ${item.pill}`}>
+              <span className={`font-mono text-[11px] font-bold ${item.textTone}`}>
                 {item.badge}
               </span>
             </div>
@@ -205,14 +205,14 @@ function StepVisual({
     );
   }
 
-  // Step 04: Citizen Confirmation (Interactive buttons, icon-free pill)
+  // Step 04: Citizen Confirmation (Interactive buttons, plain typographic header labels)
   return (
     <VisualFrame>
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-xs font-bold text-[#0B2545] bg-slate-100 px-2.5 py-1 rounded-md">
+      <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <span className="font-mono text-xs font-bold tracking-wide text-[#0B2545]">
           STEP {step.stepNo} • {step.shortTitle}
         </span>
-        <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-[#047857]">
+        <span className="text-xs font-semibold text-[#047857]">
           Citizen Lock
         </span>
       </div>
@@ -229,15 +229,15 @@ function StepVisual({
               ? 'Officers post resolution evidence & notes. Tickets remain open until you verify the work.'
               : 'Reopening flags the ticket for senior officer inspection with full audit history preserved.'}
           </p>
-          <div className="mt-3.5 flex items-center gap-2.5">
+          <div className="mt-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <button
               type="button"
               onClick={() => setClosureChoice('confirm')}
               aria-pressed={closureChoice === 'confirm'}
               className={
                 closureChoice === 'confirm'
-                  ? 'inline-flex flex-1 items-center justify-center rounded-xl bg-[#047857] px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition-all cursor-pointer'
-                  : 'inline-flex flex-1 items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#0B2545] hover:border-[#047857] transition-all cursor-pointer'
+                  ? 'inline-flex flex-1 min-h-[40px] items-center justify-center rounded-xl bg-[#047857] px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition-all cursor-pointer'
+                  : 'inline-flex flex-1 min-h-[40px] items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#0B2545] hover:border-[#047857] transition-all cursor-pointer'
               }
             >
               Confirm Closure
@@ -248,8 +248,8 @@ function StepVisual({
               aria-pressed={closureChoice === 'reopen'}
               className={
                 closureChoice === 'reopen'
-                  ? 'inline-flex flex-1 items-center justify-center rounded-xl bg-[#C2410C] px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition-all cursor-pointer'
-                  : 'inline-flex flex-1 items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#0B2545] hover:border-[#C2410C] transition-all cursor-pointer'
+                  ? 'inline-flex flex-1 min-h-[40px] items-center justify-center rounded-xl bg-[#C2410C] px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition-all cursor-pointer'
+                  : 'inline-flex flex-1 min-h-[40px] items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#0B2545] hover:border-[#C2410C] transition-all cursor-pointer'
               }
             >
               Reopen Ticket
@@ -308,13 +308,13 @@ export default function CivicMetricsAndFlowSection() {
               whileInView={{ scaleX: 1 }}
               viewport={CIVIC_VIEWPORT}
               transition={{ duration: 0.6, ease: CIVIC_EASE }}
-              className="h-[1px] bg-slate-300 w-10 sm:w-20 rounded-full origin-right shrink-0"
+              className="h-[1px] bg-slate-300 w-5 sm:w-20 rounded-full origin-right shrink-0"
             />
-            <div className="mx-3.5 sm:mx-5 flex items-center gap-2.5">
-              <ShieldGovIcon className="w-6 h-6 text-[#C2410C] shrink-0" />
+            <div className="mx-2.5 sm:mx-5 flex items-center gap-2 sm:gap-2.5">
+              <ShieldGovIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#C2410C] shrink-0" />
               <h2
                 id="civic-flow-heading"
-                className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0B2545] md:whitespace-nowrap"
+                className="text-xl sm:text-3xl font-bold tracking-tight text-[#0B2545] md:whitespace-nowrap"
               >
                 {hero.pipelineHeading}
               </h2>
@@ -324,7 +324,7 @@ export default function CivicMetricsAndFlowSection() {
               whileInView={{ scaleX: 1 }}
               viewport={CIVIC_VIEWPORT}
               transition={{ duration: 0.6, ease: CIVIC_EASE }}
-              className="h-[1px] bg-slate-300 w-10 sm:w-20 rounded-full origin-left shrink-0"
+              className="h-[1px] bg-slate-300 w-5 sm:w-20 rounded-full origin-left shrink-0"
             />
           </div>
           <p className="mt-2.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
@@ -334,8 +334,8 @@ export default function CivicMetricsAndFlowSection() {
 
         <FeatureSection
           features={features}
-          interval={3200}
-          visualClassName="min-h-[22rem] lg:h-[23.5rem]"
+          interval={8000}
+          visualClassName="h-auto lg:h-[23.5rem]"
         />
       </div>
     </section>

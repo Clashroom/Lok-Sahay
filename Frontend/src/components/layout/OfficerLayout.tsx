@@ -226,7 +226,7 @@ export default function OfficerLayout({
 
       {/* Officer/Admin Top Console Header */}
       <header className="bg-white border-y-4 border-[#C2410C] sticky top-0 z-40 shadow-2xs shrink-0 w-full">
-        <div className="w-full px-4 sm:px-6 lg:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="w-full px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {/* Mobile Drawer Toggle */}
             <button
@@ -308,7 +308,7 @@ export default function OfficerLayout({
             <button
               type="button"
               onClick={handleLogout}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B2545] hover:bg-[#16355C] text-white text-xs font-semibold transition-colors cursor-pointer"
+              className="min-h-[40px] sm:min-h-[44px] inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#0B2545] hover:bg-[#16355C] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               <ArrowRightOnRectangleIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{ol.logout}</span>
@@ -367,7 +367,7 @@ export default function OfficerLayout({
 
         {/* Main Content & Footer */}
         <div className="flex-1 min-w-0 flex flex-col">
-          <main id="main-content" className="flex-1 p-4 sm:p-6 lg:p-8 space-y-5">
+          <main id="main-content" className="flex-1 p-3.5 sm:p-6 lg:p-8 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
               <div className="min-w-0 space-y-1">
                 <h1 className="text-xl sm:text-2xl font-extrabold text-[#0B2545] tracking-tight">

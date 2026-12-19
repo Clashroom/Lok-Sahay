@@ -38,30 +38,17 @@ function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
   );
 }
 
-function isValidCitizenInput(
-  mobile: string,
-  ticketRef: string,
-): { valid: boolean; reason?: 'empty' | 'mobile' } {
-  const m = mobile.trim();
-  const tr = ticketRef.trim();
+function formatAadhaarInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 12);
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+}
 
-  if (!m && !tr) {
-    return { valid: false, reason: 'empty' };
-  }
+function normalizeAadhaarDigits(value: string): string {
+  return value.replace(/\D/g, '');
+}
 
-  if (m) {
-    const normalized = m.replace(/[\s\-()]/g, '');
-    const stripped = normalized.replace(/^(\+91|91|0)/, '');
-    if (!/^[6-9]\d{9}$/.test(stripped)) {
-      return { valid: false, reason: 'mobile' };
-    }
-    return { valid: true };
-  }
-
-  if (!/^(LOK|GRV)-[A-Z0-9-]+$/i.test(tr)) {
-    return { valid: false, reason: 'empty' };
-  }
-  return { valid: true };
+function isValidAadhaarInput(value: string): boolean {
+  return /^\d{12}$/.test(normalizeAadhaarDigits(value));
 }
 
 function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
@@ -70,8 +57,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
   const prefersReduced = useReducedMotion();
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [loginTab, setLoginTab] = useState<'citizen' | 'officer'>('citizen');
-  const [mobile, setMobile] = useState('');
-  const [ticketRef, setTicketRef] = useState('');
+  const [aadhaar, setAadhaar] = useState('');
   const [otp, setOtp] = useState('');
   const [otpRequested, setOtpRequested] = useState(false);
   const [officerId, setOfficerId] = useState('');
@@ -136,10 +122,14 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
   }, [closeModal]);
 
   const handleRequestOtp = async () => {
-    if (!mobile.trim() || !isValidCitizenInput(mobile, '').valid) {
-      setLoginError(t.modals.login.invalidMobileError);
+    const aadhaarDigits = normalizeAadhaarDigits(aadhaar);
+    if (!aadhaarDigits || !isValidAadhaarInput(aadhaarDigits)) {
+      setLoginError(t.modals.login.invalidAadhaarError);
       return;
     }
+    const matchedCitizen = CITIZEN_PREVIEW_ACCOUNTS.find(
+      (acct) => acct.aadhaar === aadhaarDigits
+    );
     setLoginPending(true);
     setLoginError(null);
     if (!ENABLE_BACKEND_API) {
@@ -151,7 +141,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       const response = await fetch('/api/citizen/otp/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: mobile }),
+        body: JSON.stringify({ phone: matchedCitizen?.mobile ?? aadhaarDigits }),
       });
       const payload = await response.json() as { data?: { sent?: boolean }; error?: { message?: string } };
       if (!response.ok || !payload.data?.sent) throw new Error(payload.error?.message ?? 'Could not send OTP');
@@ -165,17 +155,15 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
 
   const handleCitizenSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const cleanTicket = ticketRef.trim().toUpperCase();
-    const cleanMobile = mobile.trim();
+    const aadhaarDigits = normalizeAadhaarDigits(aadhaar);
 
-    if (cleanTicket && !cleanMobile) {
-      closeModal();
-      navigate(`${LANDING_ROUTES.tracker}?id=${encodeURIComponent(cleanTicket)}`);
+    if (!aadhaarDigits) {
+      setLoginError(t.modals.login.emptyCitizenError);
       return;
     }
 
-    if (!cleanMobile) {
-      setLoginError(t.modals.login.emptyCitizenError);
+    if (!isValidAadhaarInput(aadhaarDigits)) {
+      setLoginError(t.modals.login.invalidAadhaarError);
       return;
     }
 
@@ -184,10 +172,11 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       return;
     }
 
-    const normalizedDigits = cleanMobile.replace(/\D/g, '').slice(-10);
     const matchedCitizen = CITIZEN_PREVIEW_ACCOUNTS.find(
-      (acct) => acct.mobile === normalizedDigits
+      (acct) => acct.aadhaar === aadhaarDigits
     );
+    const maskedAadhaar =
+      matchedCitizen?.aadhaarMasked ?? `XXXX-XXXX-${aadhaarDigits.slice(-4)}`;
 
     setLoginPending(true);
     setLoginError(null);
@@ -198,8 +187,15 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
         return;
       }
       loginAsCitizen(
-        cleanTicket || matchedCitizen?.ticketRef,
-        matchedCitizen?.display_name ?? cleanMobile
+        matchedCitizen?.ticketRef,
+        matchedCitizen?.display_name ?? maskedAadhaar,
+        {
+          mobile_masked: matchedCitizen?.mobileMasked ?? 'XXXXXX0000',
+          aadhaar_masked: maskedAadhaar,
+          address_line: matchedCitizen
+            ? `${matchedCitizen.area}, ${matchedCitizen.taluka}, ${matchedCitizen.district}`
+            : undefined,
+        }
       );
       closeModal();
       navigate(LANDING_ROUTES.citizenDashboard);
@@ -209,7 +205,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       const response = await fetch('/api/citizen/otp/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: cleanMobile, otp }),
+        body: JSON.stringify({ phone: matchedCitizen?.mobile ?? aadhaarDigits, otp }),
       });
       const payload = await response.json() as {
         data?: { user?: { id: string; role: 'citizen'; display_name: string } };
@@ -218,8 +214,15 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       if (!response.ok || !payload.data?.user) throw new Error(payload.error?.message ?? 'Invalid OTP');
 
       loginAsCitizen(
-        cleanTicket || matchedCitizen?.ticketRef,
-        payload.data.user.display_name || cleanMobile
+        matchedCitizen?.ticketRef,
+        payload.data.user.display_name || matchedCitizen?.display_name || maskedAadhaar,
+        {
+          mobile_masked: matchedCitizen?.mobileMasked ?? 'XXXXXX0000',
+          aadhaar_masked: maskedAadhaar,
+          address_line: matchedCitizen
+            ? `${matchedCitizen.area}, ${matchedCitizen.taluka}, ${matchedCitizen.district}`
+            : undefined,
+        }
       );
       closeModal();
       navigate(LANDING_ROUTES.citizenDashboard);
@@ -333,8 +336,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
   const hasLoginProgress =
     modal === 'login' &&
     Boolean(
-      mobile.trim() ||
-        ticketRef.trim() ||
+      aadhaar.trim() ||
         otp.trim() ||
         otpRequested ||
         officerId.trim() ||
@@ -430,7 +432,8 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                           animate={{ height: 'auto', opacity: 1 }}
                           exit={prefersReduced ? undefined : { height: 0, opacity: 0 }}
                           transition={{ duration: 0.24, ease: CIVIC_EASE }}
-                          className="overflow-hidden border-t border-slate-200/70 bg-white"
+                          onClick={() => setOpenFaqIdx(null)}
+                          className="overflow-hidden border-t border-slate-200/70 bg-white cursor-pointer"
                         >
                           <div className="px-4 pb-3.5 pt-2 text-xs sm:text-sm text-slate-700 leading-relaxed">
                             {item.a}
@@ -691,7 +694,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   {/* Quick-fill Citizen Credential */}
                   <div className="space-y-1.5">
                     <p className="text-xs font-semibold text-slate-600">
-                      Citizen Credential (Mobile: 9876543210 • OTP: 123456)
+                      Citizen Credential (Aadhaar: 4281 9034 4812 • OTP: 123456)
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {CITIZEN_PREVIEW_ACCOUNTS.map((acct) => (
@@ -699,15 +702,14 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                           key={acct.id}
                           type="button"
                           onClick={() => {
-                            setMobile(acct.mobile);
-                            setTicketRef(acct.ticketRef);
+                            setAadhaar(formatAadhaarInput(acct.aadhaar));
                             setOtpRequested(true);
                             setOtp(acct.otpHint);
                             setLoginError(null);
                           }}
                           className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
                         >
-                          <span className="font-mono">{acct.mobile}</span>
+                          <span className="font-mono">{formatAadhaarInput(acct.aadhaar)}</span>
                           <span className="text-slate-600">(CITIZEN • OTP {acct.otpHint})</span>
                         </button>
                       ))}
@@ -716,42 +718,35 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
 
                   <div>
                     <label
-                      htmlFor="login-citizen-mobile"
+                      htmlFor="login-citizen-aadhaar"
                       className="block text-xs font-semibold text-slate-700 mb-1"
                     >
-                      {t.modals.login.mobileLabel}
+                      {t.modals.login.aadhaarLabel}
                     </label>
                     <input
-                      id="login-citizen-mobile"
-                      type="tel"
-                      value={mobile}
-                      onChange={(e) => {
-                        setMobile(e.target.value);
-                        if (loginError) setLoginError(null);
-                      }}
-                      placeholder={t.modals.login.mobilePlaceholder}
-                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="login-citizen-ticket"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      {t.modals.login.ticketLabel}
-                    </label>
-                    <input
-                      id="login-citizen-ticket"
+                      id="login-citizen-aadhaar"
                       type="text"
-                      value={ticketRef}
+                      inputMode="numeric"
+                      maxLength={14}
+                      value={aadhaar}
                       onChange={(e) => {
-                        setTicketRef(e.target.value);
+                        setAadhaar(formatAadhaarInput(e.target.value));
                         if (loginError) setLoginError(null);
                       }}
-                      placeholder={t.modals.login.ticketPlaceholder}
-                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
+                      placeholder={t.modals.login.aadhaarPlaceholder}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono tracking-wider placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]/25 focus:border-[#0B2545]"
                     />
+                    <p className="mt-1.5 text-xs text-slate-600">
+                      {t.modals.login.noAadhaarPrompt}{' '}
+                      <a
+                        href="https://uidai.gov.in/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-[#0B2545] hover:text-[#C2410C] underline underline-offset-2 transition-colors"
+                      >
+                        {t.modals.login.createAadhaarLink}
+                      </a>
+                    </p>
                   </div>
 
                   <AnimatePresence initial={false}>
