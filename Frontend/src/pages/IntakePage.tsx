@@ -198,6 +198,22 @@ export default function IntakePage() {
   const [micUnavailable, setMicUnavailable] = useState(false);
   const [voicePreviewText, setVoicePreviewText] = useState('');
   const [isEditingVoicePreview, setIsEditingVoicePreview] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [asrError, setAsrError] = useState<string | null>(null);
+  const [copiedTranscript, setCopiedTranscript] = useState(false);
+  const [asrMeta, setAsrMeta] = useState<{
+    model: string;
+    language: string;
+    selectedLanguage?: string;
+    languageTokenId?: number | null;
+    autoDetected?: boolean;
+    confidence?: number | null;
+    lidUncertain?: boolean;
+    lidCandidates?: Array<{ lang: string; tokenId: number; logit: number; probability: number }>;
+    executionProvider?: string;
+    latencyMs?: number;
+  } | null>(null);
+  const voiceAppendedToDescRef = useRef<string | null>(null);
 
   // Mock OTP preview states
   const [otpSent, setOtpSent] = useState(false);
@@ -526,9 +542,127 @@ export default function IntakePage() {
     }
   };
 
+  const transcribeAudioBlob = async (blob: Blob, langHint: Language) => {
+    setIsTranscribing(true);
+    setAsrError(null);
+    setAsrMeta(null);
+    setCopiedTranscript(false);
+    voiceAppendedToDescRef.current = null;
+    try {
+      const formData = new FormData();
+      const ext = blob.type.includes('wav')
+        ? 'wav'
+        : blob.type.includes('mpeg') || blob.type.includes('mp3')
+          ? 'mp3'
+          : blob.type.includes('mp4') || blob.type.includes('m4a')
+            ? 'm4a'
+            : blob.type.includes('ogg')
+              ? 'ogg'
+              : 'webm';
+      formData.append('audio', blob, `recording.${ext}`);
+      formData.append('lang', langHint);
+
+      const response = await fetch('/api/asr', {
+        method: 'POST',
+        body: formData,
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        data?: {
+          text?: string;
+          rawText?: string;
+          selectedLanguage?: string;
+          language?: string;
+          detectedLanguage?: string;
+          languageTokenId?: number | null;
+          promptTokenIds?: number[];
+          autoDetected?: boolean;
+          confidence?: number | null;
+          lidMargin?: number | null;
+          lidUncertain?: boolean;
+          lidCandidates?: Array<{ lang: string; tokenId: number; logit: number; probability: number }>;
+          executionProvider?: string;
+          latencyMs?: number;
+          model?: string;
+          isSilent?: boolean;
+        };
+        error?: { message?: string };
+      } | null;
+
+      if (!response.ok) {
+        throw new Error(payload?.error?.message ?? 'Speech-to-text transcription failed.');
+      }
+
+      const rawTranscript = payload?.data?.text?.trim() ?? '';
+      if (!rawTranscript) {
+        setAsrError(
+          payload?.data?.isSilent
+            ? 'The recording appears silent or too short. Please try speaking closer to the microphone.'
+            : payload?.data?.lidUncertain
+              ? 'Could not detect the spoken language reliably. Please select English, हिन्दी, or मराठी and record again.'
+              : 'No clear speech detected in the recording. Please try speaking closer to the microphone.'
+        );
+        return;
+      }
+
+      const serverLang = payload?.data?.language ?? payload?.data?.detectedLanguage;
+      const detectedLang: Language =
+        serverLang === 'mr' || serverLang === 'hi' || serverLang === 'en'
+          ? serverLang
+          : detectLanguageFromText(rawTranscript, langHint);
+      setDetectedLanguage(detectedLang);
+
+      const { maskedText } = maskPiiInText(rawTranscript);
+      setVoicePreviewText(maskedText);
+      setAsrMeta({
+        model: payload?.data?.model ?? 'indic-transcribe-core-fp16',
+        language: serverLang || detectedLang,
+        selectedLanguage: payload?.data?.selectedLanguage,
+        languageTokenId: payload?.data?.languageTokenId,
+        autoDetected: payload?.data?.autoDetected,
+        confidence: payload?.data?.confidence,
+        lidUncertain: payload?.data?.lidUncertain,
+        lidCandidates: payload?.data?.lidCandidates,
+        executionProvider: payload?.data?.executionProvider,
+        latencyMs: payload?.data?.latencyMs,
+      });
+
+      // Immediately append transcribed audio text to complaint description
+      const nextDesc = state.description.trim()
+        ? `${state.description.trim()}\n${maskedText}`
+        : maskedText;
+      setDescription(nextDesc);
+      voiceAppendedToDescRef.current = maskedText;
+      if (nextDesc.trim().length >= 10) {
+        setStepErrors((errs) => ({ ...errs, description: undefined }));
+      }
+    } catch (error) {
+      setAsrError(
+        error instanceof Error
+          ? error.message
+          : 'Could not reach the Indic-Transcribe ASR endpoint.'
+      );
+    } finally {
+      setIsTranscribing(false);
+    }
+  };
+
+  const handleCopyTranscript = async () => {
+    if (!voicePreviewText.trim()) return;
+    try {
+      await navigator.clipboard.writeText(voicePreviewText);
+      setCopiedTranscript(true);
+      window.setTimeout(() => setCopiedTranscript(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
   const startRecordingFlow = async () => {
     clearAudioRecording();
     setMicUnavailable(false);
+    setAsrError(null);
+    setAsrMeta(null);
+    voiceAppendedToDescRef.current = null;
     audioChunksRef.current = [];
 
     const canUseMediaRecorder =
@@ -558,19 +692,23 @@ export default function IntakePage() {
         stream.getTracks().forEach((track) => track.stop());
         mediaStreamRef.current = null;
 
-        const blob =
-          audioChunksRef.current.length > 0
-            ? new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' })
-            : createSimulatedWavBlob(1.2);
+        const hasRealAudio = audioChunksRef.current.length > 0;
+        const blob = hasRealAudio
+          ? new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' })
+          : createSimulatedWavBlob(1.2);
         const nextUrl = URL.createObjectURL(blob);
         if (audioUrlRef.current) {
           URL.revokeObjectURL(audioUrlRef.current);
         }
         setAudioUrl(nextUrl);
-        setIsSimulatedAudio(audioChunksRef.current.length === 0);
+        setIsSimulatedAudio(!hasRealAudio);
         setHasVoiceRecording(true);
-        setVoicePreviewText(SAMPLE_VOICE_TRANSCRIPTS[state.detectedLanguage || language]);
         setIsEditingVoicePreview(false);
+        if (hasRealAudio) {
+          void transcribeAudioBlob(blob, state.detectedLanguage || language);
+        } else {
+          setVoicePreviewText(SAMPLE_VOICE_TRANSCRIPTS[state.detectedLanguage || language]);
+        }
       };
 
       recorder.start();
@@ -751,10 +889,11 @@ export default function IntakePage() {
     const finalVoiceText = voicePreviewText.trim();
     if (!finalVoiceText) return;
 
+    const alreadyAppended = voiceAppendedToDescRef.current === finalVoiceText;
     if (state.mode === 'chat') {
       setChatVoiceOpen(false);
       sendChatTurn(finalVoiceText);
-    } else {
+    } else if (!alreadyAppended) {
       const { maskedText } = maskPiiInText(finalVoiceText);
       const nextDesc = state.description.trim()
         ? `${state.description.trim()}\n${maskedText}`
@@ -764,6 +903,7 @@ export default function IntakePage() {
         setStepErrors((errs) => ({ ...errs, description: undefined }));
       }
     }
+    voiceAppendedToDescRef.current = null;
     setVoicePreviewText('');
     setIsEditingVoicePreview(false);
   };
@@ -1137,21 +1277,23 @@ export default function IntakePage() {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleToggleVoiceRecording}
-          className={`min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-            isRecording
-              ? 'bg-red-700 hover:bg-red-800 text-white'
-              : 'bg-white border border-orange-300 hover:border-[#C2410C] text-[#0B2545]'
-          }`}
-        >
-          {isRecording
-            ? t.intake.voice.stopBtn
-            : hasVoiceRecording
-              ? t.intake.voice.recordAgainBtn
-              : t.intake.voice.startBtn}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleToggleVoiceRecording}
+            className={`min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              isRecording
+                ? 'bg-red-700 hover:bg-red-800 text-white'
+                : 'bg-white border border-orange-300 hover:border-[#C2410C] text-[#0B2545]'
+            }`}
+          >
+            {isRecording
+              ? t.intake.voice.stopBtn
+              : hasVoiceRecording
+                ? t.intake.voice.recordAgainBtn
+                : t.intake.voice.startBtn}
+          </button>
+        </div>
       </div>
 
       {micUnavailable && !hasVoiceRecording && (
@@ -1189,13 +1331,56 @@ export default function IntakePage() {
                 <span>{t.intake.voice.simulatedBadge}</span>
               </span>
             )}
+            {asrMeta && !isTranscribing && (
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border text-xs font-semibold ${
+                  asrMeta.lidUncertain
+                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                    : 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                }`}
+              >
+                <span>
+                  Indic-Transcribe • {asrMeta.language.toUpperCase()}
+                  {asrMeta.autoDetected
+                    ? ` (Auto${typeof asrMeta.confidence === 'number' ? ` ${Math.round(asrMeta.confidence * 100)}%` : ''})`
+                    : ' (Manual)'}
+                  {asrMeta.executionProvider ? ` • ${asrMeta.executionProvider.toUpperCase()}` : ''}
+                  {asrMeta.latencyMs ? ` • ${(asrMeta.latencyMs / 1000).toFixed(1)}s` : ''}
+                </span>
+              </span>
+            )}
           </div>
+          {asrMeta?.lidUncertain && !isTranscribing && (
+            <p role="status" className="text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              Language detection was uncertain
+              {asrMeta.lidCandidates && asrMeta.lidCandidates.length > 0
+                ? ` (${asrMeta.lidCandidates
+                    .slice(0, 3)
+                    .map((c) => `${c.lang.toUpperCase()} ${Math.round(c.probability * 100)}%`)
+                    .join(', ')})`
+                : ''}
+              . For best script accuracy, select English, हिन्दी, or मराठी manually and record again.
+            </p>
+          )}
           <audio
             controls
             src={audioUrl}
             aria-label={t.intake.voice.playbackLabel}
             className="w-full h-11"
           />
+
+          {isTranscribing && (
+            <div role="status" className="p-3 rounded-xl bg-white border border-orange-200 flex items-center gap-2.5 text-xs font-semibold text-[#0B2545]">
+              <span className="w-3.5 h-3.5 rounded-full border-2 border-[#C2410C] border-t-transparent animate-spin shrink-0" />
+              <span>Transcribing audio locally with Indic-Transcribe…</span>
+            </div>
+          )}
+
+          {asrError && !isTranscribing && (
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-900">
+              {asrError}
+            </div>
+          )}
 
           {/* Voice Transcript Confirmation Bubble (Edit / Looks right) */}
           {voicePreviewText && (
@@ -1233,8 +1418,25 @@ export default function IntakePage() {
                 )}
                 <button
                   type="button"
+                  onClick={() => void handleCopyTranscript()}
+                  className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedTranscript ? (
+                    <>
+                      <ClipboardDocumentCheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span className="text-emerald-800">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <ClipboardDocumentIcon className="w-4 h-4 text-slate-600 shrink-0" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={handleConfirmVoicePreview}
-                  className="min-h-[44px] px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <CheckIcon className="w-4 h-4 shrink-0" />
                   <span>{p2.voiceLooksRightBtn}</span>
