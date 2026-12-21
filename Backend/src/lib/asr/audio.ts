@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { safeTelemetryErrorCode, startChildObservation } from '../telemetry/tracing';
 
 export const TARGET_SAMPLE_RATE = 16_000;
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB safety limit
@@ -254,29 +255,58 @@ function computeAudioStats(waveform: Float32Array): {
 }
 
 export async function decodeAudioTo16kMono(buffer: Buffer): Promise<DecodedAudio> {
-  if (!buffer || buffer.length === 0) {
-    throw new Error('Uploaded audio file is empty.');
+  const startedAt = Date.now();
+  const decodeSpan = startChildObservation('audio-decoding', 'span', {
+    metadata: { inputBytes: buffer?.length ?? 0 },
+  });
+
+  try {
+    if (!buffer || buffer.length === 0) {
+      throw new Error('Uploaded audio file is empty.');
+    }
+    if (buffer.length > MAX_UPLOAD_BYTES) {
+      throw new Error(`Audio file exceeds ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB limit.`);
+    }
+
+    const wavSamples = tryDecodeWav(buffer);
+    const waveform = wavSamples ?? (await decodeWithFfmpeg(buffer));
+    const decoderUsed = wavSamples ? 'wav-native' : 'ffmpeg';
+
+    const stats = computeAudioStats(waveform);
+    const durationSec = Number((waveform.length / TARGET_SAMPLE_RATE).toFixed(2));
+
+    decodeSpan.update({
+      metadata: {
+        decoderUsed,
+        durationSec,
+        isSilent: stats.isSilent,
+        isTooShort: stats.isTooShort,
+        latencyMs: Date.now() - startedAt,
+      },
+    });
+    decodeSpan.end();
+
+    return {
+      waveform,
+      durationSec,
+      rms: Number(stats.rms.toFixed(5)),
+      peak: Number(stats.peak.toFixed(5)),
+      isSilent: stats.isSilent,
+      isTooShort: stats.isTooShort,
+      decoderUsed,
+    };
+  } catch (err) {
+    decodeSpan.update({
+      level: 'ERROR',
+      statusMessage: safeTelemetryErrorCode(err),
+      metadata: {
+        errorCode: safeTelemetryErrorCode(err),
+        latencyMs: Date.now() - startedAt,
+      },
+    });
+    decodeSpan.end();
+    throw err;
   }
-  if (buffer.length > MAX_UPLOAD_BYTES) {
-    throw new Error(`Audio file exceeds ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB limit.`);
-  }
-
-  const wavSamples = tryDecodeWav(buffer);
-  const waveform = wavSamples ?? (await decodeWithFfmpeg(buffer));
-  const decoderUsed = wavSamples ? 'wav-native' : 'ffmpeg';
-
-  const stats = computeAudioStats(waveform);
-  const durationSec = Number((waveform.length / TARGET_SAMPLE_RATE).toFixed(2));
-
-  return {
-    waveform,
-    durationSec,
-    rms: Number(stats.rms.toFixed(5)),
-    peak: Number(stats.peak.toFixed(5)),
-    isSilent: stats.isSilent,
-    isTooShort: stats.isTooShort,
-    decoderUsed,
-  };
 }
 
 /**

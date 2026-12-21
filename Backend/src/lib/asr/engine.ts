@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as ort from 'onnxruntime-node';
 import { chunkWaveform, decodeAudioTo16kMono, TARGET_SAMPLE_RATE } from './audio';
 import { IndicTranscribeTokenizer, LANGUAGE_LABELS } from './tokenizer';
+import { safeTelemetryErrorCode, startChildObservation } from '../telemetry/tracing';
 
 export type ExecutionProviderChoice = 'auto' | 'dml' | 'cpu';
 
@@ -475,6 +476,18 @@ export async function transcribeAudioBuffer(
       .toLowerCase();
     const isAutoSilent = requested === 'auto' || !requested;
     const resolved = isAutoSilent ? 'unknown' : requested;
+    const finalObs = startChildObservation('transcription-final', 'event', {
+      statusMessage: 'silent_or_short',
+      metadata: {
+        status: 'silent_or_short',
+        language: resolved,
+        decoderUsed: decoded.decoderUsed,
+        durationSec: decoded.durationSec,
+        chunks: 0,
+        latencyMs: Date.now() - started,
+      },
+    });
+    finalObs.end();
     return {
       text: '',
       rawText: '',
@@ -532,95 +545,191 @@ export async function transcribeAudioBuffer(
     let promptTokenIds: number[] = isAuto ? [] : state.tokenizer.getPrompt(requestedRaw);
     let languageTokenId: number | null = isAuto ? null : (promptTokenIds[3] ?? null);
     const chunkTexts: string[] = [];
+    let totalTokensGenerated = 0;
 
-    for (let i = 0; i < chunks.length; i += 1) {
-      const chunk = chunks[i];
-      if (chunk.waveform.length < TARGET_SAMPLE_RATE * 0.15) continue;
+    const inferenceStartedAt = Date.now();
+    const inferenceSpan = startChildObservation('encoder-decoder-inference', 'span', {
+      metadata: {
+        model: 'indic-transcribe-core-fp16',
+        executionProvider: state.executionProvider,
+        chunks: chunks.length,
+        mode: isAuto ? 'auto' : 'manual',
+      },
+    });
 
-      const audioTensor = new ort.Tensor('float32', chunk.waveform, [1, chunk.waveform.length]);
-      let encOut: Record<string, ort.Tensor> | null = null;
+    try {
+      for (let i = 0; i < chunks.length; i += 1) {
+        const chunk = chunks[i];
+        if (chunk.waveform.length < TARGET_SAMPLE_RATE * 0.15) continue;
 
-      try {
-        encOut = await state.encoder.run({ audio: audioTensor });
-        const crossK = encOut.cross_k;
-        const crossV = encOut.cross_v;
+        const audioTensor = new ort.Tensor('float32', chunk.waveform, [1, chunk.waveform.length]);
+        let encOut: Record<string, ort.Tensor> | null = null;
 
-        if (isAuto && i === 0) {
-          const lid = await detectLanguageFromCrossKv(
+        try {
+          encOut = await state.encoder.run({ audio: audioTensor });
+          const crossK = encOut.cross_k;
+          const crossV = encOut.cross_v;
+
+          if (isAuto && i === 0) {
+            const lidStartedAt = Date.now();
+            const lidSpan = startChildObservation('language-identification', 'span');
+            const lid = await detectLanguageFromCrossKv(
+              state.decoder,
+              state.tokenizer,
+              crossK,
+              crossV,
+            );
+            detectedLanguage = lid.lang;
+            lidConfidence = lid.confidence;
+            lidMargin = lid.margin;
+            lidUncertain = lid.uncertain;
+            lidCandidates = lid.candidates;
+            lidSpan.update({
+              level: lid.uncertain ? 'WARNING' : 'DEFAULT',
+              statusMessage: lid.lang === 'unknown' ? 'lid_unknown' : lid.uncertain ? 'lid_uncertain' : 'lid_ok',
+              metadata: {
+                detectedLanguage: lid.lang,
+                confidence: lid.confidence,
+                lidMargin: lid.margin,
+                lidUncertain: lid.uncertain,
+                topCandidates: lid.candidates.slice(0, 3).map((c) => `${c.lang}:${c.probability}`).join(','),
+                latencyMs: Date.now() - lidStartedAt,
+              },
+            });
+            lidSpan.end();
+
+            if (lid.lang === 'unknown' || !state.tokenizer.isSupported(lid.lang)) {
+              console.warn(
+                `[ASR] LID could not determine a valid language (decoder=${decoded.decoderUsed}, duration=${decoded.durationSec}s).`,
+              );
+              inferenceSpan.update({
+                level: 'WARNING',
+                statusMessage: 'lid_unknown',
+                metadata: {
+                  latencyMs: Date.now() - inferenceStartedAt,
+                  language: 'unknown',
+                },
+              });
+              inferenceSpan.end();
+              const finalObs = startChildObservation('transcription-final', 'event', {
+                level: 'WARNING',
+                statusMessage: 'lid_unknown',
+                metadata: {
+                  status: 'lid_unknown',
+                  language: 'unknown',
+                  detectedLanguage: 'unknown',
+                  lidUncertain: true,
+                  executionProvider: state.executionProvider,
+                  decoderUsed: decoded.decoderUsed,
+                  chunks: chunks.length,
+                  latencyMs: Date.now() - started,
+                },
+              });
+              finalObs.end();
+              return {
+                text: '',
+                rawText: '',
+                selectedLanguage,
+                language: 'unknown',
+                detectedLanguage: 'unknown',
+                languageTokenId: null,
+                promptTokenIds: [],
+                autoDetected: true,
+                confidence: 0,
+                lidMargin: 0,
+                lidUncertain: true,
+                lidCandidates: [],
+                durationSec: decoded.durationSec,
+                latencyMs: Date.now() - started,
+                chunks: chunks.length,
+                executionProvider: state.executionProvider,
+                decoderUsed: decoded.decoderUsed,
+                model: 'indic-transcribe-core-fp16',
+              };
+            }
+
+            resolvedLang = lid.lang;
+            promptTokenIds = state.tokenizer.getPrompt(resolvedLang);
+            languageTokenId = promptTokenIds[3] ?? null;
+
+            if (lid.uncertain) {
+              console.warn(
+                `[ASR] Uncertain LID detected="${lid.lang}" (conf=${lid.confidence}, margin=${lid.margin}) top=${JSON.stringify(lid.candidates)}`,
+              );
+            }
+          }
+
+          const { text, tokenCount } = await decodeChunkGreedy(
             state.decoder,
             state.tokenizer,
             crossK,
             crossV,
+            resolvedLang,
+            maxNewTokens,
           );
-          detectedLanguage = lid.lang;
-          lidConfidence = lid.confidence;
-          lidMargin = lid.margin;
-          lidUncertain = lid.uncertain;
-          lidCandidates = lid.candidates;
-
-          if (lid.lang === 'unknown' || !state.tokenizer.isSupported(lid.lang)) {
-            console.warn(
-              `[ASR] LID could not determine a valid language (decoder=${decoded.decoderUsed}, duration=${decoded.durationSec}s).`,
-            );
-            return {
-              text: '',
-              rawText: '',
-              selectedLanguage,
-              language: 'unknown',
-              detectedLanguage: 'unknown',
-              languageTokenId: null,
-              promptTokenIds: [],
-              autoDetected: true,
-              confidence: 0,
-              lidMargin: 0,
-              lidUncertain: true,
-              lidCandidates: [],
-              durationSec: decoded.durationSec,
-              latencyMs: Date.now() - started,
-              chunks: chunks.length,
-              executionProvider: state.executionProvider,
-              decoderUsed: decoded.decoderUsed,
-              model: 'indic-transcribe-core-fp16',
-            };
+          totalTokensGenerated += tokenCount;
+          if (text) {
+            chunkTexts.push(text);
           }
-
-          resolvedLang = lid.lang;
-          promptTokenIds = state.tokenizer.getPrompt(resolvedLang);
-          languageTokenId = promptTokenIds[3] ?? null;
-
-          if (lid.uncertain) {
-            console.warn(
-              `[ASR] Uncertain LID detected="${lid.lang}" (conf=${lid.confidence}, margin=${lid.margin}) top=${JSON.stringify(lid.candidates)}`,
-            );
+        } finally {
+          disposeTensor(audioTensor);
+          if (encOut) {
+            disposeTensor(encOut.cross_k);
+            disposeTensor(encOut.cross_v);
           }
-        }
-
-        const { text } = await decodeChunkGreedy(
-          state.decoder,
-          state.tokenizer,
-          crossK,
-          crossV,
-          resolvedLang,
-          maxNewTokens,
-        );
-        if (text) {
-          chunkTexts.push(text);
-        }
-      } finally {
-        disposeTensor(audioTensor);
-        if (encOut) {
-          disposeTensor(encOut.cross_k);
-          disposeTensor(encOut.cross_v);
         }
       }
+
+      inferenceSpan.update({
+        metadata: {
+          language: resolvedLang || 'unknown',
+          languageTokenId,
+          chunks: chunks.length,
+          totalTokensGenerated,
+          executionProvider: state.executionProvider,
+          latencyMs: Date.now() - inferenceStartedAt,
+        },
+      });
+      inferenceSpan.end();
+    } catch (err) {
+      inferenceSpan.update({
+        level: 'ERROR',
+        statusMessage: safeTelemetryErrorCode(err),
+        metadata: {
+          errorCode: safeTelemetryErrorCode(err),
+          latencyMs: Date.now() - inferenceStartedAt,
+        },
+      });
+      inferenceSpan.end();
+      throw err;
     }
 
     const rawText = chunkTexts.join(' ');
     const finalText = rawText.replace(/\s+/g, ' ').trim();
     const latencyMs = Date.now() - started;
 
+    const finalObs = startChildObservation('transcription-final', 'event', {
+      statusMessage: 'success',
+      metadata: {
+        status: 'success',
+        language: resolvedLang || 'unknown',
+        detectedLanguage,
+        languageTokenId,
+        confidence: lidConfidence,
+        lidMargin,
+        lidUncertain,
+        executionProvider: state.executionProvider,
+        decoderUsed: decoded.decoderUsed,
+        chunks: chunks.length,
+        durationSec: decoded.durationSec,
+        textLength: finalText.length,
+        latencyMs,
+      },
+    });
+    finalObs.end();
+
     console.info(
-      `[ASR] mode=${isAuto ? 'auto' : 'manual'} selected=${selectedLanguage} detected=${detectedLanguage} langTokenId=${languageTokenId} prompt=${JSON.stringify(promptTokenIds)} conf=${lidConfidence} margin=${lidMargin} uncertain=${lidUncertain} decoder=${decoded.decoderUsed} duration=${decoded.durationSec}s latency=${latencyMs}ms text=${JSON.stringify(finalText)}`,
+      `[ASR] mode=${isAuto ? 'auto' : 'manual'} selected=${selectedLanguage} detected=${detectedLanguage} langTokenId=${languageTokenId} prompt=${JSON.stringify(promptTokenIds)} conf=${lidConfidence} margin=${lidMargin} uncertain=${lidUncertain} decoder=${decoded.decoderUsed} duration=${decoded.durationSec}s latency=${latencyMs}ms textLen=${finalText.length}`,
     );
 
     return {
