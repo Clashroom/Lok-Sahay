@@ -1,4 +1,4 @@
-import {
+﻿import {
   useCallback,
   useEffect,
   useMemo,
@@ -52,9 +52,6 @@ import {
   intakePhase2Copy,
 } from '../config/intakeConfig';
 import {
-  analyzeComplaintInput,
-  detectLanguageFromText,
-  extractLandmarkFromText,
   maskPiiInText,
   priorityToUrgency,
   useIntakeDraft,
@@ -67,7 +64,7 @@ import {
   type GrievanceRecord,
   type UrgencyLevel,
 } from '../services/grievanceStore';
-import type { CategoryMasterRow, PriorityLevel } from '../types/domain';
+import type { CategoryMasterRow } from '../types/domain';
 import { loginAsCitizen } from '../services/authSession';
 
 interface StepErrors {
@@ -167,6 +164,16 @@ export default function IntakePage() {
     resetAll,
     applySampleScenario,
   } = useIntakeDraft(language);
+  const chatLocalityOptions = useMemo(() => {
+    return talukas
+      .flatMap((taluka) =>
+        getLocalitiesByTaluka(taluka).map((locality) => ({
+          taluka,
+          locality,
+        })),
+      )
+      .map((locality, index) => ({ ...locality, id: String(index) }));
+  }, [talukas]);
 
   // Wizard step for Form Mode (hidden when ENABLE_THREE_STEP_FORM is false; preserved for recovery)
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
@@ -214,16 +221,6 @@ export default function IntakePage() {
     latencyMs?: number;
   } | null>(null);
   const voiceAppendedToDescRef = useRef<string | null>(null);
-  const intakeSessionIdRef = useRef<string>('');
-  const getIntakeSessionId = () => {
-    if (!intakeSessionIdRef.current) {
-      intakeSessionIdRef.current =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    }
-    return intakeSessionIdRef.current;
-  };
 
   // Mock OTP preview states
   const [otpSent, setOtpSent] = useState(false);
@@ -571,13 +568,6 @@ export default function IntakePage() {
               : 'webm';
       formData.append('audio', blob, `recording.${ext}`);
       formData.append('lang', langHint);
-      formData.append('sessionId', getIntakeSessionId());
-      if (state.anonymous || selectedCategory?.identity_hiding) {
-        formData.append('protectedFiling', 'true');
-      }
-      if (selectedCategory?.sensitive) {
-        formData.append('sensitive', 'true');
-      }
 
       const response = await fetch('/api/asr', {
         method: 'POST',
@@ -625,7 +615,7 @@ export default function IntakePage() {
       const detectedLang: Language =
         serverLang === 'mr' || serverLang === 'hi' || serverLang === 'en'
           ? serverLang
-          : detectLanguageFromText(rawTranscript, langHint);
+          : langHint;
       setDetectedLanguage(detectedLang);
 
       const { maskedText } = maskPiiInText(rawTranscript);
@@ -762,7 +752,7 @@ export default function IntakePage() {
     if (!trimmed) return;
 
     const { maskedText, hadPii } = maskPiiInText(trimmed);
-    const detectedLang = detectLanguageFromText(trimmed, state.detectedLanguage || language);
+    const detectedLang = state.detectedLanguage || language;
 
     const citizenMsg: IntakeChatMessage = {
       id: `msg-u-${Date.now()}`,
@@ -773,37 +763,9 @@ export default function IntakePage() {
       detectedLang,
     };
 
-    const candidateDesc = state.description.trim()
-      ? `${state.description.trim()}\n${maskedText}`
-      : maskedText;
-
-    const analysis = analyzeComplaintInput(candidateDesc, categories, talukas, state.taluka);
-    const extractedLandmark = extractLandmarkFromText(trimmed, analysis.locality || state.locality);
-    const isIdentityQuestion = /^(who (?:are|r) (?:you|u)|what are you|who is this|आप कौन|तुम कौन|तुम्ही कोण)[.!? ]*$/i.test(trimmed);
-    const isSocialTurn = /^(hi|hello|hey|hey there|hey wassup|wassup|what'?s up|namaskar|नमस्कार|नमस्ते)[.!? ]*$/i.test(trimmed);
-    const isLocationOnly = Boolean(
-      analysis.locality && !analysis.categoryId && (trimmed.split(/\s+/).length <= 3 || extractedLandmark),
-    );
-    const nextDesc = isSocialTurn || isLocationOnly ? state.description.trim() : candidateDesc;
-    const nextTaluka = analysis.taluka || state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA;
-    const nextLocality = analysis.locality || state.locality;
-    const nextCategoryId = analysis.categoryId || state.categoryId;
-    const matchedCat = nextCategoryId
-      ? categories.find((c) => c.category_id === nextCategoryId)
-      : undefined;
-    const nextPriority: PriorityLevel =
-      analysis.priority ||
-      (matchedCat ? matchedCat.default_priority : state.priority);
-    const nextLandmark = extractedLandmark || state.landmark;
-    const hasKnownIssueAndLocation = Boolean(nextCategoryId && nextLocality);
+    const nextTaluka = state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA;
 
     patchDraft({
-      description: nextDesc,
-      taluka: nextTaluka,
-      locality: nextLocality,
-      landmark: nextLandmark,
-      categoryId: nextCategoryId,
-      priority: nextPriority,
       detectedLanguage: detectedLang,
       chatMessages: [...state.chatMessages, citizenMsg],
     });
@@ -820,56 +782,34 @@ export default function IntakePage() {
     }, INTAKE_FEATURE_FLAGS.CHAT_TIMEOUT_MS);
 
     chatThinkTimerRef.current = setTimeout(async () => {
-      let replyText = p2.chatDraftReadyNote;
-      if (isIdentityQuestion) {
-        replyText = language === 'hi'
-          ? 'मैं लोक सहाय का शिकायत-सहायक हूँ। यहाँ नाम बताने की ज़रूरत नहीं है। नांदेड़ जिले में क्या समस्या है?'
-          : language === 'mr'
-            ? 'मी लोक सहायचा तक्रार सहाय्यक आहे. येथे नाव सांगण्याची गरज नाही. नांदेड जिल्ह्यात कोणती समस्या आहे?'
-            : "I’m Lok Sahay’s grievance intake assistant. You don’t need to share your name here. What problem are you facing in Nanded district?";
-      } else if (isSocialTurn) {
-        replyText = language === 'hi'
-          ? 'नमस्कार! मैं लोक सहाय का शिकायत-सहायक हूँ। नांदेड़ जिले में आप किस नागरिक समस्या का सामना कर रहे हैं?'
-          : language === 'mr'
-            ? 'नमस्कार! मी लोक सहायचा तक्रार सहाय्यक आहे. नांदेड जिल्ह्यात तुम्हाला कोणती नागरी समस्या येत आहे?'
-            : 'Namaskar! I’m Lok Sahay’s grievance intake assistant. What civic issue are you facing in Nanded district?';
-      } else if (isLocationOnly && nextLocality) {
-        replyText = language === 'hi'
-          ? nextDesc.trim()
-            ? `ठीक है, ${nextLocality} में। कृपया पास की कोई जगह या लैंडमार्क बताएं।`
-            : `ठीक है, ${nextLocality} में। वहाँ कौन-सी नागरिक समस्या है?`
-          : language === 'mr'
-            ? nextDesc.trim()
-              ? `ठीक आहे, ${nextLocality} येथे. कृपया जवळची खूण किंवा लँडमार्क सांगा.`
-              : `ठीक आहे, ${nextLocality} येथे. तिथे कोणती नागरी समस्या आहे?`
-            : nextDesc.trim()
-              ? `Got it, ${nextLocality}. What nearby landmark should I add?`
-              : `Got it, ${nextLocality} in ${nextTaluka}. What civic issue are you facing there?`;
-      } else if (hasKnownIssueAndLocation && !nextLandmark) {
-        replyText = language === 'hi'
-          ? `मैंने ${nextLocality} में ${matchedCat?.subcategory ?? 'समस्या'} दर्ज की है। कृपया पास का कोई लैंडमार्क बताएं।`
-          : language === 'mr'
-            ? `मी ${nextLocality} येथील ${matchedCat?.subcategory ?? 'समस्या'} नोंदवली आहे. कृपया जवळची खूण किंवा लँडमार्क सांगा.`
-            : `I’ve noted ${matchedCat?.subcategory ?? 'the issue'} in ${nextLocality}. What nearby landmark should I add?`;
-      } else if (!nextLocality) {
-        replyText = p2.chatAskLocation;
-      } else if (!nextCategoryId) {
-        replyText = p2.chatAskUrgency;
-      } else if (matchedCat?.identity_hiding && !state.anonymous) {
-        replyText = p2.chatProtectedPrompt;
-      }
-
-      if (!isLocationOnly && !isIdentityQuestion && !isSocialTurn && !nextCategoryId) try {
+      let replyText = '';
+      try {
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(180_000),
           body: JSON.stringify({
             text: maskedText,
             language: detectedLang,
-            context: nextDesc,
-            sessionId: getIntakeSessionId(),
-            protectedFiling: Boolean(state.anonymous || matchedCat?.identity_hiding),
-            sensitive: Boolean(matchedCat?.sensitive),
+            context: maskPiiInText(state.description).maskedText,
+            protectedFiling: Boolean(state.anonymous || selectedCategory?.identity_hiding),
+            sensitive: Boolean(selectedCategory?.sensitive),
+            categoryOptions: categories.map((category) => ({
+              id: category.category_id,
+              category: category.category,
+              subcategory: category.subcategory,
+              department: category.responsible_department,
+              defaultPriority: category.default_priority,
+            })),
+            talukaOptions: talukas,
+            localityOptions: chatLocalityOptions,
+            knownDetails: {
+              categoryId: state.categoryId || undefined,
+              taluka: nextTaluka,
+              locality: state.locality || undefined,
+              landmark: state.landmark || undefined,
+              description: maskPiiInText(state.description).maskedText,
+            },
             history: state.chatMessages.slice(-8).map((message) => ({
               role: message.sender,
               text: message.text,
@@ -877,16 +817,50 @@ export default function IntakePage() {
           }),
         });
         const payload = await response.json() as {
-          data?: { reply?: string; safetyFlagged?: boolean; requiresHumanReview?: boolean };
+          data?: {
+            reply?: string;
+            safetyFlagged?: boolean;
+            requiresHumanReview?: boolean;
+            description?: string;
+            categoryId?: string | null;
+            taluka?: string;
+            locality?: string | null;
+            landmark?: string | null;
+          };
         };
-        if (response.ok && payload.data?.reply && !hasKnownIssueAndLocation) {
-          replyText = payload.data.reply;
-          if (payload.data.safetyFlagged || payload.data.requiresHumanReview) {
-            setChatSafetyFlagged(true);
-          }
+        if (!response.ok || !payload.data?.reply) {
+          throw new Error('Chat model response was unavailable.');
+        }
+
+        const categoryId = payload.data.categoryId ?? '';
+        const aiCategory = categoryId
+          ? categories.find((category) => category.category_id === categoryId)
+          : undefined;
+        if (categoryId && !aiCategory) {
+          throw new Error('Chat model selected an unknown category.');
+        }
+
+        patchDraft({
+          description: payload.data.description ?? state.description,
+          categoryId,
+          priority: categoryId !== state.categoryId && aiCategory
+            ? aiCategory.default_priority
+            : state.priority,
+          taluka: payload.data.taluka ?? nextTaluka,
+          locality: payload.data.locality ?? '',
+          landmark: payload.data.landmark ?? '',
+        });
+
+        replyText = payload.data.reply;
+        if (payload.data.safetyFlagged || payload.data.requiresHumanReview) {
+          setChatSafetyFlagged(true);
         }
       } catch {
-        // Keep the deterministic intake response when the API is unavailable.
+        replyText = {
+          en: 'The chat assistant is temporarily unavailable. Please retry in a moment or continue with the complaint form.',
+          hi: 'चैट सहायक अभी उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर कोशिश करें या शिकायत फ़ॉर्म से आगे बढ़ें।',
+          mr: 'चॅट सहाय्यक सध्या उपलब्ध नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा किंवा तक्रार फॉर्ममधून पुढे जा.',
+        }[detectedLang];
       }
 
       if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
@@ -1138,7 +1112,6 @@ export default function IntakePage() {
             language: state.detectedLanguage || language,
             phone: state.contactPhone,
             protectedFiling: false,
-            sessionId: getIntakeSessionId(),
           }),
         });
         const payload = await response.json() as { data?: { grievance?: { id: string } } };
