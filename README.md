@@ -110,6 +110,10 @@ flowchart TD
 | **Agent Orchestration** | LangChain (`LangChain.js`) / LangGraph multi-step checkpoints |
 | **Live Trace & Observability** | Langfuse |
 
+### Backend startup
+
+Run `npm run dev` or `npm start` from `Backend`; each command checks for the local Ollama API, starts `ollama serve` if needed, and loads `CHAT_MODEL` (default `qwen3.5:2b`) so it is ready for chat. Ollama must be installed and available on `PATH`, and the configured model must already be pulled. The model stays warm for ten minutes after use.
+
 ---
 
 ## Data-Driven Foundation & Evaluation

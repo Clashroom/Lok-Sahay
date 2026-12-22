@@ -11,7 +11,7 @@ export const INTAKE_FEATURE_FLAGS = {
   FIXED_DISTRICT_NAME: 'Nanded',
   DEFAULT_TALUKA: 'Nanded',
   CHAT_THINKING_MS: 380,
-  CHAT_TIMEOUT_MS: 4500,
+  CHAT_TIMEOUT_MS: 15_000,
 } as const;
 
 export const CATEGORY_KEYS = [
@@ -171,7 +171,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     chatChangeLangLabel: 'Change',
     chatPiiNotice: 'Phone & Aadhaar numbers are automatically masked in chat history.',
     chatAskLocation: 'Which Nanded taluka or locality is this happening in? Pick a locality or type it:',
-    chatAskUrgency: 'Please describe the civic problem in a little more detail.',
+    chatAskUrgency: 'What civic issue would you like to report? You can describe it in your own words.',
     chatProtectedPrompt:
       'This category supports Protected Filing. Your identity will stay hidden from field departments and a private tracking code will be issued.',
     chatProtectedEnableBtn: 'Enable Protected Filing',
@@ -237,7 +237,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     chatChangeLangLabel: 'बदलें',
     chatPiiNotice: 'चैट इतिहास में फ़ोन और आधार नंबर स्वतः मास्क किए जाते हैं।',
     chatAskLocation: 'यह समस्या नांदेड़ के किस तालुका या क्षेत्र में है? नीचे से चुनें या लिखें:',
-    chatAskUrgency: 'कृपया नागरिक समस्या के बारे में थोड़ा और बताएं।',
+    chatAskUrgency: 'आप किस नागरिक समस्या की रिपोर्ट करना चाहते हैं? इसे अपने शब्दों में बताएं।',
     chatProtectedPrompt:
       'इस श्रेणी में सुरक्षित गोपनीय शिकायत उपलब्ध है। आपकी पहचान विभागों से गुप्त रखी जाएगी और एक निजी ट्रैकिंग कोड मिलेगा।',
     chatProtectedEnableBtn: 'गोपनीय शिकायत चालू करें',
@@ -303,7 +303,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     chatChangeLangLabel: 'बदला',
     chatPiiNotice: 'चॅट इतिहासामध्ये फोन व आधार क्रमांक आपोआप झाकले (मास्क) जातात.',
     chatAskLocation: 'ही समस्या नांदेडमधील कोणत्या तालुका किंवा भागात आहे? खाली निवडा किंवा लिहा:',
-    chatAskUrgency: 'कृपया नागरी समस्येबद्दल थोडे अधिक सांगा.',
+    chatAskUrgency: 'आपल्याला कोणत्या नागरी समस्येची तक्रार नोंदवायची आहे? आपल्या शब्दांत सांगा.',
     chatProtectedPrompt:
       'या प्रकारामध्ये गोपनीय नोंदणी उपलब्ध आहे. तुमची ओळख विभागांपासून गुप्त ठेवली जाईल आणि खाजगी ट्रॅकिंग कोड दिला जाईल.',
     chatProtectedEnableBtn: 'गोपनीय नोंदणी सुरू करा',
