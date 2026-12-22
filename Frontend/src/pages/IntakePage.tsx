@@ -214,16 +214,6 @@ export default function IntakePage() {
     latencyMs?: number;
   } | null>(null);
   const voiceAppendedToDescRef = useRef<string | null>(null);
-  const intakeSessionIdRef = useRef<string>('');
-  const getIntakeSessionId = () => {
-    if (!intakeSessionIdRef.current) {
-      intakeSessionIdRef.current =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    }
-    return intakeSessionIdRef.current;
-  };
 
   // Mock OTP preview states
   const [otpSent, setOtpSent] = useState(false);
@@ -571,13 +561,6 @@ export default function IntakePage() {
               : 'webm';
       formData.append('audio', blob, `recording.${ext}`);
       formData.append('lang', langHint);
-      formData.append('sessionId', getIntakeSessionId());
-      if (state.anonymous || selectedCategory?.identity_hiding) {
-        formData.append('protectedFiling', 'true');
-      }
-      if (selectedCategory?.sensitive) {
-        formData.append('sensitive', 'true');
-      }
 
       const response = await fetch('/api/asr', {
         method: 'POST',
@@ -867,9 +850,6 @@ export default function IntakePage() {
             text: maskedText,
             language: detectedLang,
             context: nextDesc,
-            sessionId: getIntakeSessionId(),
-            protectedFiling: Boolean(state.anonymous || matchedCat?.identity_hiding),
-            sensitive: Boolean(matchedCat?.sensitive),
             history: state.chatMessages.slice(-8).map((message) => ({
               role: message.sender,
               text: message.text,
@@ -1138,7 +1118,6 @@ export default function IntakePage() {
             language: state.detectedLanguage || language,
             phone: state.contactPhone,
             protectedFiling: false,
-            sessionId: getIntakeSessionId(),
           }),
         });
         const payload = await response.json() as { data?: { grievance?: { id: string } } };
