@@ -211,7 +211,6 @@ export async function getIndicTranscribeEngine(): Promise<EngineState> {
         return state;
       } catch (err) {
         lastError = err;
-        console.warn(`[ASR] Failed to initialize Indic-Transcribe with EP="${ep}":`, err);
       }
     }
 
@@ -559,9 +558,6 @@ export async function transcribeAudioBuffer(
           lidCandidates = lid.candidates;
 
           if (lid.lang === 'unknown' || !state.tokenizer.isSupported(lid.lang)) {
-            console.warn(
-              `[ASR] LID could not determine a valid language (decoder=${decoded.decoderUsed}, duration=${decoded.durationSec}s).`,
-            );
             return {
               text: '',
               rawText: '',
@@ -587,12 +583,6 @@ export async function transcribeAudioBuffer(
           resolvedLang = lid.lang;
           promptTokenIds = state.tokenizer.getPrompt(resolvedLang);
           languageTokenId = promptTokenIds[3] ?? null;
-
-          if (lid.uncertain) {
-            console.warn(
-              `[ASR] Uncertain LID detected="${lid.lang}" (conf=${lid.confidence}, margin=${lid.margin}) top=${JSON.stringify(lid.candidates)}`,
-            );
-          }
         }
 
         const { text } = await decodeChunkGreedy(
@@ -618,10 +608,6 @@ export async function transcribeAudioBuffer(
     const rawText = chunkTexts.join(' ');
     const finalText = rawText.replace(/\s+/g, ' ').trim();
     const latencyMs = Date.now() - started;
-
-    console.info(
-      `[ASR] mode=${isAuto ? 'auto' : 'manual'} selected=${selectedLanguage} detected=${detectedLanguage} langTokenId=${languageTokenId} prompt=${JSON.stringify(promptTokenIds)} conf=${lidConfidence} margin=${lidMargin} uncertain=${lidUncertain} decoder=${decoded.decoderUsed} duration=${decoded.durationSec}s latency=${latencyMs}ms text=${JSON.stringify(finalText)}`,
-    );
 
     return {
       text: finalText,

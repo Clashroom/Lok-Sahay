@@ -1,0 +1,10 @@
+# Windows amd64 / CPython 3.13; preparation freezes the complete wheel closure.
+arize-phoenix==12.0.0
+# Phoenix 12 imports phoenix.evals.models, removed in newer evals releases.
+arize-phoenix-evals==2.0.0
+# Strawberry 0.270.1 expects the GraphQL 3.2 execution API.
+graphql-core==3.2.6
+fastapi==0.168.4
+starlette==1.11.2
+# Phoenix imports pytz directly; pandas 3 no longer installs it.
+pytz==2026.3.post1
