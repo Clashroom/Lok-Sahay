@@ -10,7 +10,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { LANDING_ROUTES } from '../../config/landingConfig';
 import { CIVIC_EASE } from '../../lib/motion';
-import heroBgFull from '../../assets/hero-bg-full.jpg';
+import heroBgFull from '../../assets/hero.webp';
 
 export default function HeroSection() {
   const { t, language } = useApp();
@@ -36,7 +36,7 @@ export default function HeroSection() {
         animate={{ scale: 1, opacity: 1 }}
         transition={{ duration: 1.05, ease: CIVIC_EASE }}
         style={prefersReduced ? { backgroundImage: `url(${heroBgFull})` } : { backgroundImage: `url(${heroBgFull})`, y: bgY }}
-        className="absolute -top-4 -bottom-6 inset-x-0 bg-no-repeat bg-right-bottom lg:bg-[right_bottom] bg-cover pointer-events-none will-change-transform"
+        className="absolute -top-4 -bottom-6 inset-x-0 bg-no-repeat bg-center lg:bg-center bg-cover pointer-events-none will-change-transform"
       />
 
       {/* Responsive soft white gradient scrim so text has crisp contrast while keeping monument silhouettes gently visible */}
