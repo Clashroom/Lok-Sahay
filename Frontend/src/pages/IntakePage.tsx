@@ -286,6 +286,12 @@ export default function IntakePage() {
   const [copiedTicket, setCopiedTicket] = useState(false);
 
   // Refs
+  const [intakeSession, setIntakeSession] = useState(() => globalThis.crypto?.randomUUID?.());
+  const excludeTelemetry = Boolean(state.anonymous || selectedCategory?.identity_hiding || selectedCategory?.sensitive);
+  const privateDraft = useRef(excludeTelemetry);
+  useEffect(() => {
+    if (excludeTelemetry) privateDraft.current = true;
+  }, [excludeTelemetry]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const descRef = useRef<HTMLTextAreaElement | null>(null);
   const talukaRef = useRef<HTMLSelectElement | null>(null);
@@ -400,6 +406,8 @@ export default function IntakePage() {
   }, []);
 
   const handleFullReset = useCallback(() => {
+    setIntakeSession(globalThis.crypto?.randomUUID?.());
+    privateDraft.current = false;
     resetAll(true);
     setCurrentStep(1);
     setFormInputMode('type');
@@ -568,9 +576,11 @@ export default function IntakePage() {
               : 'webm';
       formData.append('audio', blob, `recording.${ext}`);
       formData.append('lang', langHint);
+      formData.append('excludeTelemetry', String(excludeTelemetry || privateDraft.current));
 
       const response = await fetch('/api/asr', {
         method: 'POST',
+        headers: intakeSession ? { 'X-Session-Id': intakeSession } : undefined,
         body: formData,
       });
       const payload = (await response.json().catch(() => null)) as {
@@ -786,10 +796,11 @@ export default function IntakePage() {
       try {
         const response = await fetch('/api/chat', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(intakeSession && { 'X-Session-Id': intakeSession }) },
           signal: AbortSignal.timeout(180_000),
           body: JSON.stringify({
             text: maskedText,
+            excludeTelemetry: excludeTelemetry || privateDraft.current,
             language: detectedLang,
             context: maskPiiInText(state.description).maskedText,
             categoryOptions: categories.map((category) => ({

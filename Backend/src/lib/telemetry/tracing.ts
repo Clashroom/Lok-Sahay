@@ -1,0 +1,126 @@
+import { randomUUID } from 'node:crypto';
+import { ROOT_CONTEXT, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
+import { current, initialize } from './provider';
+import { draftSummary, excluded, extractSessionIdFromRequest, resolveAuthenticatedUserId, restrictedCategory, sessionInput } from './privacy';
+
+type Stage = 'request-validation' | 'queue-wait' | 'response-serialization' | 'speech-transcription'
+  | 'location-extraction' | 'taluka-resolution' | 'locality-resolution' | 'locality-match-validation'
+  | 'grievance-analysis' | 'response-generation' | 'qwen-generation';
+type Failure = 'validation' | 'busy' | 'timeout' | 'cancelled' | 'model' | 'processing' | 'structured-output';
+
+export function category(error: unknown): Failure {
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError') return 'timeout';
+    if (error.name === 'AbortError') return 'cancelled';
+    if (error.name === 'OutputParserException' || error.name === 'ZodError') return 'structured-output';
+  }
+  return 'model';
+}
+
+export function finish(span?: Span, failure?: Failure, endTime?: number) {
+  if (!span) return;
+  try {
+    if (failure) span.setAttribute('error.type', failure);
+    span.setStatus({ code: failure ? SpanStatusCode.ERROR : SpanStatusCode.OK });
+    span.end(endTime ?? performance.timeOrigin + performance.now());
+  } catch { /* Never replace an application error. */ }
+}
+
+export function startChildObservation(name: Stage, parent?: Span) {
+  const state = current();
+  if (!state || state.excluded) return;
+  try {
+    const kind = name === 'qwen-generation' ? 'LLM' : name === 'speech-transcription' ? 'TOOL' : 'CHAIN';
+    return initialize()?.tracer.startSpan(name, {
+      startTime: performance.timeOrigin + performance.now(),
+      attributes: { 'openinference.span.kind': kind },
+    }, trace.setSpan(ROOT_CONTEXT, parent ?? state.root));
+  } catch { return; }
+}
+
+export async function observe<T>(name: Stage, run: (span?: Span) => T | Promise<T>): Promise<T> {
+  const span = startChildObservation(name);
+  const start = performance.now();
+  try {
+    const result = await run(span);
+    finish(span, name === 'request-validation' && result && typeof result === 'object'
+      && 'success' in result && !result.success ? 'validation' : undefined);
+    return result;
+  } catch (error) {
+    finish(span, name === 'queue-wait' ? 'busy' : name === 'speech-transcription' ? 'processing' : category(error));
+    throw error;
+  } finally {
+    if (span && name === 'queue-wait') {
+      try { current()?.root.setAttribute('queue.wait_ms', performance.now() - start); }
+      catch { /* The caller still owns the acquired slot. */ }
+    }
+  }
+}
+
+export function language(value: string) {
+  try {
+    if (['en', 'mr', 'hi', 'auto'].includes(value)) current()?.root.setAttribute('language', value);
+  } catch { /* Metadata is optional. */ }
+}
+
+export function failed(reason: Failure) {
+  const state = current();
+  if (state) state.failure ??= reason;
+}
+
+export function recordDraftStatus(hasCategory: boolean, hasLocality: boolean) {
+  const state = current();
+  if (state && !state.excluded) state.draftStatus = draftSummary(hasCategory, hasLocality);
+}
+
+export async function checkCategory(id?: string) {
+  const state = current();
+  if (!state || state.excluded || !id) return;
+  try { state.excluded = await restrictedCategory(id); }
+  catch { state.excluded = true; }
+  if (state.excluded) state.pending.length = 0;
+}
+
+export async function withTrace(name: 'civic-intake-chat' | 'civic-intake-asr', request: Request,
+  body: unknown, run: () => Promise<Response>, startTime: number) {
+  const provider = initialize();
+  if (!provider || Math.random() >= provider.rate) return run();
+  let root: Span;
+  try {
+    if (await excluded(request, body)) return run();
+    root = provider.tracer.startSpan(name, { startTime, attributes: {
+      'openinference.span.kind': 'CHAIN', 'request.id': randomUUID(),
+      'http.route': name === 'civic-intake-chat' ? '/api/chat' : '/api/asr',
+      'session.id': extractSessionIdFromRequest(request),
+      'user.id': await resolveAuthenticatedUserId(request),
+      'input.value': sessionInput(request, body, name === 'civic-intake-asr'),
+      'input.mime_type': 'text/plain',
+    } }, ROOT_CONTEXT);
+  } catch { return run(); }
+
+  return provider.storage.run({ root, pending: [], excluded: false, calls: 0 }, async () => {
+    const state = current()!;
+    let status = 500;
+    try {
+      const response = await run();
+      status = response.status;
+      return response;
+    } finally {
+      try {
+        const outcome = status >= 400
+          ? `Request failed · ${state.failure ?? 'processing'} (HTTP ${status})`
+          : name === 'civic-intake-asr' ? 'Speech processed · transcript private'
+          : `${state.draftStatus ?? 'Reply generated'} · reply private`;
+        root.setAttributes({
+          'http.response.status_code': status, 'llm.invocation_count': state.calls,
+          'output.value': outcome, 'output.mime_type': 'text/plain',
+        });
+        root.setStatus({ code: status >= 400 ? SpanStatusCode.ERROR : SpanStatusCode.OK });
+        if (state.failure) root.setAttribute('error.type', state.failure);
+        root.end(performance.timeOrigin + performance.now());
+        if (!state.excluded) for (const span of state.pending) provider.batch.onEnd(span);
+        state.pending.length = 0;
+      } catch { /* Drop a failed trace, never retry the request. */ }
+    }
+  });
+}

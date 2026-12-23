@@ -2,6 +2,10 @@
 import { ChatOllama } from '@langchain/ollama';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { structured } from '@/lib/telemetry/langchain';
+import { category, checkCategory, failed, language, observe, recordDraftStatus, withTrace } from '@/lib/telemetry/tracing';
+
+export const runtime = 'nodejs';
 
 const prioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 
@@ -82,7 +86,7 @@ function releaseChatSlot(): void {
 }
 
 async function withChatSlot<T>(operation: () => Promise<T>): Promise<T> {
-  await acquireChatSlot();
+  await observe('queue-wait', acquireChatSlot);
   try {
     return await operation();
   } finally {
@@ -102,16 +106,27 @@ function choiceSchema(values: string[]) {
 }
 
 export async function POST(request: Request) {
+  const start = performance.timeOrigin + performance.now();
   const rawBody = await request.json().catch(() => null);
-  const parsed = chatRequestSchema.safeParse(rawBody);
+  return withTrace('civic-intake-chat', request, rawBody, () => chat(request, rawBody), start);
+}
+
+function respond(...args: Parameters<typeof NextResponse.json>) {
+  return observe('response-serialization', () => NextResponse.json(...args));
+}
+
+async function chat(request: Request, rawBody: unknown) {
+  const parsed = await observe('request-validation', () => chatRequestSchema.safeParse(rawBody));
   if (!parsed.success) {
-    return NextResponse.json(
+    failed('validation');
+    return respond(
       { error: { code: 'VALIDATION_ERROR', message: 'Enter a message and valid civic context.' } },
       { status: 400 },
     );
   }
 
   const { data } = parsed;
+  language(data.language);
   const text = maskSensitiveText(data.text);
   const history = data.history.map((turn) => ({
     role: turn.role,
@@ -174,10 +189,11 @@ export async function POST(request: Request) {
     maxRetries: 0,
   }).withStructuredOutput(replyResponseSchema);
 
+  let signal: AbortSignal | undefined;
   try {
     const result = await withChatSlot(async () => {
-      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]);
-      const locationMentions = await locationExtractor.invoke(
+      signal = AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]);
+      const locationMentions = await structured('location-extraction', locationExtractor,
         [
           new SystemMessage([
             'Extract place names from the latest message only. Copy the locality phrase as written so another step can resolve spelling and speech errors.',
@@ -198,7 +214,7 @@ export async function POST(request: Request) {
         const talukaResolver = model.withStructuredOutput(z.object({
           taluka: choiceSchema(data.talukaOptions),
         }));
-        const talukaResult = await talukaResolver.invoke(
+        const talukaResult = await structured('taluka-resolution', talukaResolver,
           [
             new SystemMessage([
               'Resolve the citizen-provided taluka phrase to a canonical Nanded district taluka. Correct likely spelling and speech errors. Return none if uncertain.',
@@ -234,9 +250,9 @@ export async function POST(request: Request) {
         (option) => option.taluka === preferredTaluka,
       );
       const locationResult = hasLocalityPhrase
-        ? await model.withStructuredOutput(z.object({
+        ? await structured('locality-resolution', model.withStructuredOutput(z.object({
           localityId: choiceSchema(localityCandidates.map((option) => option.id)),
-        })).invoke(
+        })),
           [
             new SystemMessage([
               'Resolve the citizen-provided locality phrase to one canonical Nanded locality in the selected taluka. Correct likely spelling, speech-recognition, and English transliteration errors by meaning and phonetic similarity, including phonetic spellings of Marathi names.',
@@ -265,7 +281,7 @@ export async function POST(request: Request) {
         const localityMatchValidator = model.withStructuredOutput(z.object({
           isPlausibleLocalityMatch: z.boolean(),
         }));
-        const validationResult = await localityMatchValidator.invoke(
+        const validationResult = await structured('locality-match-validation', localityMatchValidator,
           [
             new SystemMessage([
               'Decide whether the citizen-provided phrase is a plausible spelling, speech-recognition, or phonetic transliteration of the canonical neighborhood name.',
@@ -280,7 +296,6 @@ export async function POST(request: Request) {
           { signal },
         );
         if (!validationResult.isPlausibleLocalityMatch) {
-          console.warn('Qwen rejected an ungrounded locality suggestion.');
           selectedLocality = undefined;
         }
       }
@@ -336,7 +351,8 @@ export async function POST(request: Request) {
         new HumanMessage(`${currentDraftContext}\n\nLatest citizen message: ${text}`),
       ];
 
-      const assistantResult = await chatAssistant.invoke(assistantMessages, { signal });
+      const assistantResult = await structured('grievance-analysis', chatAssistant, assistantMessages, { signal });
+      await checkCategory(assistantResult.categoryId === 'none' ? undefined : assistantResult.categoryId);
       const selectedCategory = data.categoryOptions.find(
         (option) => option.id === assistantResult.categoryId,
       );
@@ -383,7 +399,7 @@ export async function POST(request: Request) {
         new HumanMessage(`${replyContext}\n\nLatest citizen message: ${text}`),
       ];
       const finalReply = categoryAndLocalityPresent && effectiveCategory && currentLocality
-        ? (await chatResponder.invoke(
+        ? (await structured('response-generation', chatResponder,
           [
             new SystemMessage([
               `You are Lok Sahay, the civic grievance assistant. Reply in ${languageName}.`,
@@ -394,8 +410,9 @@ export async function POST(request: Request) {
           ],
           { signal },
         )).reply
-        : (await chatResponder.invoke(replyMessages, { signal })).reply;
+        : (await structured('response-generation', chatResponder, replyMessages, { signal })).reply;
 
+      recordDraftStatus(Boolean(effectiveCategory), Boolean(currentLocality));
       return {
         reply: finalReply,
         description: effectiveDescription,
@@ -407,7 +424,7 @@ export async function POST(request: Request) {
       };
     });
 
-    return NextResponse.json({
+    return respond({
       data: {
         ...result,
         safetyFlagged: false,
@@ -417,13 +434,14 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof ChatQueueBusyError) {
-      return NextResponse.json(
+      failed('busy');
+      return respond(
         { error: { code: 'MODEL_BUSY', message: 'Chat is busy. Please retry shortly.' } },
         { status: 503, headers: { 'Retry-After': '5' } },
       );
     }
-    console.error('LangChain Ollama chat request failed.', error);
-    return NextResponse.json(
+    failed(category(signal?.reason ?? error));
+    return respond(
       { error: { code: 'MODEL_UNAVAILABLE', message: 'The Qwen chat model is temporarily unavailable.' } },
       { status: 503, headers: { 'Retry-After': '5' } },
     );

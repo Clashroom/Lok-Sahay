@@ -1,0 +1,232 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { createServer } = require('node:http');
+const { registerHooks } = require('node:module');
+const { readFileSync, existsSync } = require('node:fs');
+const { resolve } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const ts = require('typescript');
+
+// Run the actual TypeScript route and LangChain pipeline, without Next or an extra loader dependency.
+registerHooks({
+  resolve(id, ctx, next) {
+    if (id.startsWith('@/')) id = pathToFileURL(resolve('src', id.slice(2) + '.ts')).href;
+    if (id.startsWith('.') && ctx.parentURL?.endsWith('.ts')) {
+      const url = new URL(id + '.ts', ctx.parentURL);
+      if (existsSync(url)) id = url.href;
+    }
+    if (id.startsWith('file:')) return { url: id, shortCircuit: true, format: 'commonjs' };
+    return next(id, ctx);
+  },
+  load(url, ctx, next) {
+    if (!url.endsWith('.ts')) return next(url, ctx);
+    // ASR validation must not load native codecs or call the inference engine.
+    if (url.endsWith('/asr/engine.ts')) return { shortCircuit: true, format: 'commonjs', source: 'module.exports = {};' };
+    return { shortCircuit: true, format: 'commonjs', source: ts.transpileModule(
+      readFileSync(new URL(url), 'utf8'),
+      { compilerOptions: { esModuleInterop: true, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+    ).outputText };
+  },
+});
+
+Object.assign(process.env, {
+  NEXT_RUNTIME: 'nodejs', OBSERVABILITY_ENABLED: 'true', OBSERVABILITY_PROVIDER: 'console',
+  OBSERVABILITY_SAMPLE_RATE: '1', OBSERVABILITY_CAPTURE_CONTENT: 'false',
+  OLLAMA_BASE_URL: 'http://127.0.0.1:11434', CHAT_MODEL: 'qwen3.5:2b',
+  AUTH_JWT_SECRET: 'synthetic-test-only-key-not-for-production',
+});
+let calls = 0;
+let mode = 'normal';
+let gate;
+const marker = 'SYNTHETIC_PRIVATE_92831';
+global.fetch = async (url, init) => {
+  assert.equal(String(url), 'http://127.0.0.1:11434/api/chat');
+  calls++;
+  if (gate) await gate;
+  if (mode === 'offline') throw Error(marker);
+  if (mode === 'timeout') throw new DOMException(marker, 'TimeoutError');
+  const params = JSON.parse(init.body);
+  const fields = params.format.properties;
+  const value = fields.localityPhrase ? { localityPhrase: 'Demo', talukaPhrase: 'Nandd', landmark: null }
+    : fields.taluka ? { taluka: 'Nanded' }
+    : fields.localityId ? { localityId: 'L1' }
+    : fields.isPlausibleLocalityMatch ? { isPlausibleLocalityMatch: true }
+    : fields.categoryId ? { categoryId: mode === 'private' ? 'C017' : 'C001', categoryMentioned: true, description: marker }
+    : { reply: marker };
+  const chunk = { model: params.model, done: true, done_reason: 'stop',
+    message: { role: 'assistant', content: mode === 'bad' ? marker : JSON.stringify(value) },
+    prompt_eval_count: 7, eval_count: 3, eval_duration: 500000000, load_duration: 2000000,
+    prompt_eval_duration: 3000000, total_duration: 505000000 };
+  return new Response(JSON.stringify(chunk) + '\n');
+};
+
+const body = {
+  text: 'Demo ' + marker, talukaOptions: ['Nanded'], localityOptions: [{ id: 'L1', taluka: 'Nanded', locality: 'Demo' }],
+  categoryOptions: ['C001', 'C017'].map(id => ({ id, category: 'Test', subcategory: 'Test', department: 'Test', defaultPriority: 'HIGH' })),
+};
+const { POST } = require('@/app/api/chat/route');
+const { initialize } = require('@/lib/telemetry/provider');
+const { createAuthToken } = require('@/lib/authJwt');
+const spans = [];
+let token;
+function send(payload, session = marker) {
+  return POST(new Request('http://localhost/api/chat', { method: 'POST',
+    headers: { 'x-session-id': session, cookie: 'loksahay_session=' + token, authorization: marker },
+    body: JSON.stringify(payload) }));
+}
+async function drain() {
+  await initialize()?.flush();
+  const saved = spans.splice(0);
+  assert(!JSON.stringify(saved).includes(marker));
+  assert(!JSON.stringify(saved).includes(token));
+  return saved;
+}
+
+test('local AI observability', async t => {
+  t.mock.method(console, 'info', line => spans.push(JSON.parse(line)));
+  token = await createAuthToken({ id: marker, role: 'citizen', display_name: marker, department_id: '' });
+  await require('@/instrumentation').register();
+  const provider = initialize();
+  await require('@/instrumentation').register();
+  assert.equal(initialize(), provider);
+  await t.test('real LangChain callbacks: six generations, hierarchy, metrics, concurrent en/hi/mr', async () => {
+    const results = await Promise.all(['en','hi','mr'].map((language, i) =>
+      send({ ...body, language, text: body.text + [' pothole',' गड्ढा',' खड्डा'][i] }, marker + i)));
+    for (const res of results) {
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).data.reply, marker);
+    }
+    const all = await drain();
+    assert.equal(calls, 18);
+    const roots = all.filter(s => !s.parent);
+    assert.equal(roots.length, 3);
+    assert.equal(new Set(roots.map(r => r.attributes['session.id'])).size, 3);
+    assert.equal(new Set(roots.map(r => r.traceId)).size, 3);
+    assert.deepEqual(roots.map(r => r.attributes.language).sort(), ['en','hi','mr']);
+    for (const root of roots) {
+      assert.match(root.attributes['input.value'], /^Chat request · (English|Hindi|Marathi) · message private$/);
+      assert.equal(root.attributes['output.value'], 'Draft ready for review · reply private');
+      assert.equal(root.attributes['input.mime_type'], 'text/plain');
+      assert.equal(root.attributes['output.mime_type'], 'text/plain');
+      assert.match(root.attributes['user.id'], /^[a-f0-9]{64}$/);
+      assert.equal(root.attributes['llm.invocation_count'], 6);
+      const trace = all.filter(s => s.traceId === root.traceId);
+      assert.equal(trace.length, 16);
+      const models = trace.filter(s => s.name === 'qwen-generation');
+      assert.equal(models.length, 6);
+      const parents = models.map(s => trace.find(p => p.spanId === s.parent && p.parent === root.spanId)?.name);
+      assert.deepEqual(parents, ['location-extraction','taluka-resolution','locality-resolution',
+        'locality-match-validation','grievance-analysis','response-generation']);
+      for (const { attributes: a } of models) {
+        assert.equal(a['llm.token_count.total'], 10);
+        assert.equal(a['ollama.tokens_per_second'], 6);
+        assert.equal(a['ollama.load_duration_ms'], 2);
+        assert.equal(JSON.parse(a['llm.invocation_parameters']).temperature, 0);
+        assert.equal(JSON.parse(a['llm.invocation_parameters']).num_predict, a === models.at(-1).attributes ? 128 : 220);
+        assert.equal(a['structured_output.success'], true);
+      }
+    }
+  });
+  await t.test('follow-up summaries omit both history and generated text', async () => {
+    const response = await send({ ...body, language: 'mr', history: [{ role: 'citizen', text: marker }] });
+    assert.equal(response.status, 200);
+    const trace = await drain();
+    const root = trace.find(s => !s.parent);
+    assert.equal(root.attributes['input.value'], 'Follow-up · Marathi · message private');
+    assert.equal(root.attributes['output.value'], 'Draft ready for review · reply private');
+    assert(trace.filter(s => s.parent).every(s =>
+      !('input.value' in s.attributes) && !('output.value' in s.attributes)));
+  });
+  await t.test('early and late exclusion including previously completed spans', async () => {
+    for (const flags of [{ sensitive: true }, { protectedFiling: true }, { excludeTelemetry: true },
+      { knownDetails: { categoryId: 'C017' } }]) assert.equal((await send({ ...body, ...flags })).status, 200);
+    mode = 'private';
+    assert.equal((await send(body)).status, 200);
+    assert.deepEqual(await drain(), []);
+  });
+  await t.test('only authorized allowlisted demo content; ASR validation and exclusion', async () => {
+    mode = 'normal';
+    const sample = 'A synthetic pothole needs repair.';
+    process.env.OBSERVABILITY_CAPTURE_CONTENT = 'true';
+    process.env.OBSERVABILITY_TEST_TOKEN = marker.repeat(2);
+    for (const [text, authorized] of [[sample, false], [marker, true], [sample, true]]) {
+      const headers = authorized ? { 'x-observability-test-token': marker.repeat(2) } : {};
+      await POST(new Request('http://localhost/api/chat', { method: 'POST', headers, body: JSON.stringify({ text }) }));
+      const root = (await drain()).find(s => !s.parent);
+      assert.equal(root.attributes['input.value'], authorized && text === sample ? sample : 'Chat request · message private');
+      assert.equal(root.attributes['output.value'], 'Request failed · validation (HTTP 400)');
+    }
+    process.env.OBSERVABILITY_CAPTURE_CONTENT = 'false';
+    const asr = require('@/app/api/asr/route');
+    for (const sensitive of ['false', 'true']) {
+      const form = new FormData();
+      form.set('sensitive', sensitive);
+      const response = await asr.POST(new Request('http://localhost/api/asr', { method: 'POST', body: form }));
+      assert.equal(response.status, 400);
+      const saved = await drain();
+      if (sensitive === 'true') assert.deepEqual(saved, []);
+      else {
+        assert.equal(saved.find(s => s.name === 'request-validation').status, 2);
+        assert.equal(saved.find(s => !s.parent).attributes['input.value'], 'Voice request · audio private');
+      }
+    }
+  });
+  await t.test('validation, model failures, timeout, malformed structured output', async () => {
+    assert.equal((await send({})).status, 400);
+    assert.equal((await drain()).find(s => !s.parent).attributes['error.type'], 'validation');
+    for (mode of ['offline', 'timeout', 'bad']) {
+      assert.equal((await send(body)).status, 503);
+      const trace = await drain();
+      assert.equal(trace.find(s => !s.parent).status, 2);
+      assert.equal(trace.find(s => s.name === 'qwen-generation').attributes['structured_output.success'], false);
+      if (mode === 'timeout') assert.equal(trace.find(s => !s.parent).attributes['error.type'], 'timeout');
+      if (mode === 'bad') assert.equal(trace.find(s => !s.parent).attributes['error.type'], 'structured-output');
+    }
+  });
+  await t.test('queue limit and release', async () => {
+    mode = 'offline';
+    let release;
+    gate = new Promise(resolve => { release = resolve; });
+    const pending = Array.from({ length: 34 }, () => send(body));
+    try {
+      const busy = await Promise.race(pending);
+      assert.equal((await busy.json()).error.code, 'MODEL_BUSY');
+    } finally { release(); gate = undefined; await Promise.all(pending); }
+    assert.equal((await drain()).filter(s => !s.parent && s.attributes['error.type'] === 'busy').length, 1);
+  });
+  await t.test('disabled and invalid external endpoint fail closed', async () => {
+    mode = 'normal';
+    for (const provider of ['disabled','phoenix']) {
+      process.env.OBSERVABILITY_PROVIDER = provider;
+      process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = 'https://invalid.example/v1/traces';
+      delete global.lokSahayTelemetry;
+      assert.equal(initialize(), null);
+      assert.equal((await send(body)).status, 200);
+      assert.deepEqual(await drain(), []);
+    }
+  });
+  await t.test('loopback protobuf transport and unavailable collector', async () => {
+    const packets = [];
+    const server = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      packets.push([req.url, req.headers['content-type'], Buffer.concat(chunks)]);
+      res.end();
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = 'http://127.0.0.1:' + server.address().port + '/v1/traces';
+      delete global.lokSahayTelemetry;
+      assert.equal((await send(body)).status, 200);
+      await drain();
+      assert.equal(packets.length, 1);
+      const [url, type, bytes] = packets[0];
+      assert.equal(url, '/v1/traces');
+      assert.equal(type, 'application/x-protobuf');
+      assert(bytes.includes('qwen-generation') && bytes.includes('openinference.project.name'));
+      assert(!bytes.includes(marker) && !bytes.includes(token));
+    } finally { await new Promise(resolve => server.close(resolve)); }
+    assert.equal((await send(body)).status, 200);
+    await drain();
+  });
+});

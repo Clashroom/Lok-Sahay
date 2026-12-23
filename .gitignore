@@ -1,5 +1,8 @@
 # Dependencies
 node_modules/
+.offline-*/
+.backup-*/
+observability-bundle/
 **/node_modules/
 npm-debug.log*
 yarn-debug.log*
