@@ -27,26 +27,36 @@ export default function HeroSection() {
   return (
     <section
       ref={sectionRef}
-      className="relative overflow-clip w-full flex-1 min-h-[340px] sm:min-h-[450px] lg:min-h-[505px] border-b-4 border-[#C2410C] flex items-center bg-white"
+      className="relative overflow-clip w-full flex-1 min-h-[300px] sm:min-h-[440px] lg:min-h-[505px] border-b-4 border-[#C2410C] flex items-center bg-white"
     >
-      {/* Subtle architectural photo settle on mount + <6% scroll depth drift */}
+      {/* Subtle architectural photo settle on mount + <6% scroll depth drift (desktop only) */}
       <motion.div
         aria-hidden="true"
         initial={prefersReduced ? false : { scale: 1.06, opacity: 0.92 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ duration: 1.05, ease: CIVIC_EASE }}
         style={prefersReduced ? { backgroundImage: `url(${heroBgFull})` } : { backgroundImage: `url(${heroBgFull})`, y: bgY }}
-        className="absolute -top-4 -bottom-6 inset-x-0 bg-no-repeat bg-center lg:bg-center bg-cover pointer-events-none will-change-transform"
+        className="hidden lg:block absolute -top-4 -bottom-6 inset-x-0 bg-no-repeat bg-center lg:bg-center bg-cover pointer-events-none will-change-transform"
       />
 
-      {/* Responsive soft white gradient scrim so text has crisp contrast while keeping monument silhouettes gently visible */}
+      {/* Mobile-only top-to-bottom white to very light orange gradient replacing the hero image */}
       <div
-        className="absolute inset-0 bg-gradient-to-b from-white/90 via-white/82 to-white/65 lg:bg-gradient-to-r lg:from-white/85 lg:via-white/68 lg:to-transparent pointer-events-none"
+        className="lg:hidden absolute inset-0 bg-gradient-to-b from-white via-[#FFF8F3] to-[#FFE8D6] pointer-events-none"
+        aria-hidden="true"
+      />
+
+      {/* Desktop white tint covering the left half (0%–50%) behind hero text, fading cleanly before the subjects */}
+      <div
+        className="hidden lg:block absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'linear-gradient(to right, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0.75) 38%, rgba(255,255,255,0.35) 50%, rgba(255,255,255,0) 56%)',
+        }}
         aria-hidden="true"
       />
 
       {/* Content Container spanning fluid width */}
-      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-6 sm:py-8 lg:py-10 relative z-10">
+      <div className="w-full px-4 sm:px-6 lg:px-10 xl:px-12 py-7 sm:py-9 lg:py-10 relative z-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-center">
           {/* Left Column: Masked Civic Headline Reveal & Tactile Call-to-Actions */}
           <div className="lg:col-span-7 xl:col-span-6 pt-1 pb-2 sm:pb-3">

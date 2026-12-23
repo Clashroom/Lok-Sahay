@@ -927,32 +927,16 @@ export default function IntakePage() {
     setAttachmentNames((prev) => prev.filter((name) => name !== nameToRemove));
   };
 
-  // Mock OTP Verification
+  // Mock Aadhaar OTP Verification
   const handleSendDemoOtp = async () => {
     const clean = state.contactPhone.replace(/\D/g, '');
-    if (clean.length !== 10) {
+    if (clean.length !== 12) {
       setOtpError(p2.otpInvalidPhoneError);
       return;
     }
     setOtpError(null);
-    if (!ENABLE_BACKEND_API) {
-      setDemoOtp('123456');
-      setOtpSent(true);
-      return;
-    }
-    try {
-      const response = await fetch('/api/citizen/otp/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: clean }),
-      });
-      const payload = await response.json() as { data?: { sent?: boolean; demoOtp?: string }; error?: { message?: string } };
-      if (!response.ok || !payload.data?.sent) throw new Error(payload.error?.message ?? 'Could not send OTP');
-      setDemoOtp(payload.data.demoOtp ?? null);
-      setOtpSent(true);
-    } catch (error) {
-      setOtpError(error instanceof Error ? error.message : 'Could not send OTP');
-    }
+    setDemoOtp('123456');
+    setOtpSent(true);
   };
 
   const handleVerifyDemoOtp = async () => {
@@ -962,26 +946,9 @@ export default function IntakePage() {
       return;
     }
     setOtpError(null);
-    if (!ENABLE_BACKEND_API) {
-      loginAsCitizen(undefined, state.contactPhone);
-      setOtpVerified(true);
-      setDemoOtp(null);
-      return;
-    }
-    try {
-      const response = await fetch('/api/citizen/otp/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: state.contactPhone, otp: cleanOtp }),
-      });
-      const payload = await response.json() as { data?: { user?: unknown }; error?: { message?: string } };
-      if (!response.ok || !payload.data?.user) throw new Error(payload.error?.message ?? 'Invalid OTP');
-      loginAsCitizen(undefined, state.contactPhone);
-      setOtpVerified(true);
-      setDemoOtp(null);
-    } catch (error) {
-      setOtpError(error instanceof Error ? error.message : 'Invalid OTP');
-    }
+    loginAsCitizen(undefined, state.contactPhone.replace(/\D/g, ''));
+    setOtpVerified(true);
+    setDemoOtp(null);
   };
 
   // Form Step Validation
@@ -1096,8 +1063,9 @@ export default function IntakePage() {
       attachmentNames: state.attachmentNames,
     });
 
-    if (ENABLE_BACKEND_API && state.otpVerified && !isProtected && state.contactPhone) {
+    if (ENABLE_BACKEND_API && state.otpVerified && !isProtected) {
       try {
+        const cleanDigits = state.contactPhone.replace(/\D/g, '');
         const response = await fetch('/api/grievances', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1108,7 +1076,7 @@ export default function IntakePage() {
             locality: state.locality,
             landmark: state.landmark,
             language: state.detectedLanguage || language,
-            phone: state.contactPhone,
+            ...(cleanDigits.length === 10 ? { phone: cleanDigits } : {}),
             protectedFiling: false,
           }),
         });
@@ -1820,28 +1788,30 @@ export default function IntakePage() {
           <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-800">
             <CheckCircleGovIcon className="w-4 h-4 text-emerald-700 shrink-0" />
             <span>
-              {p2.otpVerifiedBadge} • XXXXXX{state.contactPhone.replace(/\D/g, '').slice(-4)}
+              {p2.otpVerifiedBadge} • XXXX-XXXX-{state.contactPhone.replace(/\D/g, '').slice(-4)}
             </span>
           </div>
         ) : (
           <div className="space-y-3">
             <div className="flex flex-col sm:flex-row gap-2.5">
               <div className="flex-1">
-                <label htmlFor={`${idPrefix}-otp-phone`} className="sr-only">
+                <label htmlFor={`${idPrefix}-otp-aadhaar`} className="sr-only">
                   {p2.otpPhoneLabel}
                 </label>
                 <input
-                  id={`${idPrefix}-otp-phone`}
-                  type="tel"
+                  id={`${idPrefix}-otp-aadhaar`}
+                  type="text"
                   inputMode="numeric"
-                  maxLength={10}
+                  maxLength={14}
                   value={state.contactPhone}
                   onChange={(e) => {
-                    setContactPhone(e.target.value);
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
+                    const formatted = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+                    setContactPhone(formatted);
                     setOtpError(null);
                   }}
                   placeholder={p2.otpPhonePlaceholder}
-                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545]"
+                  className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 font-mono text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545]"
                 />
               </div>
               <button

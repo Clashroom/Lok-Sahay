@@ -57,8 +57,8 @@ export default function TopGovBar() {
       </a>
 
       <div className="w-full min-h-[26px] flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
-        {/* Left: Indian Flag and Official Portal Identity */}
-        <div className="flex items-center space-x-2 min-w-0">
+        {/* Left: Indian Flag and Official Portal Identity (hidden on mobile) */}
+        <div className="hidden sm:flex items-center space-x-2 min-w-0">
           <img
             src={flagIndia}
             alt="Flag of India"

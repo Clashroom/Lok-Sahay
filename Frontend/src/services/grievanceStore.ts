@@ -82,7 +82,7 @@ export interface SubmitGrievanceInput {
   attachmentNames?: string[];
 }
 
-const GRIEVANCES_STORAGE_KEY = 'loksahay_grievances_v1';
+const GRIEVANCES_STORAGE_KEY = 'loksahay_grievances_v2';
 const DRAFT_STORAGE_KEY = 'loksahay_intake_draft_v1';
 
 const URGENCY_SLA_MAP: Record<UrgencyLevel, { slaHours: number; slaText: string }> = {
@@ -178,21 +178,36 @@ export function getGrievanceById(id: string): GrievanceRecord | null {
   return records.find((record) => record.id.trim().toUpperCase() === normalized) ?? null;
 }
 
-export function submitGrievance(data: SubmitGrievanceInput): GrievanceRecord {
-  const records = readStoredGrievances();
-  const existingIds = new Set(records.map((r) => r.id.toUpperCase()));
+function getQuarterCode(date: Date): 'A' | 'B' | 'C' | 'D' {
+  const month = date.getMonth();
+  if (month <= 2) return 'A';
+  if (month <= 5) return 'B';
+  if (month <= 8) return 'C';
+  return 'D';
+}
 
-  let ticketId = '';
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const candidate = `LOK-2026-${Math.floor(10000 + Math.random() * 90000)}`;
-    if (!existingIds.has(candidate)) {
-      ticketId = candidate;
-      break;
+export function generateGrievanceId(existingIds: Iterable<string>, date: Date = new Date()): string {
+  const yy = String(date.getFullYear()).slice(-2);
+  const quarter = getQuarterCode(date);
+  const prefix = `GRV${yy}${quarter}`;
+  let maxSeq = 0;
+
+  for (const rawId of existingIds) {
+    const id = rawId.trim().toUpperCase();
+    if (!id.startsWith(prefix)) continue;
+    const seqStr = id.slice(prefix.length);
+    if (/^\d{5}$/.test(seqStr)) {
+      const seq = Number.parseInt(seqStr, 10);
+      if (seq > maxSeq) maxSeq = seq;
     }
   }
-  if (!ticketId) {
-    ticketId = `LOK-2026-${Date.now().toString().slice(-5)}`;
-  }
+
+  return `${prefix}${String(maxSeq + 1).padStart(5, '0')}`;
+}
+
+export function submitGrievance(data: SubmitGrievanceInput): GrievanceRecord {
+  const records = readStoredGrievances();
+  const ticketId = generateGrievanceId(records.map((r) => r.id));
 
   const slaInfo = URGENCY_SLA_MAP[data.urgency] ?? URGENCY_SLA_MAP.Medium;
   const routing = CATEGORY_ROUTING_MAP[data.category] ?? {

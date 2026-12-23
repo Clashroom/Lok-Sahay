@@ -102,8 +102,8 @@ function StepVisual({
                   aria-pressed={isSelected}
                   className={
                     isSelected
-                      ? 'flex flex-row sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-1.5 rounded-xl bg-[#0B2545] px-3.5 py-2.5 sm:py-3 text-xs font-semibold text-white shadow-xs transition-all duration-150 cursor-pointer'
-                      : 'flex flex-row sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-1.5 rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 sm:py-3 text-xs font-medium text-slate-600 hover:bg-orange-50/60 hover:border-[#C2410C]/40 hover:text-[#0B2545] transition-all duration-150 cursor-pointer'
+                      ? 'min-h-[44px] flex flex-row sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-1.5 rounded-xl bg-[#0B2545] px-3.5 py-2.5 sm:py-3 text-xs font-semibold text-white shadow-xs transition-all duration-150 cursor-pointer'
+                      : 'min-h-[44px] flex flex-row sm:flex-col items-center justify-start sm:justify-center gap-2.5 sm:gap-1.5 rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 sm:py-3 text-xs font-medium text-slate-600 hover:bg-orange-50/60 hover:border-[#C2410C]/40 hover:text-[#0B2545] transition-all duration-150 cursor-pointer'
                   }
                 >
                   <Icon className="size-4 shrink-0" aria-hidden />
@@ -308,13 +308,13 @@ export default function CivicMetricsAndFlowSection() {
               whileInView={{ scaleX: 1 }}
               viewport={CIVIC_VIEWPORT}
               transition={{ duration: 0.6, ease: CIVIC_EASE }}
-              className="h-[1px] bg-slate-300 w-5 sm:w-20 rounded-full origin-right shrink-0"
+              className="hidden sm:block h-[1px] bg-slate-300 w-20 rounded-full origin-right shrink-0"
             />
-            <div className="mx-2.5 sm:mx-5 flex items-center gap-2 sm:gap-2.5">
-              <ShieldGovIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#C2410C] shrink-0" />
+            <div className="sm:mx-5 flex flex-col sm:flex-row items-center gap-1.5 sm:gap-2.5 text-center">
+              <ShieldGovIcon className="w-6 h-6 text-[#C2410C] shrink-0" />
               <h2
                 id="civic-flow-heading"
-                className="text-xl sm:text-3xl font-bold tracking-tight text-[#0B2545] md:whitespace-nowrap"
+                className="text-xl sm:text-3xl font-bold tracking-tight text-[#0B2545] md:whitespace-nowrap text-balance"
               >
                 {hero.pipelineHeading}
               </h2>
@@ -324,7 +324,7 @@ export default function CivicMetricsAndFlowSection() {
               whileInView={{ scaleX: 1 }}
               viewport={CIVIC_VIEWPORT}
               transition={{ duration: 0.6, ease: CIVIC_EASE }}
-              className="h-[1px] bg-slate-300 w-5 sm:w-20 rounded-full origin-left shrink-0"
+              className="hidden sm:block h-[1px] bg-slate-300 w-20 rounded-full origin-left shrink-0"
             />
           </div>
           <p className="mt-2.5 text-xs sm:text-sm text-slate-600 leading-relaxed">

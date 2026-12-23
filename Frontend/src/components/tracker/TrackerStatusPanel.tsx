@@ -88,7 +88,11 @@ export default function TrackerStatusPanel({
       layout={!prefersReduced}
       transition={CIVIC_SPRING}
       aria-labelledby="grievance-tracker-heading"
-      className="relative overflow-hidden bg-white rounded-2xl border border-slate-300 shadow-xs p-4 sm:p-6 space-y-4"
+      className={`relative overflow-hidden bg-white rounded-2xl border border-slate-300 shadow-xs ${
+        activeRecord || isLoading || notFoundQuery
+          ? 'p-4 sm:p-6 space-y-4'
+          : 'p-4 sm:p-5 space-y-2.5'
+      }`}
     >
       {activeRecord && (
         <motion.div
@@ -103,11 +107,15 @@ export default function TrackerStatusPanel({
       )}
 
       {/* Search Bar Section */}
-      <div className="space-y-3.5">
+      <div className={activeRecord || isLoading || notFoundQuery ? 'space-y-3.5' : 'space-y-2.5'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
             id="grievance-tracker-heading"
-            className="text-xl sm:text-[22px] font-bold text-[#0B2545] tracking-tight"
+            className={`${
+              activeRecord || isLoading || notFoundQuery
+                ? 'text-xl sm:text-[22px]'
+                : 'text-lg sm:text-xl'
+            } font-bold text-[#0B2545] tracking-tight`}
           >
             {extra.trackerHeading}
           </h2>
@@ -147,7 +155,7 @@ export default function TrackerStatusPanel({
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] active:scale-[0.98] disabled:opacity-60 text-white text-sm font-bold transition-[background-color,transform] duration-[260ms] ease-in-out shadow-xs shrink-0 cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] active:scale-[0.98] disabled:opacity-60 text-white text-sm font-bold transition-[background-color,transform] duration-[260ms] ease-in-out shadow-xs shrink-0 cursor-pointer"
           >
             {labels.searchBtn}
           </button>

@@ -172,7 +172,7 @@ export default function IntakeReviewModal({
             <dd className="font-bold text-[#0B2545]">
               {urgencyLabel}
               {contactPhone.trim()
-                ? ` · ${otpVerified ? 'OTP Verified' : contactPhone.trim()}`
+                ? ` · ${otpVerified ? 'Aadhaar Verified' : `XXXX-XXXX-${contactPhone.replace(/\D/g, '').slice(-4)}`}`
                 : ''}
             </dd>
           </div>

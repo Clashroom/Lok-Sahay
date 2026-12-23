@@ -53,7 +53,7 @@ export function ContactCard({
 						)}
 					</div>
 				)}
-				<div className="grid gap-3">
+				<div className="grid gap-3 min-w-0">
 					{contactInfo?.map((info, index) => (
 						<ContactInfoRow key={index} {...info} />
 					))}
@@ -87,36 +87,36 @@ function ContactInfoRow({
 			<div className="size-9 sm:size-11 shrink-0 rounded-xl sm:rounded-2xl bg-slate-100 text-[#0B2545] flex items-center justify-center transition-colors duration-200 group-hover/info:bg-[#C2410C] group-hover/info:text-white">
 				<Icon className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
 			</div>
-			<div className="min-w-0">
+			<div className="min-w-0 flex-1">
 				<p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
 					{label}
 				</p>
-				<p className="text-xs sm:text-base font-bold text-[#0B2545] truncate group-hover/info:text-[#C2410C] transition-colors">
+				<p className="text-sm sm:text-base font-bold text-[#0B2545] break-words sm:truncate group-hover/info:text-[#C2410C] transition-colors">
 					{value}
 				</p>
 				{hint && (
-					<p className="text-xs text-slate-500 truncate mt-0.5">{hint}</p>
+					<p className="text-xs text-slate-500 break-words sm:truncate mt-0.5">{hint}</p>
 				)}
 			</div>
 		</div>
 	);
 
 	const actionPill = href ? (
-		<span className="inline-flex items-center gap-1 rounded-full bg-slate-100 group-hover/info:bg-[#0B2545] group-hover/info:text-white px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0B2545] transition-colors duration-200 shrink-0">
+		<span className="inline-flex items-center justify-center gap-1 rounded-full bg-slate-100 group-hover/info:bg-[#0B2545] group-hover/info:text-white px-3 py-1.5 text-xs font-semibold text-[#0B2545] transition-colors duration-200 shrink-0 whitespace-nowrap">
 			{actionText && <span>{actionText}</span>}
 			<ArrowUpRight className="size-3.5 transition-transform duration-200 group-hover/info:translate-x-0.5 group-hover/info:-translate-y-0.5" aria-hidden="true" />
 		</span>
 	) : null;
 
 	const mainContent = (
-		<div className="flex items-center justify-between gap-3 w-full min-w-0">
+		<div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 w-full min-w-0">
 			{infoBlock}
-			{actionPill}
+			{actionPill && <div className="flex justify-end sm:justify-start shrink-0 pl-11.5 sm:pl-0">{actionPill}</div>}
 		</div>
 	);
 
 	const containerClasses = cn(
-		'group/info flex items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#C2410C]/45 hover:shadow-sm',
+		'group/info flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-2 min-w-0 w-full rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#C2410C]/45 hover:shadow-sm',
 		className,
 	);
 
@@ -127,11 +127,11 @@ function ContactInfoRow({
 					href={href}
 					target={external ? '_blank' : undefined}
 					rel={external ? 'noopener noreferrer' : undefined}
-					className="flex-1 min-w-0 flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2545] rounded-xl"
+					className="flex-1 min-w-0 w-full flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2545] rounded-xl"
 				>
 					{infoBlock}
 				</a>
-				<div className="flex items-center gap-2 shrink-0">
+				<div className="flex items-center justify-end gap-2 shrink-0 pl-11.5 sm:pl-0">
 					{trailingAction}
 					<a
 						href={href}

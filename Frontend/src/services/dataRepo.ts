@@ -35,9 +35,9 @@ import type {
   SlaAlertItem,
 } from '../types/domain';
 
-const OVERRIDES_STORAGE_KEY = 'loksahay_repo_overrides_v1';
-const INCIDENTS_STORAGE_KEY = 'loksahay_repo_incidents_v1';
-const AUDIT_STORAGE_KEY = 'loksahay_repo_audit_v1';
+const OVERRIDES_STORAGE_KEY = 'loksahay_repo_overrides_v2';
+const INCIDENTS_STORAGE_KEY = 'loksahay_repo_incidents_v2';
+const AUDIT_STORAGE_KEY = 'loksahay_repo_audit_v2';
 
 const STOP_WORDS = new Set([
   'the',
@@ -106,9 +106,9 @@ const LEGACY_CATEGORY_MAP: Record<string, string> = {
 };
 
 export const DEMO_SCENARIO_IDS: DemoScenarioIds = {
-  routine: 'LOK-2026-98124',
-  resolved: 'LOK-2026-40192',
-  sensitive: 'LOK-2026-74910',
+  routine: 'GRV26D00001',
+  resolved: 'GRV26D00002',
+  sensitive: 'GRV26D00003',
   duplicateCluster: 'GRV-DEMO-CLUSTER-01',
   slaBreach: 'GRV-DEMO-BREACH',
 };
@@ -121,7 +121,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
 
   return [
     {
-      grievance_id: 'LOK-2026-98124',
+      grievance_id: 'GRV26D00001',
       complaint_text:
         'Main water distribution pipeline burst near Vazirabad Main Road causing continuous water leakage and low household tap pressure for 3 hours.',
       category_id: 'C003',
@@ -152,7 +152,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       contact_masked: '+91 98XXX-XX124',
     },
     {
-      grievance_id: 'LOK-2026-40192',
+      grievance_id: 'GRV26D00002',
       complaint_text:
         'Deep potholes on Bahadarpura main market road near Old Bus Stand causing two-wheeler skids. Asphalt patching completed by road maintenance crew.',
       category_id: 'C001',
@@ -184,7 +184,7 @@ function createDemoScenarioCases(): HistoryCaseRow[] {
       contact_masked: '+91 97XXX-XX551',
     },
     {
-      grievance_id: 'LOK-2026-74910',
+      grievance_id: 'GRV26D00003',
       complaint_text:
         'Confidential report regarding recurring street harassment near the evening transit stop in Taroda Naka. Complainant requested strict identity protection and urgent safety review.',
       category_id: 'C017',
@@ -481,7 +481,7 @@ function createDefaultAuditLog(): AuditLogEntry[] {
       actor_id: 'SYSTEM_DEMO',
       actor_role: 'SYSTEM_DEMO',
       action: 'INTAKE_SUBMIT',
-      target_id: 'LOK-2026-74910',
+      target_id: 'GRV26D00003',
       target_type: 'case',
       category_id: 'C017',
       department_id: 'D017',
@@ -508,7 +508,7 @@ function createDefaultAuditLog(): AuditLogEntry[] {
       actor_id: 'PMC-JE-1042',
       actor_role: 'officer',
       action: 'RESOLVE_CASE',
-      target_id: 'LOK-2026-40192',
+      target_id: 'GRV26D00002',
       target_type: 'case',
       category_id: 'C001',
       department_id: 'D001',

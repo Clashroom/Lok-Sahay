@@ -301,7 +301,7 @@ function TrackerContent({
           className={`${
             activeRecord || isLoading
               ? 'lg:col-span-8'
-              : 'lg:col-span-12 max-w-3xl mx-auto w-full'
+              : 'lg:col-span-12 max-w-xl mx-auto w-full'
           } space-y-6`}
         >
           <TrackerStatusPanel

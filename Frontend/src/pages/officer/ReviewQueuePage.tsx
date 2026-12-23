@@ -164,9 +164,9 @@ export default function ReviewQueuePage() {
 
   const tabs: Array<{ id: ReviewTab; label: string; count: number }> = [
     { id: 'all', label: 'All Needs Review', count: counts.all },
-    { id: 'sensitive', label: 'Sensitive / Protected', count: counts.sensitive },
-    { id: 'low_confidence', label: 'Low-Confidence AI (<75%)', count: counts.low_confidence },
-    { id: 'reopened', label: 'Reopened / Escalated', count: counts.reopened },
+    { id: 'sensitive', label: 'Sensitive', count: counts.sensitive },
+    { id: 'low_confidence', label: 'Low-Confidence', count: counts.low_confidence },
+    { id: 'reopened', label: 'Escalated', count: counts.reopened },
   ];
 
   return (

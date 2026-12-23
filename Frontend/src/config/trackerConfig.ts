@@ -2,7 +2,7 @@ import type { Language, Translations } from '../context/AppContext';
 import type { GrievanceRecord, LanguageCode } from '../services/grievanceStore';
 
 export const TRACKER_SETTINGS = {
-  defaultShowcaseId: 'LOK-2026-98124',
+  defaultShowcaseId: 'GRV26D00001',
   maxRecentChips: 3,
 } as const;
 
@@ -156,7 +156,7 @@ export const DEPARTMENT_LOCALIZATIONS: Record<string, Record<LanguageCode, strin
 
 export const SEEDED_GRIEVANCES: GrievanceRecord[] = [
   {
-    id: 'LOK-2026-98124',
+    id: 'GRV26D00001',
     description:
       'Main water distribution pipeline burst on Prabhat Road Lane 4 near Hotel Vaishali. Heavy water wastage for 3 hours and household taps are dry.',
     district: 'Pune',
@@ -222,7 +222,7 @@ export const SEEDED_GRIEVANCES: GrievanceRecord[] = [
     ],
   },
   {
-    id: 'LOK-2026-40192',
+    id: 'GRV26D00002',
     description:
       'Deep potholes on Gandhi Chowk main market road near Old Bus Stand causing two-wheeler skids. Asphalt patching completed by night crew.',
     district: 'Pune',
@@ -295,9 +295,9 @@ export const trackerTranslations: Record<Language, Translations['tracker']> = {
     title: 'Track Grievance Status',
     subtitle: 'Enter your official ticket ID to view real-time departmental progress and confirm closure.',
     fileNewBtn: '+ File New Grievance',
-    searchPlaceholder: 'Enter Ticket ID (e.g. LOK-2026-98124)',
+    searchPlaceholder: 'Enter Ticket ID',
     searchBtn: 'Track Status',
-    emptySearchError: 'Please enter a valid Ticket ID (for example, LOK-2026-98124).',
+    emptySearchError: 'Please enter a valid Ticket ID.',
     notFoundTitle: 'Grievance Ticket Not Found',
     notFoundDesc: 'No grievance record matched that Ticket ID. Verify the number or select one of your recent tickets below.',
     resetSearchBtn: 'Show Sample Ticket',
@@ -362,9 +362,9 @@ export const trackerTranslations: Record<Language, Translations['tracker']> = {
     title: 'शिकायत की स्थिति ट्रैक करें',
     subtitle: 'विभागीय प्रगति देखने और समाधान की पुष्टि करने के लिए अपनी आधिकारिक टिकट आईडी दर्ज करें।',
     fileNewBtn: '+ नई शिकायत दर्ज करें',
-    searchPlaceholder: 'टिकट आईडी दर्ज करें (उदा. LOK-2026-98124)',
+    searchPlaceholder: 'टिकट आईडी दर्ज करें',
     searchBtn: 'स्थिति देखें',
-    emptySearchError: 'कृपया एक मान्य टिकट आईडी दर्ज करें (जैसे LOK-2026-98124)।',
+    emptySearchError: 'कृपया एक मान्य टिकट आईडी दर्ज करें।',
     notFoundTitle: 'शिकायत टिकट नहीं मिला',
     notFoundDesc: 'इस टिकट आईडी से कोई शिकायत रिकॉर्ड नहीं मिला। कृपया नंबर जांचें या नीचे सहेजे गए टिकट चुनें।',
     resetSearchBtn: 'सैंपल टिकट दिखाएं',
@@ -429,9 +429,9 @@ export const trackerTranslations: Record<Language, Translations['tracker']> = {
     title: 'तक्रारीची स्थिती तपासा',
     subtitle: 'विभागीय कार्यवाहीची सद्यस्थिती पाहण्यासाठी आणि समाप्तीची पुष्टी करण्यासाठी तिकीट क्रमांक टाका.',
     fileNewBtn: '+ नवीन तक्रार नोंदवा',
-    searchPlaceholder: 'तिकीट क्रमांक टाका (उदा. LOK-2026-98124)',
+    searchPlaceholder: 'तिकीट क्रमांक टाका',
     searchBtn: 'स्थिती पहा',
-    emptySearchError: 'कृपया वैध तिकीट क्रमांक टाका (उदा. LOK-2026-98124).',
+    emptySearchError: 'कृपया वैध तिकीट क्रमांक टाका.',
     notFoundTitle: 'तक्रार तिकीट सापडले नाही',
     notFoundDesc: 'या तिकीट क्रमांकाची कोणतीही तक्रार आढळली नाही. क्रमांक तपासा किंवा खालील नमुना तिकीट निवडा.',
     resetSearchBtn: 'नमुना तिकीट दाखवा',

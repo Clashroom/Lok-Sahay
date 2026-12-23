@@ -36,7 +36,7 @@ export const CITIZEN_PREVIEW_ACCOUNTS: CitizenPreviewAccount[] = [
     taluka: 'Nanded',
     district: 'Nanded',
     otpHint: '123456',
-    ticketRef: 'LOK-2026-98124',
+    ticketRef: 'GRV26D00001',
     display_name: 'Rajesh Patil',
   },
 ];

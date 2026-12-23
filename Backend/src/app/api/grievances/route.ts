@@ -36,7 +36,18 @@ export async function POST(request: Request) {
     const dueAt = new Date(submittedAt);
     dueAt.setDate(dueAt.getDate() + slaDays);
 
-    const ticketId = `LOK-2026-${String(Date.now()).slice(-8)}`;
+    const yy = String(submittedAt.getFullYear()).slice(-2);
+    const quarter = (['A', 'B', 'C', 'D'] as const)[Math.floor(submittedAt.getMonth() / 3)];
+    const idPrefix = `GRV${yy}${quarter}`;
+    const latest = await prisma.grievance.findFirst({
+      where: { id: { startsWith: idPrefix } },
+      orderBy: { id: 'desc' },
+      select: { id: true },
+    });
+    const lastSeq = latest && /^\d{5}$/.test(latest.id.slice(idPrefix.length))
+      ? Number.parseInt(latest.id.slice(idPrefix.length), 10)
+      : 0;
+    const ticketId = `${idPrefix}${String(lastSeq + 1).padStart(5, '0')}`;
     const grievance = await prisma.grievance.create({
       data: {
         id: ticketId,

@@ -457,7 +457,7 @@ export default function OfficerDashboardPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               {/* Left: Search + Filters Dropdown */}
               <div className="flex flex-wrap items-center gap-2 flex-1">
-                <div className="relative flex-1 min-w-0 sm:min-w-[220px] w-full sm:w-auto max-w-md">
+                <div className="relative basis-full sm:basis-auto sm:flex-1 min-w-0 sm:min-w-[220px] w-full sm:w-auto max-w-md">
                   <Search
                     className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"

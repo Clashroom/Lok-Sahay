@@ -96,13 +96,13 @@ export default function ContactSection() {
               whileInView={{ scaleX: 1 }}
               viewport={CIVIC_VIEWPORT}
               transition={{ duration: 0.6, ease: CIVIC_EASE }}
-              className="h-[1px] bg-slate-300 w-6 sm:w-24 rounded-full origin-right shrink-0"
+              className="hidden sm:block h-[1px] bg-slate-300 w-24 rounded-full origin-right shrink-0"
             />
-            <div className="mx-2.5 sm:mx-5 flex items-center gap-2 sm:gap-2.5">
-              <PhoneCallGovIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#C2410C] shrink-0" />
+            <div className="sm:mx-5 flex flex-col sm:flex-row items-center gap-1.5 sm:gap-2.5 text-center">
+              <PhoneCallGovIcon className="w-6 h-6 text-[#C2410C] shrink-0" />
               <h2
                 id="landing-contact-heading"
-                className="text-xl sm:text-3xl font-bold tracking-tight text-[#0B2545]"
+                className="text-xl sm:text-3xl font-bold tracking-tight text-[#0B2545] text-balance"
               >
                 {cs.heading}
               </h2>
@@ -112,7 +112,7 @@ export default function ContactSection() {
               whileInView={{ scaleX: 1 }}
               viewport={CIVIC_VIEWPORT}
               transition={{ duration: 0.6, ease: CIVIC_EASE }}
-              className="h-[1px] bg-slate-300 w-6 sm:w-24 rounded-full origin-left shrink-0"
+              className="hidden sm:block h-[1px] bg-slate-300 w-24 rounded-full origin-left shrink-0"
             />
           </div>
           <p className="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
