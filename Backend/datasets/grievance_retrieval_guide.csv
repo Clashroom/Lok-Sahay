@@ -1,0 +1,31 @@
+category_id,issue,search_phrases
+C001,Potholes / damaged roads,pothole|potholes|pot hole|damaged road|broken road|bad road|bad roads|damaged roads|road broken|road repair|cracked road|road damage|hole road|गड्ढा|गड्ढे|गड्ढों|खड्ड्यांमुळे|खड्डा|खड्डे|खराब सड़क|रस्ता खराब
+C002,Footpath / sidewalk damage,footpath|sidewalk|pavement|फुटपाथ|पदपथ
+C003,Pipeline leakage,leakage|leaking pipe|leaking pipeline|pipeline leak|pipeline leaking|pipe broken|pipe leak|burst pipe|pipeline burst|water leaking|water leak|broken pipeline|पाइप लीक|पानी रिसाव|पाइप फट|गळती|पाईप फुटला|जलवाहिनी फुटली
+C004,Irregular water supply,no water|water supply|water shortage|water stopped|water unavailable|water intermittent|taps dry|tap dry|dry taps|low pressure|पानी नहीं|जल आपूर्ति|पानी की सप्लाई|पाणी नाही|पाणी येत नाही|पाणीपुरवठा|पाणी पुरवठा
+C005,Water quality concern,dirty water|polluted water|water smells|water smell|contaminated water|muddy water|smelly water|water quality|unsafe water|brown water|गंदा पानी|दूषित पानी|गढूळ पाणी|दूषित पाणी|घाण पाणी
+C006,Missed waste collection,waste collection|garbage picked|waste picked|trash picked|rubbish collection|trash collection|garbage removal|garbage collector|garbage collection|garbage collected|trash pickup|garbage pickup|waste collected|rubbish collected|uncollected garbage|garbage truck|कचरा उठाया|कूड़ा नहीं|कचरा उठाने|कचरा संकलन|कचरा नहीं|कचरा गाड़ी|कचरा उचलला|कचरा उचलत|घंटागाडी
+C007,Open dumping / litter,dumping|litter|littering|garbage dumped|garbage pile|garbage piling|garbage accumulated|garbage heap|waste dumped|trash scattered|कचरा फेंक|कूड़ा ढेर|कचरा टाकला|कचऱ्याचा ढीग
+C008,Blocked drainage,drain|drains|drainage|sewer|sewage|gutter|नाली|नाला|नालियां|सीवर|गटार|नाले|सांडपाणी
+C009,Streetlight not working,streetlight|streetlights|street lamp|street lamps|street light|street lights|lamp post|road lights|स्ट्रीट लाइट|सड़क बत्ती|पथदिवा|पथदीप|रस्त्यावरचे दिवे|पथदिवे|रस्त्यावरील दिवे|स्ट्रीट लाईट
+C010,Exposed wire / electrical hazard,exposed wire|live wire|exposed wires|live wires|electric wire|electrical wires|power line|hanging wires|electrical hazard|electric shock|sparking wire|खुले तार|बिजली तार|उघडी तार|विजेची तार|विद्युत धोका
+C011,Public health centre facility issue,health centre|health center|phc|government hospital|स्वास्थ्य केंद्र|सरकारी अस्पताल|आरोग्य केंद्र|सरकारी दवाखाना
+C012,Unsafe public sanitation condition,public toilet|public toilets|open defecation|unsanitary conditions|public sanitation|सार्वजनिक शौचालय|अस्वच्छता
+C013,Delayed certificate / record service,certificate|delayed record|प्रमाणपत्र|प्रमाण पत्र|दाखला|दाखल्यासाठी
+C014,Land record correction request,land record|land records|property record|survey number|जमीन रिकॉर्ड|भूमि अभिलेख|सातबारा|फेरफार|जमिनीची नोंद
+C015,Gram panchayat service issue,gram panchayat|village council|ग्राम पंचायत|ग्रामपंचायत
+C016,Public park / public space maintenance,public park|park broken|park dirty|park damaged|park maintenance|playground|public garden|broken swings|पार्क|उद्यान|मैदान|बागेची देखभाल
+C017,Women safety / harassment concern,harassment|stalking|molestation|women safety|woman unsafe|महिला सुरक्षा|छेड़छाड़|उत्पीड़न|छेडछाड|महिलांचा छळ
+C018,Child safety / protection concern,child abuse|child safety|child protection|child labour|child marriage|बाल सुरक्षा|बाल शोषण|बाल विवाह|बालमजुरी|बाल संरक्षण|बालविवाह
+C019,Welfare scheme application delay,welfare scheme|scheme application|pension|benefit delay|योजना आवेदन|पेंशन|योजनेचा अर्ज|निवृत्तीवेतन
+C020,Government school infrastructure issue,school building|government school|school facilities|school infrastructure|school roof|school toilet|classroom|सरकारी स्कूल|स्कूल भवन|शाळेची इमारत|शाळेचे छत|वर्गखोली
+C021,Bus stop / public transport facility issue,bus stop|bus shelter|bus stand|public transport|बस स्टॉप|बस अड्डा|बस स्थानक|बस थांबा
+C022,Agricultural extension service request,agricultural extension|farming advice|crop advice|agriculture officer|कृषि सलाह|कृषि अधिकारी|कृषी मार्गदर्शन|कृषी अधिकारी
+C023,Irrigation support / canal maintenance,irrigation|canal|सिंचाई|नहर|सिंचन|कालवा|पाटबंधारे
+C024,Veterinary service access issue,veterinary|vet clinic|animal hospital|पशु चिकित्सा|पशुवैद्यकीय|पशुवैद्य|पशु दवाखाना
+C025,Ration shop service grievance,ration shop|ration card|fair price shop|rations|राशन|रेशन|स्वस्त धान्य
+C026,Threat / immediate public safety concern,threat|threatened|threatening|immediate danger|public safety|धमकी|जान का खतरा|जीवाला धोका
+C027,Localised flooding / storm damage,flood|flooded|flooding|waterlogging|water logging|waterlogged|storm damage|बाढ़|जलभराव|तूफान|पूर|पाणी साचले|वादळ
+C028,Complaint routed to wrong department,wrong department|misrouted|incorrect department|गलत विभाग|चुकीच्या विभागात|चुकीचा विभाग
+C029,Repeated unresolved civic issue,repeated complaints|previous complaint|unresolved complaint|complaint unresolved|multiple reports|multiple complaints|बार बार शिकायत|शिकायत लंबित|वारंवार तक्रार|तक्रार प्रलंबित
+C030,Confidential medical-service access concern,medical privacy|confidential medical|confidential treatment|denied treatment|medical confidentiality|गोपनीय इलाज|इलाज मना|गोपनीय उपचार|उपचार नाकारले

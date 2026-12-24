@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { ROOT_CONTEXT, SpanStatusCode, trace, type Span } from '@opentelemetry/api';
-import { current, initialize } from './provider';
+import { current, initialize, type RagOutcome } from './provider';
 import { draftSummary, excluded, extractSessionIdFromRequest, resolveAuthenticatedUserId, restrictedCategory, sessionInput } from './privacy';
 
 type Stage = 'request-validation' | 'queue-wait' | 'response-serialization' | 'speech-transcription'
   | 'location-extraction' | 'taluka-resolution' | 'locality-resolution' | 'locality-match-validation'
-  | 'grievance-analysis' | 'response-generation' | 'qwen-generation';
+  | 'intake-agent' | 'description-generation' | 'grievance-rag-agent' | 'category-retrieval' | 'grounded-selection'
+  | 'response-generation' | 'qwen-generation';
 type Failure = 'validation' | 'busy' | 'timeout' | 'cancelled' | 'model' | 'processing' | 'structured-output';
 
 export function category(error: unknown): Failure {
@@ -30,7 +31,10 @@ export function startChildObservation(name: Stage, parent?: Span) {
   const state = current();
   if (!state || state.excluded) return;
   try {
-    const kind = name === 'qwen-generation' ? 'LLM' : name === 'speech-transcription' ? 'TOOL' : 'CHAIN';
+    const kind = name === 'qwen-generation' ? 'LLM'
+      : name === 'speech-transcription' ? 'TOOL'
+      : name === 'category-retrieval' ? 'RETRIEVER'
+      : name.endsWith('-agent') ? 'AGENT' : 'CHAIN';
     return initialize()?.tracer.startSpan(name, {
       startTime: performance.timeOrigin + performance.now(),
       attributes: { 'openinference.span.kind': kind },
@@ -38,8 +42,8 @@ export function startChildObservation(name: Stage, parent?: Span) {
   } catch { return; }
 }
 
-export async function observe<T>(name: Stage, run: (span?: Span) => T | Promise<T>): Promise<T> {
-  const span = startChildObservation(name);
+export async function observe<T>(name: Stage, run: (span?: Span) => T | Promise<T>, parent?: Span): Promise<T> {
+  const span = startChildObservation(name, parent);
   const start = performance.now();
   try {
     const result = await run(span);
@@ -68,6 +72,14 @@ export function failed(reason: Failure) {
   if (state) state.failure ??= reason;
 }
 
+export function recordRagOutcome(agent: Span | undefined, outcome: RagOutcome) {
+  const state = current();
+  if (!state || state.excluded) return;
+  state.ragOutcome = outcome;
+  state.root.setAttribute('rag.outcome', outcome);
+  agent?.setAttribute('rag.outcome', outcome);
+}
+
 export function recordDraftStatus(hasCategory: boolean, hasLocality: boolean) {
   const state = current();
   if (state && !state.excluded) state.draftStatus = draftSummary(hasCategory, hasLocality);
@@ -88,7 +100,8 @@ export async function withTrace(name: 'civic-intake-chat' | 'civic-intake-asr', 
   let root: Span;
   try {
     if (await excluded(request, body)) return run();
-    root = provider.tracer.startSpan(name, { startTime, attributes: {
+    const displayName = name === 'civic-intake-chat' ? 'Intake + RAG' : name;
+    root = provider.tracer.startSpan(displayName, { startTime, attributes: {
       'openinference.span.kind': 'CHAIN', 'request.id': randomUUID(),
       'http.route': name === 'civic-intake-chat' ? '/api/chat' : '/api/asr',
       'session.id': extractSessionIdFromRequest(request),
@@ -110,7 +123,7 @@ export async function withTrace(name: 'civic-intake-chat' | 'civic-intake-asr', 
         const outcome = status >= 400
           ? `Request failed · ${state.failure ?? 'processing'} (HTTP ${status})`
           : name === 'civic-intake-asr' ? 'Speech processed · transcript private'
-          : `${state.draftStatus ?? 'Reply generated'} · reply private`;
+          : `${state.ragOutcome ? 'RAG: ' + state.ragOutcome + ' · ' : ''}${state.draftStatus ?? 'Reply generated'} · reply private`;
         root.setAttributes({
           'http.response.status_code': status, 'llm.invocation_count': state.calls,
           'output.value': outcome, 'output.mime_type': 'text/plain',

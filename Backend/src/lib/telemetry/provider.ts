@@ -7,11 +7,14 @@ import { ProtobufTraceSerializer } from '@opentelemetry/otlp-transformer';
 import type { Span } from '@opentelemetry/api';
 import { debug, settings } from './config';
 
+export type RagOutcome = 'empty' | 'ambiguous' | 'no-match' | 'matched' | 'unavailable' | 'abstained';
+
 interface RequestState {
   root: Span;
   pending: ReadableSpan[];
   excluded: boolean;
   calls: number;
+  ragOutcome?: RagOutcome;
   draftStatus?: string;
   failure?: string;
 }

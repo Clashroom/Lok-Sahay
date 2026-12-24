@@ -13,7 +13,7 @@ if ($Ingestion) {
 import pathlib, sqlite3, sys
 uri = pathlib.Path(sys.argv[1]).as_uri() + '?mode=ro'
 with sqlite3.connect(uri, uri=True) as db:
-    print(db.execute('SELECT COUNT(*) FROM spans WHERE name=?', ('civic-intake-chat',)).fetchone()[0])
+    print(db.execute('SELECT COUNT(*) FROM spans WHERE name=?', ('Intake + RAG',)).fetchone()[0])
 '@
         $count = $sql | & $VenvPython - "$Store\phoenix.db"
         if ($LASTEXITCODE) { throw 'Cannot inspect Phoenix SQLite spans; check version and database path.' }

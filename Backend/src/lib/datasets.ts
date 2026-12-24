@@ -6,6 +6,7 @@ type CsvRow = Record<string, string>;
 
 const files = {
   categories: 'grievance_category_master-BBrN-qEO.csv',
+  retrievalGuide: 'grievance_retrieval_guide.csv',
   departments: 'department_directory-CyhHxWN9.csv',
   history: 'mock_grievance_history-DQoWAPK0.csv',
 } as const;

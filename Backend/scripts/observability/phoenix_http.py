@@ -59,7 +59,7 @@ def session_display_schema(*args, **kwargs):
             value = await resolve(span, info, **params)
             if value is not None or not info.path.prev or info.path.prev.key != "rootSpan":
                 return value
-            if await span.name(info) not in ("civic-intake-chat", "civic-intake-asr"):
+            if await span.name(info) not in ("Intake + RAG", "civic-intake-chat", "civic-intake-asr"):
                 return None
             return SpanIOValue(mime_type=MimeType.text, cached_value=label)
 

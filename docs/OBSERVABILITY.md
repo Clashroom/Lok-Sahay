@@ -6,7 +6,7 @@
 
 This checkout uses Vite/React for the browser (5173), proxying /api to Next 15.5.29 App Router (3001). Both use npm lockfiles. Backend TypeScript 5.8.3 is strict, uses src aliases and has native FFmpeg/ONNX server externals. There was no instrumentation entry point, telemetry helper, parent trace, provider dependency or active Langfuse integration in source/locks. Stale Langfuse packages in a local node_modules are not an integration. No second exporter is registered.
 
-The chat POST validates with Zod, masks some PII, serializes callers through one process-local slot (32 waiting, 90 s queue timeout), then uses the existing combined abort signal and 90 s inference deadline. Two ChatOllama clients use temperature 0, maxRetries 0, numPredict 220 or 128. They serve six operations (seven invoke sites because the two response branches are exclusive). No independent agent loop, external tools, embedding search or document retriever was found. Category/location options are request data, not retrieved documents. The startup script also makes one direct Ollama warm-up call outside requests; it is intentionally not a citizen trace. Speech recognition is local Indic-Transcribe ONNX, not an LLM. Health checks are not inference.
+The chat POST validates with Zod, masks some PII, serializes callers through one process-local slot (32 waiting, 90 s queue timeout), then uses the existing combined abort signal and 90 s inference deadline. Two ChatOllama clients use temperature 0, maxRetries 0, numPredict 220 or 128. Up to seven model calls run per request. The intake writer receives citizen turns and the masked draft, not category choices. The grievance RAG agent searches the local [retrieval guide](../Backend/datasets/grievance_retrieval_guide.csv) joined by ID and issue to the [category master](../Backend/datasets/grievance_category_master-BBrN-qEO.csv). Only the resulting complaint description is the retrieval query. The client category IDs limit which result can be applied; client labels and priorities are not evidence. The startup script also makes one direct Ollama warm-up call outside requests; it is intentionally not a citizen trace. Speech recognition is local Indic-Transcribe ONNX, not an LLM. Health checks are not inference.
 
 ## Data flow
 
@@ -14,14 +14,17 @@ The chat POST validates with Zod, masks some PII, serializes callers through one
 Vite -> Next Node POST /api/chat or /api/asr
         -> raw privacy gate, sampling, verified JWT if present
         -> private OpenTelemetry provider + AsyncLocalStorage
-           civic-intake-chat (CHAIN)
+           Intake + RAG (CHAIN, rag.outcome shown in Output)
              request-validation
              queue-wait
              location-extraction        -> qwen-generation (LLM)
              taluka-resolution?         -> qwen-generation
              locality-resolution?       -> qwen-generation
              locality-match-validation? -> qwen-generation
-             grievance-analysis         -> qwen-generation
+             intake-agent (AGENT)       -> description-generation -> qwen-generation
+             grievance-rag-agent (AGENT)
+               category-retrieval (RETRIEVER)
+               grounded-selection?      -> qwen-generation
              response-generation        -> qwen-generation
              response-serialization
            civic-intake-asr (CHAIN) -> validation / speech-transcription (TOOL) / serialization
@@ -29,6 +32,10 @@ Vite -> Next Node POST /api/chat or /api/asr
         -> batch -> OTLP HTTP/protobuf 127.0.0.1:6006/v1/traces
         -> Phoenix project lok-sahay -> per-user SQLite
 ```
+
+Compare **intake-agent** (writing, intake.outcome and intake.description_chars) with **grievance-rag-agent** (routing, rag.query_chars and rag.outcome). The retriever reports retrieval.source, retrieval.document_count and retrieval.top_score (longest matching phrase in tokens, not a probability). Search is local and lexical, not vector-based. Each pipe-separated alias requires all its words after Unicode normalization. Update the guide alongside master changes and restart the backend to rebuild the in-memory index.
+
+Zero results (empty/no-match) or more than three records (ambiguous) skip selection. Results across category groups also skip selection unless the description signals a correction, such as “rather than”. Otherwise Qwen can return only a retrieved ID or none (abstained). An ID absent from the form is unavailable. Only a matched master row populates the category; the UI resolves the group, subcategory, department, default priority and SLA via its category list. No description, document text, selected ID or candidate list is exported. Even a restricted candidate suppresses the entire trace.
 
 Branches are recorded only when executed. A failed operation can short-circuit later stages. The route clock starts before body parsing; child validation measures schema validation, not upload time. Explicit parent contexts are rooted at ROOT_CONTEXT; untrusted incoming trace headers/baggage are not joined. Process-global initialization survives module reloads. The provider is private, not a global Next/HTTP tracer. No automatic prompt instrumentation or duplicate model wrapper. The LangChain callback starts at chat model start and extracts only numeric usage/timing before Zod transforms the result. It records the callback end time and waits for parse outcome to mark structured success. No second invocation. Service/project are resource attributes. There is no cross-machine propagation.
 

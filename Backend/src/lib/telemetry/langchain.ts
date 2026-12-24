@@ -30,11 +30,11 @@ function usage(span: Span, message: BaseMessage & {
 }
 
 type Operation = 'location-extraction' | 'taluka-resolution' | 'locality-resolution'
-  | 'locality-match-validation' | 'grievance-analysis' | 'response-generation';
+  | 'locality-match-validation' | 'description-generation' | 'grounded-selection' | 'response-generation';
 
 export async function structured<T>(name: Operation, runnable: Runnable<BaseMessage[], T>,
-  messages: BaseMessage[], options: { signal: AbortSignal }) {
-  const chain = startChildObservation(name);
+  messages: BaseMessage[], options: { signal: AbortSignal }, parent?: Span) {
+  const chain = startChildObservation(name, parent);
   if (!chain) return runnable.invoke(messages, options);
   let generation: Span | undefined;
   let ended: number | undefined;
@@ -68,8 +68,7 @@ export async function structured<T>(name: Operation, runnable: Runnable<BaseMess
   });
   handler.awaitHandlers = true;
   try {
-    const parsed = await runnable.invoke(messages, { ...options, callbacks: [handler] });
-    return parsed;
+    return await runnable.invoke(messages, { ...options, callbacks: [handler] });
   } catch (error) {
     failure ??= ended && !options.signal.aborted ? 'structured-output' : category(options.signal.reason ?? error);
     failed(failure);

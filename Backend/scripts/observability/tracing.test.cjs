@@ -47,11 +47,24 @@ global.fetch = async (url, init) => {
   if (mode === 'timeout') throw new DOMException(marker, 'TimeoutError');
   const params = JSON.parse(init.body);
   const fields = params.format.properties;
+  if (fields.description) {
+    assert(!fields.categoryId);
+    assert(!params.messages[0].content.includes('C001'));
+  }
+  if (fields.categoryId) {
+    assert.deepEqual(fields.categoryId.enum, ['none', mode === 'private' ? 'C017' : 'C001']);
+    assert.deepEqual(Object.keys(JSON.parse(params.messages.at(-1).content)), ['description']);
+    assert(!params.messages[0].content.includes('Test'));
+  }
   const value = fields.localityPhrase ? { localityPhrase: 'Demo', talukaPhrase: 'Nandd', landmark: null }
     : fields.taluka ? { taluka: 'Nanded' }
     : fields.localityId ? { localityId: 'L1' }
     : fields.isPlausibleLocalityMatch ? { isPlausibleLocalityMatch: true }
-    : fields.categoryId ? { categoryId: mode === 'private' ? 'C017' : 'C001', categoryMentioned: true, description: marker }
+    : fields.description ? { action: mode === 'empty' ? 'unchanged' : 'update',
+      description: mode === 'private' ? 'harassment' : mode === 'unknown' ? marker
+      : mode === 'ambiguous' ? 'A pothole and broken street lights'
+      : mode === 'empty' ? '' : 'A pothole needs repair ' + marker }
+    : fields.categoryId ? { categoryId: mode === 'private' ? 'C017' : mode === 'abstain' ? 'none' : 'C001' }
     : { reply: marker };
   const chunk = { model: params.model, done: true, done_reason: 'stop',
     message: { role: 'assistant', content: mode === 'bad' ? marker : JSON.stringify(value) },
@@ -89,15 +102,18 @@ test('local AI observability', async t => {
   const provider = initialize();
   await require('@/instrumentation').register();
   assert.equal(initialize(), provider);
-  await t.test('real LangChain callbacks: six generations, hierarchy, metrics, concurrent en/hi/mr', async () => {
+  await t.test('real LangChain callbacks: seven generations, hierarchy, metrics, concurrent en/hi/mr', async () => {
     const results = await Promise.all(['en','hi','mr'].map((language, i) =>
       send({ ...body, language, text: body.text + [' pothole',' गड्ढा',' खड्डा'][i] }, marker + i)));
     for (const res of results) {
       assert.equal(res.status, 200);
-      assert.equal((await res.json()).data.reply, marker);
+      const { data } = await res.json();
+      assert.equal(data.reply, marker);
+      assert.equal(data.description, 'A pothole needs repair ' + marker);
+      assert.equal(data.categoryId, 'C001');
     }
     const all = await drain();
-    assert.equal(calls, 18);
+    assert.equal(calls, 21);
     const roots = all.filter(s => !s.parent);
     assert.equal(roots.length, 3);
     assert.equal(new Set(roots.map(r => r.attributes['session.id'])).size, 3);
@@ -105,18 +121,35 @@ test('local AI observability', async t => {
     assert.deepEqual(roots.map(r => r.attributes.language).sort(), ['en','hi','mr']);
     for (const root of roots) {
       assert.match(root.attributes['input.value'], /^Chat request · (English|Hindi|Marathi) · message private$/);
-      assert.equal(root.attributes['output.value'], 'Draft ready for review · reply private');
+      assert.equal(root.name, 'Intake + RAG');
+      assert.equal(root.attributes['rag.outcome'], 'matched');
+      assert.equal(root.attributes['output.value'], 'RAG: matched · Draft ready for review · reply private');
       assert.equal(root.attributes['input.mime_type'], 'text/plain');
       assert.equal(root.attributes['output.mime_type'], 'text/plain');
       assert.match(root.attributes['user.id'], /^[a-f0-9]{64}$/);
-      assert.equal(root.attributes['llm.invocation_count'], 6);
+      assert.equal(root.attributes['llm.invocation_count'], 7);
       const trace = all.filter(s => s.traceId === root.traceId);
-      assert.equal(trace.length, 16);
+      assert.equal(trace.length, 21);
       const models = trace.filter(s => s.name === 'qwen-generation');
-      assert.equal(models.length, 6);
-      const parents = models.map(s => trace.find(p => p.spanId === s.parent && p.parent === root.spanId)?.name);
+      assert.equal(models.length, 7);
+      const parents = models.map(s => trace.find(p => p.spanId === s.parent)?.name);
       assert.deepEqual(parents, ['location-extraction','taluka-resolution','locality-resolution',
-        'locality-match-validation','grievance-analysis','response-generation']);
+        'locality-match-validation','description-generation','grounded-selection','response-generation']);
+      const intake = trace.find(s => s.name === 'intake-agent');
+      const rag = trace.find(s => s.name === 'grievance-rag-agent');
+      for (const agent of [intake, rag]) {
+        assert.equal(agent.parent, root.spanId);
+        assert.equal(agent.attributes['openinference.span.kind'], 'AGENT');
+      }
+      assert.equal(trace.find(s => s.name === 'description-generation').parent, intake.spanId);
+      assert.equal(intake.attributes['intake.outcome'], 'drafted');
+      assert.equal(intake.attributes['intake.description_chars'], rag.attributes['rag.query_chars']);
+      assert.equal(rag.attributes['rag.outcome'], 'matched');
+      const retrieval = trace.find(s => s.name === 'category-retrieval');
+      assert.equal(retrieval.parent, rag.spanId);
+      assert.equal(retrieval.attributes['openinference.span.kind'], 'RETRIEVER');
+      assert.equal(retrieval.attributes['retrieval.document_count'], 1);
+      assert.equal(trace.find(s => s.name === 'grounded-selection').parent, rag.spanId);
       for (const { attributes: a } of models) {
         assert.equal(a['llm.token_count.total'], 10);
         assert.equal(a['ollama.tokens_per_second'], 6);
@@ -133,9 +166,46 @@ test('local AI observability', async t => {
     const trace = await drain();
     const root = trace.find(s => !s.parent);
     assert.equal(root.attributes['input.value'], 'Follow-up · Marathi · message private');
-    assert.equal(root.attributes['output.value'], 'Draft ready for review · reply private');
+    assert.equal(root.attributes['output.value'], 'RAG: matched · Draft ready for review · reply private');
     assert(trace.filter(s => s.parent).every(s =>
       !('input.value' in s.attributes) && !('output.value' in s.attributes)));
+  });
+  await t.test('retrieval covers every master record and multilingual examples', async () => {
+    const { retrieveCategories } = require('@/lib/grievanceRag');
+    const rows = await require('@/lib/datasets').readDataset('categories');
+    for (const row of rows) {
+      assert.equal((await retrieveCategories(row.subcategory))[0].row.category_id, row.category_id);
+    }
+    for (const [query, expected] of [['blocked drain','C008'], ['सड़क पर गड्ढा है','C001'],
+      ['रस्त्यावर खड्डा आहे','C001'], ['dirty tap water','C005'], ['street lights are out','C009']]) {
+      assert.equal((await retrieveCategories(query))[0].row.category_id, expected);
+    }
+    assert.deepEqual(await retrieveCategories('C001 Nanded'), []);
+    assert.deepEqual((await retrieveCategories('A pothole near the bus stop')).map(d => d.row.category_id), ['C001']);
+  });
+  await t.test('no guessing or stale category on missing evidence or abstention', async () => {
+    for (mode of ['unknown', 'empty', 'ambiguous', 'abstain']) {
+      const response = await send({ ...body, knownDetails: { categoryId: 'C001' } });
+      const { data } = await response.json();
+      assert.equal(data.categoryId, null);
+      const trace = await drain();
+      assert.equal(trace.some(s => s.name === 'grounded-selection'), mode === 'abstain');
+      assert.equal(trace.find(s => !s.parent).attributes['rag.outcome'],
+        trace.find(s => s.name === 'grievance-rag-agent').attributes['rag.outcome']);
+      assert.equal(trace.find(s => s.name === 'grievance-rag-agent').attributes['rag.outcome'],
+        { unknown: 'no-match', empty: 'empty', ambiguous: 'ambiguous', abstain: 'abstained' }[mode]);
+    }
+    mode = 'empty';
+    const prior = 'A pothole needs repair ' + marker;
+    const retained = await send({ ...body, knownDetails: { description: prior, categoryId: 'C001' } });
+    const { data } = await retained.json();
+    assert.equal(data.description, prior);
+    assert.equal(data.categoryId, 'C001');
+    assert.equal((await drain()).find(s => s.name === 'intake-agent').attributes['intake.outcome'], 'retained');
+    mode = 'normal';
+    const response = await send({ ...body, categoryOptions: body.categoryOptions.slice(1) });
+    assert.equal((await response.json()).data.categoryId, null);
+    await drain();
   });
   await t.test('early and late exclusion including previously completed spans', async () => {
     for (const flags of [{ sensitive: true }, { protectedFiling: true }, { excludeTelemetry: true },
@@ -224,6 +294,7 @@ test('local AI observability', async t => {
       assert.equal(url, '/v1/traces');
       assert.equal(type, 'application/x-protobuf');
       assert(bytes.includes('qwen-generation') && bytes.includes('openinference.project.name'));
+      for (const name of ['intake-agent', 'grievance-rag-agent', 'category-retrieval', 'RETRIEVER']) assert(bytes.includes(name));
       assert(!bytes.includes(marker) && !bytes.includes(token));
     } finally { await new Promise(resolve => server.close(resolve)); }
     assert.equal((await send(body)).status, 200);
