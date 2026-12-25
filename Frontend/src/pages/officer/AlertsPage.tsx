@@ -339,7 +339,7 @@ export default function AlertsPage() {
                   ))}
                 </div>
                 <span className="text-xs font-medium text-slate-600">
-                  Demo SLA values • Shifted relative to today&apos;s Demo Clock
+                  Calculated from filing dates and category SLA targets
                 </span>
               </div>
 

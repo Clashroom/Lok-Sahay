@@ -1,39 +1,34 @@
+import { randomInt } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { prisma } from '../../../../../lib/db';
-import { createDemoOtp, hashOtp, normalizeIndianPhone, maskPhone, hashPhone } from '../../../../../lib/citizenAuth';
-
-const schema = z.object({ phone: z.string().trim().min(10).max(16) });
+import { prisma } from '@/lib/db';
+import { digest, identitySchema } from '@/lib/citizenAuth';
 
 export async function POST(request: Request) {
-  const parsed = schema.safeParse(await request.json().catch(() => null));
+  if (process.env.NODE_ENV !== 'development') {
+    return NextResponse.json({ error: { message: 'Local OTP is disabled' } }, { status: 403 });
+  }
+  const parsed = identitySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'A valid phone number is required' } }, { status: 400 });
+    return NextResponse.json({ error: { message: 'Invalid citizen identifier' } }, { status: 400 });
   }
-
-  const phone = normalizeIndianPhone(parsed.data.phone);
-  if (!phone) {
-    return NextResponse.json({ error: { code: 'INVALID_PHONE', message: 'Enter a valid Indian mobile number' } }, { status: 400 });
-  }
-
-  let demoOtp = createDemoOtp(phone);
+  const { hash, masked } = parsed.data;
+  const code = String(randomInt(100000, 1000000));
   try {
-    const citizen = await prisma.citizen.upsert({
-      where: { phoneHash: hashPhone(phone) },
-      update: { phoneMasked: maskPhone(phone) },
-      create: { phoneHash: hashPhone(phone), phoneMasked: maskPhone(phone) },
-    });
-    await prisma.citizenOtp.deleteMany({ where: { citizenId: citizen.id, consumed: false } });
-    await prisma.citizenOtp.create({
-      data: { citizenId: citizen.id, codeHash: hashOtp(demoOtp), expiresAt: new Date(Date.now() + 5 * 60 * 1000) },
+    await prisma.$transaction(async tx => {
+      const citizen = await tx.citizen.upsert({
+        where: { phoneHash: hash },
+        update: { phoneMasked: masked },
+        create: { phoneHash: hash, phoneMasked: masked },
+      });
+      await tx.citizenOtp.deleteMany({ where: { citizenId: citizen.id } });
+      await tx.citizenOtp.create({ data: {
+        citizenId: citizen.id, codeHash: digest(hash + ':' + code),
+        expiresAt: new Date(Date.now() + 300000),
+      } });
     });
   } catch {
-    // Local demo fallback uses the in-memory OTP challenge.
+    return NextResponse.json({ error: { message: 'OTP database unavailable' } }, { status: 503 });
   }
-
-  console.log(`[DEMO OTP] ${maskPhone(phone)}: ${demoOtp}`);
-
-  return NextResponse.json({
-    data: { sent: true, expiresInSeconds: 300, demoOtp },
-  });
+  console.info(`[LOCAL OTP] ${masked}: ${code} (5 minutes)`);
+  return NextResponse.json({ data: { sent: true, expiresInSeconds: 300 } });
 }

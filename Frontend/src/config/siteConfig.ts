@@ -1,8 +1,10 @@
 export type SiteLanguage = 'en' | 'hi' | 'mr';
 export type SiteFontSize = 'sm' | 'md' | 'lg';
 
-// Frontend-only editing mode: set to true when the Backend API server (port 3001) is running.
-export const ENABLE_BACKEND_API = false;
+// Never contact a backend from a published build or a non-loopback host.
+export const ENABLE_BACKEND_API = import.meta.env.DEV
+  && (import.meta.env.VITE_APP_MODE ?? 'local') === 'local'
+  && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
 export interface FaqConfigItem {
   q: string;
@@ -190,7 +192,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           },
           {
             q: 'Is mobile/contact verification mandatory to submit a grievance?',
-            a: 'No. Contact verification is optional (running in local preview mode) and is automatically skipped for Protected Filing submissions, which issue a standalone tracking code.',
+            a: ENABLE_BACKEND_API ? 'Standard filings require OTP sign-in. Protected filings skip OTP and can be tracked by ticket ID.' : 'No. Contact verification is optional (running in local preview mode) and is automatically skipped for Protected Filing submissions, which issue a standalone tracking code.',
           },
           {
             q: 'What happens if my issue is marked Resolved without actual work?',
@@ -314,7 +316,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           },
           {
             q: 'क्या शिकायत दर्ज करने के लिए मोबाइल/संपर्क सत्यापन अनिवार्य है?',
-            a: 'नहीं। संपर्क सत्यापन वैकल्पिक है (स्थानीय प्रीव्यू मोड में) और सुरक्षित शिकायत मोड में इसे स्वतः छोड़ दिया जाता है, जहाँ आपको केवल ट्रैकिंग कोड मिलता है।',
+            a: ENABLE_BACKEND_API ? 'सामान्य शिकायत के लिए OTP आवश्यक है। सुरक्षित शिकायत के लिए नहीं।' : 'नहीं। संपर्क सत्यापन वैकल्पिक है (स्थानीय प्रीव्यू मोड में) और सुरक्षित शिकायत मोड में इसे स्वतः छोड़ दिया जाता है, जहाँ आपको केवल ट्रैकिंग कोड मिलता है।',
           },
           {
             q: 'यदि काम पूरा हुए बिना शिकायत को Resolved दिखाया जाए तो क्या करें?',
@@ -438,7 +440,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           },
           {
             q: 'तक्रार दाखल करण्यासाठी मोबाईल/संपर्क पडताळणी आवश्यक आहे का?',
-            a: 'नाही. संपर्क पडताळणी ऐच्छिक आहे (लोकल प्रीव्ह्यू मोडमध्ये) आणि सुरक्षित तक्रार मोडमध्ये ती आपोआप वगळली जाते, जिथे स्वतंत्र ट्रॅकिंग कोड दिला जातो.',
+            a: ENABLE_BACKEND_API ? 'सामान्य तक्रारीसाठी OTP आवश्यक आहे. संरक्षित तक्रारीसाठी नाही.' : 'नाही. संपर्क पडताळणी ऐच्छिक आहे (लोकल प्रीव्ह्यू मोडमध्ये) आणि सुरक्षित तक्रार मोडमध्ये ती आपोआप वगळली जाते, जिथे स्वतंत्र ट्रॅकिंग कोड दिला जातो.',
           },
           {
             q: 'प्रत्यक्ष काम न होता तक्रार "Resolved" दाखवली गेल्यास काय करावे?',

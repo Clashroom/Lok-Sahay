@@ -34,6 +34,7 @@ export interface TrackerStatusPanelProps {
   metrics: TrackerCaseMetrics | null;
   language: Language;
   extra: TrackerExtendedStrings;
+  owner: boolean;
   onConfirmClosure: () => void;
   onReopenTicket: (reason: string) => void;
   labels: {
@@ -67,7 +68,7 @@ export default function TrackerStatusPanel({
   metrics,
   language,
   extra,
-  onConfirmClosure,
+  owner, onConfirmClosure,
   onReopenTicket,
   labels,
 }: TrackerStatusPanelProps) {
@@ -75,7 +76,7 @@ export default function TrackerStatusPanel({
   const [reopenMode, setReopenMode] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
 
-  const canModifyClosure = activeRecord?.status === 'Resolved';
+  const canModifyClosure = owner && activeRecord?.status === 'Resolved';
 
   const handleConfirmReopen = () => {
     onReopenTicket(reopenReason);
@@ -165,7 +166,7 @@ export default function TrackerStatusPanel({
       {/* Initial Idle State (no ticket searched yet) */}
       {!activeRecord && !isLoading && !notFoundQuery && (
         <p className="text-xs text-slate-400">
-          Enter your Grievance ID above or select a case below to track status and timeline updates.
+          Enter your Grievance ID above to track status and timeline updates.
         </p>
       )}
 
@@ -357,7 +358,7 @@ export default function TrackerStatusPanel({
 
               {!canModifyClosure && (
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  {extra.reopenEligibilityHint}
+                  {!owner && activeRecord.status === 'Resolved' ? 'Sign in with the filing account to confirm or reopen this ticket.' : extra.reopenEligibilityHint}
                 </p>
               )}
 

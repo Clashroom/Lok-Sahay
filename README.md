@@ -53,7 +53,7 @@ Code/
 
 - **Node.js** `20+` (tested on `v26.7.0`) and **npm** `10+`
 - **Git**
-- **PostgreSQL 16** (optional if running with `DATABASE_OPTIONAL_DEMO=true`)
+- **PostgreSQL 16+** for local API mode
 - **For Local Chat AI**: [Ollama](https://ollama.com/) installed on `PATH` with a pulled chat model (e.g. `qwen3.5:2b` or `qwen3:8b`)
 - **For Local Voice-to-Text (ASR)**: Downloaded **Indic-Transcribe Core FP16 ONNX** model folder containing:
   - `encoder.fp16.onnx` + `encoder.fp16.onnx.data`
@@ -66,7 +66,7 @@ Code/
 
 ```bash
 git clone https://github.com/Clashroom/Lok-Sahay.git
-cd Lok-Sahay/Code
+cd Lok-Sahay
 ```
 
 ---
@@ -89,12 +89,12 @@ cd Lok-Sahay/Code
    ```env
    AUTH_JWT_SECRET=replace-with-a-random-secret-at-least-32-characters-long
    DATABASE_URL=postgresql://postgres:postgres@localhost:5432/loksahay?schema=public
-   DATABASE_OPTIONAL_DEMO=false
    OLLAMA_BASE_URL=http://127.0.0.1:11434
    CHAT_MODEL=qwen3.5:2b
    # Demo accounts are local-only and are always disabled in production.
    DEMO_AUTH_ENABLED=true
-   # Local Indic-Transcribe Core FP16 ONNX model directory (Next.js server-side only)
+   # Extract the FP16 archive from https://huggingface.co/Mvkd2k06/indic-transcribe-core-onnx
+   # Keep the model files, license and notice together outside the repository.
    INDIC_TRANSCRIBE_DIR=/path/to/indic-transcribe-core-fp16
    # Execution provider: cpu (recommended/fastest for FP16 dynamic graphs on Windows) | dml | auto
    ASR_EXECUTION_PROVIDER=cpu
@@ -114,7 +114,7 @@ cd Lok-Sahay/Code
    $b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
    ```
 
-4. Generate Prisma client, run migrations, and seed data *(skip if using `DATABASE_OPTIONAL_DEMO=true`)*:
+4. Generate Prisma client, run migrations, and seed data:
    ```bash
    npm run db:generate
    npm run db:migrate
@@ -154,7 +154,10 @@ npm run dev
 ```
 
 - Opens on `http://localhost:5173` (or pass `npm run dev -- --port 5174 --strictPort`).
-- No `.env` file is required for the frontend in local development — `vite.config.ts` automatically proxies all `/api/*` requests to **`http://localhost:3001`**.
+- Copy `Frontend/.env.example` to `Frontend/.env`. The default, `VITE_APP_MODE=local`, uses the Vite proxy to 127.0.0.1:3001 only on a loopback development host. Set `VITE_APP_MODE=global` and restart Vite for standalone preview. Production builds and non-loopback hosts always run without backend calls.
+- Local mode needs PostgreSQL and a non-placeholder JWT secret. Use fictional 12-digit Aadhaar test numbers only. Request an OTP at Login or Intake and read the six-digit code from the **backend development terminal** (`[LOCAL OTP]`). Codes expire after five minutes, five failed attempts, successful verification, or resend. No SMS or UIDAI verification occurs. The backend issues an HttpOnly JWT cookie. Protected submissions are not linked to a citizen account.
+- Staff sign-in uses the database accounts created by the development seed with `DEMO_AUTH_ENABLED=true`. The development seed includes `OFF-NANDED-01` and `ADM-NANDED-01` (password `demo`). The operational queue starts empty; file a grievance to populate it. Categories, departments and location options come from backend CSV datasets. Use `node --test scripts/portal.test.cjs` from Backend with both dev servers running and a local test database to exercise the workflow.
+
 - **Never** put private API keys, JWT secrets, or model paths in `Frontend/` env variables.
 
 Useful frontend scripts:
@@ -216,6 +219,11 @@ If you do not want to store the local Indic-Transcribe FP16 ONNX weights on disk
 | `GET` | `/api/citizen/grievances` | List authenticated citizen's grievances |
 | `POST` | `/api/auth/login` / `/api/auth/logout` | Officer/admin JWT cookie authentication |
 | `GET` | `/api/auth/me` | Current authenticated session |
+| POST | /api/grievances/action | Staff actions and owner-only closure, reopening and feedback |
+| GET, PATCH | /api/officer/workspace | Staff cases, clusters and incident actions; admins also receive audit metadata |
+| GET | /api/officer/attachment | Authenticated staff download |
+| POST | /api/callbacks | Save helpdesk callback request |
+| GET | /api/admin/callbacks | Admin-only callback inbox |
 
 ---
 
@@ -263,7 +271,7 @@ flowchart TD
 ## Troubleshooting
 
 - **Ollama not running or model missing**: Verify `ollama list` shows the exact tag set in `CHAT_MODEL`. Run `ollama pull qwen3.5:2b` (or `qwen3:8b`).
-- **Backend fails to connect to PostgreSQL**: Verify your local or hosted PostgreSQL instance matches `DATABASE_URL`, or set `DATABASE_OPTIONAL_DEMO=true` in `Backend/.env` for local preview mode.
+- **Backend fails to connect to PostgreSQL**: Check DATABASE_URL, start the database, and apply the Prisma migrations. Standalone preview is available via VITE_APP_MODE=global.
 - **ASR returns model missing error**: Double-check `INDIC_TRANSCRIBE_DIR` points to the folder containing all 5 files (`encoder.fp16.onnx`, `encoder.fp16.onnx.data`, `decoder.fp16.onnx`, `decoder.fp16.onnx.data`, `tokenizer.json`).
 - **Wrong script on voice input**: Select `English`, `हिन्दी`, or `मराठी` in the Chat Assistant **Detected language** dropdown before recording.
 - **Port already in use**: Backend uses `3001`; Frontend defaults to `5173` (or `5174` with `--port 5174 --strictPort`).

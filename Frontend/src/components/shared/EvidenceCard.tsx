@@ -44,7 +44,7 @@ export default function EvidenceCard({
             </span>
           )}
           <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700">
-            Sample Evidence
+            Related case
           </span>
         </div>
         <StatusBadge status={status} />

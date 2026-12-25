@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/ensure-local-postgres.mjs",
+    "test:portal": "node --test scripts/portal.test.cjs",
     "dev": "node scripts/ensure-ollama.mjs && next dev -p 3001",
     "build": "next build",
     "start": "node scripts/ensure-ollama.mjs && next start -p 3001",

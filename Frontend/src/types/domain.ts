@@ -60,6 +60,7 @@ export interface CaseTimelineEvent {
 
 export interface HistoryCaseRow {
   grievance_id: string;
+  attachments?: { id: string; name: string }[];
   complaint_text: string;
   category_id: string;
   category: string;

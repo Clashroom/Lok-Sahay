@@ -1,10 +1,12 @@
-import { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { MotionConfig, motion } from 'motion/react';
 import { AppProvider } from './context/AppContext';
 import ErrorBoundary from './components/shared/ErrorBoundary';
 import LandingPreloader from './components/hero/LandingPreloader';
-import { syncBackendSession } from './services/authSession';
+import { ENABLE_BACKEND_API } from './config/siteConfig';
+import { clearWorkspace, loadDirectory, loadWorkspace } from './services/dataRepo';
+import { getSession, subscribeSession, syncBackendSession } from './services/authSession';
 import lokSahayIcon from './assets/lok-sahay-icon.png';
 import lokSahayWordmark from './assets/lok-sahay-wordmark.png';
 
@@ -55,10 +57,54 @@ function RouteLoadingFallback() {
   );
 }
 
-export default function App() {
+function WorkspaceGate({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  const [session, setSession] = useState(getSession);
+  const path = session?.role === 'citizen' && pathname.startsWith('/citizen')
+    ? 'citizen/grievances'
+    : session && session.role !== 'citizen' && /^\/(admin|officer)/.test(pathname)
+      ? 'officer/workspace' : '';
+  const key = path ? pathname + ':' + session?.user_id : '';
+
+  useEffect(() => subscribeSession(setSession), []);
+  if (!ENABLE_BACKEND_API || !path) return children;
+  return <WorkspaceLoader key={key} path={path}>{children}</WorkspaceLoader>;
+}
+
+function WorkspaceLoader({ path, children }: { path: string; children: ReactNode }) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   useEffect(() => {
-    void syncBackendSession();
+    const controller = new AbortController();
+    loadWorkspace(path, controller.signal)
+      .then(() => { if (!controller.signal.aborted) setStatus('ready'); })
+      .catch(() => { if (!controller.signal.aborted) setStatus('failed'); });
+    return () => {
+      controller.abort();
+      clearWorkspace();
+    };
+  }, [path]);
+  if (status === 'failed') return <BackendError />;
+  return status === 'ready' ? children : <RouteLoadingFallback />;
+}
+
+function BackendError() {
+  return <main className="p-12 text-center" role="alert">
+    Unable to load portal data. Check the local backend and PostgreSQL.{' '}
+    <button className="underline" onClick={() => location.reload()}>Retry</button>
+  </main>;
+}
+
+let startup: Promise<unknown> | undefined;
+export default function App() {
+  const [ready, setReady] = useState(!ENABLE_BACKEND_API);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!ENABLE_BACKEND_API) return;
+    startup ??= Promise.all([loadDirectory(), syncBackendSession()]);
+    startup.then(() => setReady(true)).catch(() => setFailed(true));
   }, []);
+  if (failed) return <BackendError />;
+  if (!ready) return <RouteLoadingFallback />;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -66,8 +112,9 @@ export default function App() {
         <LandingPreloader />
         <BrowserRouter>
           <ErrorBoundary>
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <Routes>
+            <WorkspaceGate>
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <Routes>
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/citizen" element={<CitizenDashboardPage />} />
                 <Route path="/citizen/dashboard" element={<CitizenDashboardPage />} />
@@ -87,8 +134,9 @@ export default function App() {
                 <Route path="/admin/traces" element={<AdminTracesPage />} />
 
                 <Route path="*" element={<NotFoundPage />} />
-              </Routes>
-            </Suspense>
+                </Routes>
+              </Suspense>
+            </WorkspaceGate>
           </ErrorBoundary>
         </BrowserRouter>
       </AppProvider>

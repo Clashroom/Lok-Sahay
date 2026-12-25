@@ -1,63 +1,40 @@
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { prisma } from '../../../../../lib/db';
-import { AUTH_COOKIE_NAME, CITIZEN_AUTH_TOKEN_TTL_SECONDS, createAuthToken } from '../../../../../lib/authJwt';
-import { hashOtp, hashPhone, maskPhone, normalizeIndianPhone, verifyDemoOtp } from '../../../../../lib/citizenAuth';
-
-const schema = z.object({ phone: z.string().trim(), otp: z.string().regex(/^\d{6}$/) });
+import { prisma } from '@/lib/db';
+import { AUTH_COOKIE_NAME, CITIZEN_AUTH_TOKEN_TTL_SECONDS, createAuthToken } from '@/lib/authJwt';
+import { digest, identitySchema } from '@/lib/citizenAuth';
 
 export async function POST(request: Request) {
-  const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'Phone and 6-digit OTP are required' } }, { status: 400 });
+  if (process.env.NODE_ENV !== 'development') {
+    return NextResponse.json({ error: { message: 'Local OTP is disabled' } }, { status: 403 });
   }
-  const phone = normalizeIndianPhone(parsed.data.phone);
-  if (!phone) {
-    return NextResponse.json({ error: { code: 'INVALID_PHONE', message: 'Enter a valid Indian mobile number' } }, { status: 400 });
+  const { otp, ...identity } = await request.json().catch(() => null) ?? {};
+  const parsed = identitySchema.safeParse(identity);
+  if (!parsed.success || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
+    return NextResponse.json({ error: { message: 'Identifier and six-digit OTP required' } }, { status: 400 });
   }
-
-  let valid = false;
+  const { hash, masked } = parsed.data;
   try {
-    const citizen = await prisma.citizen.findUnique({ where: { phoneHash: hashPhone(phone) } });
-    if (citizen) {
-      const challenge = await prisma.citizenOtp.findFirst({
-        where: { citizenId: citizen.id, consumed: false, expiresAt: { gt: new Date() } },
-        orderBy: { createdAt: 'desc' },
-      });
-      if (challenge) {
-        valid = challenge.codeHash === hashOtp(parsed.data.otp);
-        if (valid) await prisma.citizenOtp.update({ where: { id: challenge.id }, data: { consumed: true } });
-      }
+    const active = {
+      citizen: { phoneHash: hash }, consumed: false,
+      expiresAt: { gt: new Date() }, attempts: { lt: 5 },
+    };
+    // Claim the challenge atomically so simultaneous verifies cannot both succeed.
+    const result = await prisma.citizenOtp.updateMany({
+      where: { ...active, codeHash: digest(hash + ':' + otp) }, data: { consumed: true },
+    });
+    if (!result.count) {
+      await prisma.citizenOtp.updateMany({ where: active, data: { attempts: { increment: 1 } } });
+      return NextResponse.json({ error: { message: 'Invalid or expired OTP' } }, { status: 401 });
     }
+    const user = { id: 'CITIZEN-' + hash.slice(0, 16), role: 'citizen' as const,
+      display_name: masked, department_id: '' };
+    const token = await createAuthToken({ ...user, phone_hash: hash }, CITIZEN_AUTH_TOKEN_TTL_SECONDS);
+    const response = NextResponse.json({ data: { user } });
+    response.cookies.set(AUTH_COOKIE_NAME, token, {
+      httpOnly: true, sameSite: 'lax', path: '/', maxAge: CITIZEN_AUTH_TOKEN_TTL_SECONDS,
+    });
+    return response;
   } catch {
-    // Database unavailable: use the local demo OTP challenge.
+    return NextResponse.json({ error: { message: 'Sign-in unavailable' } }, { status: 503 });
   }
-  if (!valid) {
-    valid = verifyDemoOtp(phone, parsed.data.otp);
-  }
-
-  console.log(`[DEMO OTP VERIFY] ${maskPhone(phone)}: supplied=${parsed.data.otp}, valid=${valid}`);
-
-  if (!valid) {
-    return NextResponse.json({ error: { code: 'INVALID_OTP', message: 'OTP is invalid or expired' } }, { status: 401 });
-  }
-
-  const token = await createAuthToken({
-    id: `CITIZEN-${hashPhone(phone).slice(0, 16).toUpperCase()}`,
-    display_name: maskPhone(phone),
-    role: 'citizen',
-    department_id: '',
-    phone_hash: hashPhone(phone),
-  }, CITIZEN_AUTH_TOKEN_TTL_SECONDS);
-  const response = NextResponse.json({
-    data: { user: { id: `CITIZEN-${hashPhone(phone).slice(0, 16).toUpperCase()}`, role: 'citizen', display_name: maskPhone(phone), phone } },
-  });
-  response.cookies.set(AUTH_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: CITIZEN_AUTH_TOKEN_TTL_SECONDS,
-  });
-  return response;
 }

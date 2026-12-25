@@ -44,7 +44,7 @@ export default function RequireRole({ allowedRoles, children }: RequireRoleProps
       ? 'Your current session is not a citizen account. Sign out or sign in with a Citizen credential to access the Citizen Dashboard.'
       : 'Your current session does not have permission for this console. Sign in with an Officer or Admin account to continue.'
     : isCitizenOnly
-      ? 'Sign in with your citizen mobile number and OTP to inspect your grievances, SLA deadlines, and closure confirmations.'
+      ? 'Sign in with your Aadhaar test number and OTP to inspect your grievances, SLA deadlines, and closure confirmations.'
       : 'This governance console is restricted to authorized municipal duty officers and nodal administrators. Sign in to inspect cases, clusters, and policy controls.';
 
   const ctaText = isCitizenOnly ? 'Sign In as Citizen' : 'Sign In as Officer / Admin';

@@ -1,3 +1,4 @@
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -136,12 +137,12 @@ export default function CaseDetailPage() {
     agentName: s.step,
     action: s.summary,
     status: s.status === 'gated' ? 'blocked' : 'completed',
-    durationMs: s.latency_ms,
+    durationMs: ENABLE_BACKEND_API ? undefined : s.latency_ms,
     outputLabel: s.actor,
   }));
 
-  const handleApprove = () => {
-    const updated = approveCase(
+  const handleApprove = async () => {
+    const updated = await approveCase(
       caseRow.grievance_id,
       actorId,
       'Routing, category, and priority verified by human officer.'
@@ -155,7 +156,7 @@ export default function CaseDetailPage() {
     }
   };
 
-  const handleOverride = (e: FormEvent) => {
+  const handleOverride = async (e: FormEvent) => {
     e.preventDefault();
     if (!overrideReason.trim()) {
       setActionBanner({
@@ -164,7 +165,7 @@ export default function CaseDetailPage() {
       });
       return;
     }
-    const updated = overrideCase(
+    const updated = await overrideCase(
       caseRow.grievance_id,
       {
         category_id: effectiveCatId,
@@ -187,9 +188,9 @@ export default function CaseDetailPage() {
     }
   };
 
-  const handleReassign = (e: FormEvent) => {
+  const handleReassign = async (e: FormEvent) => {
     e.preventDefault();
-    const updated = reassignCase(
+    const updated = await reassignCase(
       caseRow.grievance_id,
       effectiveReassignDeptId,
       effectiveReassignAssignee.trim() || undefined,
@@ -207,7 +208,7 @@ export default function CaseDetailPage() {
     }
   };
 
-  const handleResolve = (e: FormEvent) => {
+  const handleResolve = async (e: FormEvent) => {
     e.preventDefault();
     if (!resolutionText.trim()) {
       setActionBanner({
@@ -216,7 +217,7 @@ export default function CaseDetailPage() {
       });
       return;
     }
-    const updated = resolveCase(caseRow.grievance_id, resolutionText.trim(), actorId);
+    const updated = await resolveCase(caseRow.grievance_id, resolutionText.trim(), actorId);
     if (updated) {
       setResolutionText('');
       setRefreshTick((t) => t + 1);
@@ -364,6 +365,12 @@ export default function CaseDetailPage() {
                 <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
                   {caseRow.complaint_text}
                 </p>
+                {caseRow.attachments?.map(file => (
+                  <a className="block text-sm underline" key={file.id}
+                    href={'/api/officer/attachment?id=' + encodeURIComponent(file.id)} download>
+                    Download: {file.name}
+                  </a>
+                ))}
 
                 <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 text-xs">
                   <div>
@@ -401,20 +408,20 @@ export default function CaseDetailPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <MaskedField
                     label="Complainant"
-                    value={caseRow.citizen_name_masked || 'Citizen (Preview)'}
+                    value={caseRow.citizen_name_masked || 'Citizen'}
                     masked={caseRow.identity_hiding}
                     allowReveal={!caseRow.identity_hiding}
                   />
                   <MaskedField
                     label="Contact"
-                    value={caseRow.contact_masked || '******4812'}
+                    value={caseRow.contact_masked || 'Not provided'}
                     masked={caseRow.identity_hiding}
                     allowReveal={!caseRow.identity_hiding}
                     monospace
                   />
                   <MaskedField
                     label="Aadhaar Ref"
-                    value={caseRow.aadhaar_masked || 'XXXX-XXXX-8291'}
+                    value={caseRow.aadhaar_masked || 'Not shared'}
                     masked
                     allowReveal={false}
                     monospace
@@ -427,28 +434,28 @@ export default function CaseDetailPage() {
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-extrabold text-[#0B2545]">
-                      AI Triage & Explainability
+                      Routing & Review
                     </h2>
-                    <AiSuggestionLabel
+                    {!ENABLE_BACKEND_API && <AiSuggestionLabel
                       text="AI Suggestion (Advisory Only)"
                       detail="Human officer decides"
                       tone="info"
-                    />
+                    />}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                    <ConfidenceMeter
+                    {!ENABLE_BACKEND_API && <ConfidenceMeter
                       confidence={explainability.confidence_score}
                       label="AI Suggestion Confidence"
                       threshold={75}
-                    />
+                    />}
                     <div className="text-xs text-slate-700 space-y-1">
                       <p>
-                        <strong className="text-slate-900">AI Suggested Dept:</strong>{' '}
+                        <strong className="text-slate-900">Department:</strong>{' '}
                         {explainability.recommended_department_name}
                       </p>
                       <p>
-                        <strong className="text-slate-900">AI Suggested Priority:</strong>{' '}
+                        <strong className="text-slate-900">Priority:</strong>{' '}
                         {explainability.recommended_priority}
                       </p>
                     </div>
@@ -474,8 +481,8 @@ export default function CaseDetailPage() {
 
                   <AgentTimeline
                     steps={agentSteps}
-                    title="AI Triage Pipeline Steps"
-                    sampleNotice="Sample trace • AI outputs are advisory recommendations"
+                    title="Case history"
+                    sampleNotice="Recorded actions"
                   />
                 </section>
               )}
@@ -484,7 +491,7 @@ export default function CaseDetailPage() {
               {explainability && explainability.similar_cases.length > 0 && (
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
                   <h2 className="text-base font-extrabold text-[#0B2545]">
-                    Similar Historical Cases (Sample Evidence)
+                    Similar Cases
                   </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {explainability.similar_cases.map((sim) => (
@@ -531,9 +538,9 @@ export default function CaseDetailPage() {
             <aside aria-label="Officer action workbench" className="space-y-5">
               {/* 1. Quick Approve */}
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-                <h2 className="text-sm font-extrabold text-[#0B2545]">1. Verify AI Suggestion</h2>
+                <h2 className="text-sm font-extrabold text-[#0B2545]">1. Verify Routing</h2>
                 <p className="text-xs text-slate-600">
-                  Confirm the AI-recommended category, department, and priority to advance this case.
+                  Confirm the proposed category, department, and priority to advance this case.
                 </p>
                 <button
                   type="button"

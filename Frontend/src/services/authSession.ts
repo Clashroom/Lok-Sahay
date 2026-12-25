@@ -1,3 +1,4 @@
+import { api } from './api';
 import type { UserRole, UserSession } from '../types/domain';
 import { ENABLE_BACKEND_API } from '../config/siteConfig';
 
@@ -69,6 +70,7 @@ let memorySession: UserSession | null = null;
 const listeners = new Set<(session: UserSession | null) => void>();
 
 function readStoredSession(): UserSession | null {
+  if (ENABLE_BACKEND_API) return memorySession;
   if (memorySession) {
     return memorySession;
   }
@@ -91,7 +93,7 @@ function readStoredSession(): UserSession | null {
 function writeSession(next: UserSession | null): void {
   memorySession = next;
   try {
-    if (next) {
+    if (next && !ENABLE_BACKEND_API) {
       localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(next));
     } else {
       localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
@@ -117,6 +119,7 @@ export function loginAsCitizen(
     address_line?: string;
   }
 ): UserSession {
+  if (ENABLE_BACKEND_API) throw new Error('Preview sign-in disabled');
   const cleanTicket = ticketRef?.trim().toUpperCase() || undefined;
   const cleanLabel = mobileOrLabel?.trim() || cleanTicket || 'Citizen';
   const session: UserSession = {
@@ -140,6 +143,7 @@ export function loginAsOfficer(
   role: Extract<UserRole, 'officer' | 'admin'> = 'officer',
   departmentId?: string
 ): UserSession {
+  if (ENABLE_BACKEND_API) throw new Error('Preview sign-in disabled');
   const normalizedId = id.trim().toUpperCase() || 'OFF-NANDED-01';
   const matched = LOCAL_PREVIEW_ACCOUNTS.find(
     (acct) => acct.id.toUpperCase() === normalizedId
@@ -163,50 +167,52 @@ export function loginAsOfficer(
 }
 
 export async function syncBackendSession(): Promise<UserSession | null> {
-  if (!ENABLE_BACKEND_API) {
-    return readStoredSession();
-  }
+  if (!ENABLE_BACKEND_API) return readStoredSession();
+  type BackendUser = { id: string; role: UserRole; department_id: string; display_name: string };
   try {
-    const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
-    if (!response.ok) {
-      const current = readStoredSession();
-      if (current) writeSession(null);
-      return null;
-    }
-    const payload = await response.json() as {
-      data?: { user?: { id: string; role: 'citizen' | 'officer' | 'admin'; department_id?: string; display_name: string } | null };
+    const { user } = await api<{ user: BackendUser | null }>('auth/me');
+    const session = user && {
+      authenticated: true, role: user.role, user_id: user.id, display_name: user.display_name,
+      department_id: user.department_id, login_at: new Date().toISOString(), is_demo_session: false,
+      aadhaar_masked: user.display_name.startsWith('XXXX-XXXX-') ? user.display_name : undefined,
     };
-    const user = payload.data?.user;
-    if (!user) {
-      const current = readStoredSession();
-      if (current) writeSession(null);
-      return null;
+    if (memorySession?.user_id === session?.user_id && memorySession?.role === session?.role &&
+        memorySession?.display_name === session?.display_name && memorySession?.department_id === session?.department_id) {
+      return memorySession;
     }
-    if (user.role === 'citizen') {
-      const citizenSession: UserSession = {
-        authenticated: true,
-        role: 'citizen',
-        user_id: user.id,
-        display_name: user.display_name,
-        login_at: new Date().toISOString(),
-        is_demo_session: true,
-      };
-      writeSession(citizenSession);
-      return citizenSession;
-    }
-    return loginAsOfficer(user.id, user.role, user.department_id);
-  } catch {
-    return readStoredSession();
+    writeSession(session);
+    return session;
+  } catch (error) {
+    writeSession(null);
+    throw error;
   }
 }
 
+export async function requestOtp(aadhaar: string) {
+  await api('citizen/otp/request', { aadhaar });
+}
+
+export async function verifyOtp(aadhaar: string, otp: string) {
+  await api('citizen/otp/verify', { aadhaar, otp });
+  const session = await syncBackendSession();
+  if (session?.role !== 'citizen') throw new Error('Could not verify session');
+  return session;
+}
+
+if (ENABLE_BACKEND_API) {
+  window.addEventListener('session-expired', () => writeSession(null));
+  window.addEventListener('focus', () => {
+    void syncBackendSession().catch(() => { /* The failed check already cleared the session. */ });
+  });
+}
+
 export async function logout(): Promise<void> {
-  const current = readStoredSession();
-  if (ENABLE_BACKEND_API && current?.authenticated) {
+  if (ENABLE_BACKEND_API) {
     try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      await api('auth/logout', {});
     } catch {
-      // Clear the local session even if the API cannot be reached.
+      window.alert('Sign-out failed. Check the backend and try again.');
+      return;
     }
   }
   writeSession(null);

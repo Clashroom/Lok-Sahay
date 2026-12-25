@@ -105,6 +105,7 @@ export default function CitizenDashboardPage() {
       return;
     }
     let cancelled = false;
+    setBackendSyncStatus('loading');
     void fetch('/api/citizen/grievances', { credentials: 'same-origin' })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -117,7 +118,10 @@ export default function CitizenDashboardPage() {
         }
       })
       .catch(() => {
-        if (!cancelled) setBackendSyncStatus('error');
+        if (!cancelled) {
+          setBackendIds([]);
+          setBackendSyncStatus('error');
+        }
       });
     return () => {
       cancelled = true;
@@ -226,10 +230,10 @@ export default function CitizenDashboardPage() {
     const cat = getCategoryById(selectedCase.category_id);
     const dept = getDepartmentById(selectedCase.department_id);
     const locDept = getLocalizedDept(
-      selectedCase.department_id || dept?.department_name || '',
+      dept?.department_name || selectedCase.department_id || '',
       language,
     );
-    const role = cat?.default_assignee || selectedCase.assigned_officer || locDept;
+    const role = selectedCase.assigned_officer || cat?.default_assignee || locDept;
     const events = buildTrackerTimeline(selectedCase, locDept, role, trackerExtra);
     const metrics = computeTrackerCaseMetrics(selectedCase, events);
     return { cat, dept, locDept, role, metrics };
@@ -258,16 +262,16 @@ export default function CitizenDashboardPage() {
     return { text: cs.daysLeftLabel(m.daysRemaining), toneClass: 'text-slate-700' };
   };
 
-  const handleConfirmResolved = (id: string) => {
-    const updated = submitCitizenClosure(id, true);
+  const handleConfirmResolved = async (id: string) => {
+    const updated = await submitCitizenClosure(id, true);
     if (updated) {
       setStoreVersion((v) => v + 1);
       setReopenOpen(false);
     }
   };
 
-  const handleReopenSubmit = (id: string) => {
-    const updated = submitCitizenClosure(id, false, reopenReason.trim());
+  const handleReopenSubmit = async (id: string) => {
+    const updated = await submitCitizenClosure(id, false, reopenReason.trim());
     if (updated) {
       setStoreVersion((v) => v + 1);
       setReopenReason('');
@@ -275,8 +279,8 @@ export default function CitizenDashboardPage() {
     }
   };
 
-  const handleQuickRate = (id: string) => {
-    const updated = submitCitizenFeedback(id, ratingScore, '');
+  const handleQuickRate = async (id: string) => {
+    const updated = await submitCitizenFeedback(id, ratingScore, '');
     if (updated) {
       setStoreVersion((v) => v + 1);
       setRatingSavedId(id);
@@ -291,6 +295,12 @@ export default function CitizenDashboardPage() {
     const extractedPhone = parenMatch?.[2] ?? '';
     const cleanName = (parenMatch?.[1] ?? rawName) || cs.headingDefault;
 
+    if (ENABLE_BACKEND_API) {
+      const latest = workspaceCases[0];
+      return { name: cs.headingDefault, aadhaarMasked: session?.aadhaar_masked ?? '-',
+        mobileMasked: session?.mobile_masked ?? '-',
+        addressLine: latest ? [latest.broad_location_locality, latest.broad_location_taluka].join(', ') : '-' };
+    }
     const previewAcct =
       CITIZEN_PREVIEW_ACCOUNTS.find(
         (acct) =>
@@ -330,7 +340,7 @@ export default function CitizenDashboardPage() {
     { id: 'closed', label: cs.tabs.closed, count: kpis.closed },
   ];
 
-  const findingText =
+  const findingText = kpis.total === 0 ? cs.emptyTitle :
     kpis.needsAction > 0
       ? cs.actionFinding(kpis.needsAction)
       : kpis.active > 0
@@ -361,7 +371,7 @@ export default function CitizenDashboardPage() {
                   {citizenProfile.aadhaarMasked}
                 </span>
               </span>
-              <span aria-hidden="true" className="text-slate-400">
+              {citizenProfile.mobileMasked !== '-' && <><span aria-hidden="true" className="text-slate-400">
                 •
               </span>
               <span>
@@ -369,13 +379,13 @@ export default function CitizenDashboardPage() {
                 <span className="font-mono font-semibold text-slate-700 tabular-nums">
                   {citizenProfile.mobileMasked}
                 </span>
-              </span>
+              </span></>}
             </p>
 
-            <p className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+            {citizenProfile.addressLine !== '-' && <p className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
               <MapPin className="w-4 h-4 text-[#C2410C] shrink-0" aria-hidden="true" />
               <span>{citizenProfile.addressLine}</span>
-            </p>
+            </p>}
           </div>
 
           <div className="flex flex-col items-stretch sm:items-start md:items-end gap-2 w-full md:w-auto shrink-0">
@@ -584,7 +594,7 @@ export default function CitizenDashboardPage() {
                 {filteredCases.map((row) => {
                   const isSelected = selectedCase?.grievance_id === row.grievance_id;
                   const deptName = getLocalizedDept(
-                    row.department_id || getDepartmentById(row.department_id)?.department_name || '',
+                    getDepartmentById(row.department_id)?.department_name || row.department_id || '',
                     language,
                   );
                   const slaInfo = getSlaTag(row);

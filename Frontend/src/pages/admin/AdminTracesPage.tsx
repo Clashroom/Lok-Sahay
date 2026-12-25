@@ -1,3 +1,4 @@
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE } from '../../lib/motion';
@@ -19,23 +20,24 @@ import {
 } from '../../components/shared';
 import {
   getCaseExplainability,
-  getDemoScenarioIds,
+  getDemoScenarioIds, getHistoryCases,
   getEvalMetrics,
   getSeedMeta,
 } from '../../services/dataRepo';
 
 export default function AdminTracesPage() {
+  const records = useMemo(() => getHistoryCases(), []);
   const scenarios = useMemo(() => getDemoScenarioIds(), []);
   const evalMetrics = useMemo(() => getEvalMetrics(), []);
   const seedMeta = useMemo(() => getSeedMeta(), []);
 
-  const [selectedId, setSelectedId] = useState<string>(scenarios.sensitive);
-  const [searchInput, setSearchInput] = useState<string>(scenarios.sensitive);
+  const [selectedId, setSelectedId] = useState<string>(ENABLE_BACKEND_API ? records[0]?.grievance_id ?? '' : scenarios.sensitive);
+  const [searchInput, setSearchInput] = useState<string>(ENABLE_BACKEND_API ? records[0]?.grievance_id ?? '' : scenarios.sensitive);
   const prefersReduced = useReducedMotion();
 
   const explainability = useMemo(() => getCaseExplainability(selectedId), [selectedId]);
 
-  const scenarioButtons = [
+  const scenarioButtons = ENABLE_BACKEND_API ? records.map(r => ({ id: r.grievance_id, label: r.subcategory })) : [
     { id: scenarios.sensitive, label: 'Sensitive + Protected' },
     { id: scenarios.routine, label: 'Routine Water Supply' },
     { id: scenarios.duplicateCluster, label: 'Duplicate Cluster' },
@@ -50,7 +52,7 @@ export default function AdminTracesPage() {
       agentName: s.actor,
       action: s.step,
       status: s.status === 'gated' ? 'blocked' : 'completed',
-      durationMs: s.latency_ms,
+      durationMs: ENABLE_BACKEND_API ? undefined : s.latency_ms,
       rationale: s.summary,
       outputLabel: s.status === 'gated' ? 'Mandatory Human Review' : 'Completed',
     }));
@@ -67,8 +69,8 @@ export default function AdminTracesPage() {
   return (
     <RequireRole allowedRoles={['admin', 'officer']}>
       <OfficerLayout
-        title="AI Evaluation & Sample Traces"
-        subtitle="Synthetic evaluation benchmarks, policy safety compliance, and per-case advisory AI traces"
+        title="Case Evaluation & Workflow"
+        subtitle="Policy compliance and recorded case actions"
       >
         {/* Evaluation Metrics Grid — Numbers aligned to the right */}
         <section aria-label="Evaluation Metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -110,7 +112,7 @@ export default function AdminTracesPage() {
             />
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between gap-3">
+          {!ENABLE_BACKEND_API && <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
                 <p className="text-xs font-semibold text-slate-700">Category Accuracy</p>
@@ -127,7 +129,7 @@ export default function AdminTracesPage() {
               barClassName="bg-[#1D4ED8]"
               heightClassName="h-1.5"
             />
-          </div>
+          </div>}
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex items-center justify-between gap-3">
             <div className="min-w-0 space-y-0.5">
@@ -153,7 +155,7 @@ export default function AdminTracesPage() {
                 htmlFor="sample-scenario-select"
                 className="text-xs font-bold uppercase tracking-wide text-slate-600 mr-1"
               >
-                Sample Scenario:
+                Grievance:
               </label>
               <select
                 id="sample-scenario-select"
@@ -217,8 +219,8 @@ export default function AdminTracesPage() {
             >
               <EmptyState
                 title="Case trace not found"
-                description={`No synthetic or session grievance matched "${selectedId}". Try one of the sample scenario buttons above.`}
-                actionLabel="Load Sensitive Sample"
+                description="No matching grievance found."
+                actionLabel={ENABLE_BACKEND_API ? undefined : 'Load Sensitive Sample'}
                 onAction={() => {
                   setSelectedId(scenarios.sensitive);
                   setSearchInput(scenarios.sensitive);
@@ -245,7 +247,7 @@ export default function AdminTracesPage() {
                     <span className="font-mono text-sm font-extrabold text-[#0B2545]">
                       {explainability.grievance_id}
                     </span>
-                    <AiSuggestionLabel text="Sample Trace • AI suggestion" />
+                    {!ENABLE_BACKEND_API && <AiSuggestionLabel text="Sample Trace • AI suggestion" />}
                     <PolicyBadge
                       sensitive={explainability.policy_flags.sensitive}
                       identityHiding={explainability.policy_flags.identity_hiding}
@@ -264,16 +266,16 @@ export default function AdminTracesPage() {
                 </div>
 
                 <div className="w-full sm:w-56">
-                  <ConfidenceMeter
+                  {!ENABLE_BACKEND_API && <ConfidenceMeter
                     confidence={explainability.confidence_score}
                     label="Sample Classifier Confidence"
-                  />
+                  />}
                 </div>
               </div>
 
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
                 <p className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                  Advisory Rationale (Sample)
+                  Routing rationale
                 </p>
                 <p className="text-sm text-slate-800">{explainability.rationale}</p>
                 {explainability.matched_keywords.length > 0 && (
@@ -295,8 +297,8 @@ export default function AdminTracesPage() {
             {/* Agent Timeline */}
             <AgentTimeline
               steps={timelineSteps}
-              title="Sample Agent Pipeline Trace"
-              sampleNotice="Sample trace • AI outputs are advisory recommendations only"
+              title="Case history"
+              sampleNotice="Recorded actions"
               defaultExpanded
             />
 
@@ -304,17 +306,17 @@ export default function AdminTracesPage() {
             <section aria-label="Sample Historical Evidence" className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-extrabold text-[#0B2545]">
-                  Supporting Historical Precedents (Sample Evidence)
+                  Similar cases
                 </h3>
                 <span className="text-xs text-slate-600">
-                  Retrieved from synthetic history • Supporting evidence only
+                  Based on category and keyword overlap
                 </span>
               </div>
 
               {explainability.similar_cases.length === 0 ? (
                 <EmptyState
                   title="No similar historical precedents"
-                  description="No matching synthetic history rows exceeded the similarity threshold for this case."
+                  description="No matching grievances exceeded the similarity threshold for this case."
                 />
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -345,7 +347,7 @@ export default function AdminTracesPage() {
             className="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-700"
           >
             <span>
-              <strong>Seed Pack:</strong> {seedMeta.counts.categories} categories •{' '}
+              <strong>Data source:</strong> {seedMeta.counts.categories} categories •{' '}
               {seedMeta.counts.departments} departments • {seedMeta.counts.history} history rows •{' '}
               {seedMeta.counts.talukas} talukas
             </span>
@@ -362,7 +364,7 @@ export default function AdminTracesPage() {
             <InformationCircleIcon className="w-5 h-5 text-[#0B2545] shrink-0 mt-0.5" aria-hidden="true" />
             <div className="text-xs sm:text-sm text-[#0B2545] space-y-1">
               <p className="font-bold">
-                Synthetic Evaluation & Sample Traces • Advisory Recommendations Only
+                Case data source
               </p>
               <p className="text-slate-700">{evalMetrics.data_origin_note}</p>
             </div>

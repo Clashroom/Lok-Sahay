@@ -139,6 +139,7 @@ function readInitialDraft(initialLang: Language): { state: IntakeDraftState; res
           state: {
             ...base,
             ...parsed,
+            otpVerified: false, contactPhone: '',
             mode: parsed.mode === 'form' ? 'form' : 'chat',
             taluka: parsed.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
             attachmentNames: Array.isArray(parsed.attachmentNames) ? parsed.attachmentNames : [],
@@ -304,7 +305,7 @@ export function useIntakeDraft(appLanguage: Language) {
   const persistDraftNow = useCallback(
     (showToast = true) => {
       try {
-        localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify(state));
+        localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify({ ...state, otpVerified: false, contactPhone: '' }));
       } catch {
         // Ignore storage quota errors
       }
