@@ -1,10 +1,10 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
@@ -14,8 +14,9 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  preview: { proxy: {} },
   server: {
-    proxy: {
+    proxy: (loadEnv(mode, process.cwd()).VITE_APP_MODE ?? 'local') === 'local' ? {
       '/api': {
         // Match the backend launcher's IPv4 binding even when localhost prefers ::1.
         target: 'http://127.0.0.1:3001',
@@ -27,6 +28,6 @@ export default defineConfig({
           });
         },
       },
-    },
+    } : undefined,
   },
-})
+}))

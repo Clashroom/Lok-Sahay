@@ -1,3 +1,4 @@
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -91,11 +92,11 @@ export default function ReviewQueuePage() {
     };
   }, [allCases]);
 
-  const handleApprove = (row: HistoryCaseRow) => {
-    const updated = approveCase(
+  const handleApprove = async (row: HistoryCaseRow) => {
+    const updated = await approveCase(
       row.grievance_id,
       actorId,
-      'AI routing suggestion verified and approved by officer from Review Queue.'
+      'Routing suggestion verified and approved by officer from Review Queue.'
     );
     if (updated) {
       setSelectedIds((prev) => {
@@ -124,15 +125,15 @@ export default function ReviewQueuePage() {
     });
   };
 
-  const handleBatchApprove = () => {
+  const handleBatchApprove = async () => {
     if (selectedIds.size === 0) return;
     let approvedCount = 0;
     let lastId: string | undefined;
     for (const id of selectedIds) {
-      const updated = approveCase(
+      const updated = await approveCase(
         id,
         actorId,
-        'Batch-approved AI routing from Officer Review Queue.'
+        'Batch-approved routing from Officer Review Queue.'
       );
       if (updated) {
         approvedCount += 1;
@@ -149,8 +150,8 @@ export default function ReviewQueuePage() {
     }
   };
 
-  const handleReassignSubmit = (row: HistoryCaseRow) => {
-    const updated = reassignCase(row.grievance_id, reassignDeptId, undefined, actorId);
+  const handleReassignSubmit = async (row: HistoryCaseRow) => {
+    const updated = await reassignCase(row.grievance_id, reassignDeptId, undefined, actorId);
     if (updated) {
       setReassignTargetId(null);
       setRefreshTick((t) => t + 1);
@@ -173,7 +174,7 @@ export default function ReviewQueuePage() {
     <RequireRole allowedRoles={['officer', 'admin']}>
       <OfficerLayout
         title="Human-in-the-Loop Review Queue"
-        subtitle="Verify AI routing suggestions, handle sensitive/protected grievances, and triage reopened cases"
+        subtitle="Verify routing suggestions, handle sensitive/protected grievances, and triage reopened cases"
       >
         <div className="space-y-5">
           {/* Live feedback banner */}
@@ -372,7 +373,7 @@ export default function ReviewQueuePage() {
 
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                           <span>
-                            <strong className="text-slate-800">AI Suggested Category:</strong>{' '}
+                            <strong className="text-slate-800">Category:</strong>{' '}
                             {row.category} — {row.subcategory}
                           </span>
                           <span>
@@ -387,12 +388,12 @@ export default function ReviewQueuePage() {
                       </div>
 
                       <div className="w-full lg:w-64 shrink-0 space-y-3">
-                        <ConfidenceMeter
+                        {!ENABLE_BACKEND_API && <ConfidenceMeter
                           confidence={confidence}
                           label="AI Suggestion Confidence"
                           threshold={75}
                           compact
-                        />
+                        />}
                         <SlaProgress
                           slaHours={row.sla_days * 24}
                           createdIso={row.submission_date}
@@ -460,7 +461,7 @@ export default function ReviewQueuePage() {
                       <span className="text-xs text-slate-600">
                         {isProtected
                           ? 'Protected case: requires human officer inspection & manual resolution'
-                          : 'AI routing recommendation ready for officer sign-off'}
+                          : 'Routing recommendation ready for officer sign-off'}
                       </span>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -470,7 +471,7 @@ export default function ReviewQueuePage() {
                           className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors"
                         >
                           <CheckCircleIcon className="w-4 h-4" aria-hidden="true" />
-                          Approve AI Routing
+                          Approve Routing
                         </button>
                         <button
                           type="button"

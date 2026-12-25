@@ -1,0 +1,84 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { prisma } from '@/lib/db';
+import { caseView, failure, recordEvent, session } from '@/lib/portal';
+
+export async function GET(request: NextRequest) {
+  const user = await session(request);
+  if (!user || user.role === 'citizen') return failure('Staff session required', 403);
+  try {
+    const [rows, events] = await prisma.$transaction([
+      prisma.grievance.findMany({ orderBy: { submittedAt: 'desc' },
+        include: { attachments: { select: { id: true, name: true } } } }),
+      prisma.portalEvent.findMany({ orderBy: { timestamp: 'desc' } }),
+    ]);
+    const grievances = await Promise.all(rows.map(async row => ({ ...await caseView(row), attachments: row.attachments })));
+    const byId = new Map(grievances.map(row => [row.grievance_id, row]));
+    const groups = new Map<string, typeof grievances>();
+    for (const row of grievances) {
+      if (!row.incident_id) continue;
+      const members = groups.get(row.incident_id) ?? [];
+      members.push(row);
+      groups.set(row.incident_id, members);
+    }
+    const incidents = Array.from(groups, ([id, members]) => {
+      const first = members[0];
+      const confirmation = events.find(e => e.target === id && e.action === 'CONFIRM_INCIDENT');
+      return {
+        incident_id: id, title: first.subcategory + ' - ' + first.broad_location_locality,
+        category_id: first.category_id, category: first.category, subcategory: first.subcategory,
+        department_id: first.department_id, taluka: first.broad_location_taluka,
+        locality: first.broad_location_locality, priority: first.priority, sla_days: first.sla_days,
+        member_ids: members.map(m => m.grievance_id), created_at: members[members.length - 1].submission_date,
+        summary: members.length + ' linked reports', confirmed_by: confirmation?.actor,
+        status: members.every(m => ['Resolved', 'Closed'].includes(m.status)) ? 'Resolved'
+          : confirmation ? 'Confirmed Incident' : 'Unconfirmed Cluster',
+      };
+    });
+    const audit = user.role === 'admin' ? events.map(event => {
+      const row = byId.get(event.target);
+      return {
+        audit_id: event.id, timestamp: event.timestamp, actor_id: event.actor, actor_role: event.role,
+        action: event.action, target_id: event.target, target_type: event.kind,
+        category_id: row?.category_id, department_id: row?.department_id,
+        sensitive_flag: !!(row?.sensitive || row?.identity_hiding), details_summary: event.detail,
+      };
+    }) : [];
+    return NextResponse.json({ data: { grievances, incidents, audit } });
+  } catch {
+    return failure('Could not load staff workspace');
+  }
+}
+
+const schema = z.object({
+  action: z.enum(['CONFIRM_INCIDENT', 'SPLIT_INCIDENT', 'MERGE_INCIDENT']),
+  id: z.string().min(1), target: z.string().optional(),
+});
+
+export async function PATCH(request: NextRequest) {
+  const user = await session(request);
+  if (!user || user.role === 'citizen') return failure('Staff session required', 403);
+  const parsed = schema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return failure('Invalid incident action', 400);
+  const { id, target, action } = parsed.data;
+  try {
+    return await prisma.$transaction(async tx => {
+      await tx.$executeRaw`LOCK TABLE "grievances" IN SHARE ROW EXCLUSIVE MODE`;
+      const members = await tx.grievance.findMany({ where: { incidentId: id } });
+      if (!members.length) return failure('Incident not found', 404);
+      if (action === 'SPLIT_INCIDENT') {
+        if (!target || !members.some(m => m.id === target)) return failure('Invalid member', 400);
+        await tx.grievance.update({ where: { id: target }, data: { incidentId: null } });
+      } else if (action === 'MERGE_INCIDENT') {
+        if (!target || target === id || !await tx.grievance.count({ where: { incidentId: target } })) {
+          return failure('Invalid merge target', 400);
+        }
+        await tx.grievance.updateMany({ where: { incidentId: id }, data: { incidentId: target } });
+      }
+      await recordEvent(tx, user.id, user.role, action, id, action + ' ' + (target ?? id), 'incident');
+      return NextResponse.json({ data: { saved: true } });
+    });
+  } catch {
+    return failure('Incident update failed');
+  }
+}

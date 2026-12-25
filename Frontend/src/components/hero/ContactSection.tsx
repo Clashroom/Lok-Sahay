@@ -1,3 +1,5 @@
+import { api } from '../../services/api';
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useState, type FormEvent } from 'react';
 import {
   Check,
@@ -39,7 +41,9 @@ export default function ContactSection() {
     window.setTimeout(() => setCopiedEmail(false), 1800);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const [reference, setReference] = useState('');
+  const [pending, setPending] = useState(false);
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const nextErrors: { name?: string; phone?: string } = {};
     const cleanName = name.trim();
@@ -69,6 +73,18 @@ export default function ContactSection() {
     }
 
     setErrors({});
+    if (ENABLE_BACKEND_API) {
+      setPending(true);
+      try {
+        const result = await api<{ id: string }>('callbacks', { name: cleanName, phone: digits, topic });
+        setReference(result.id);
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : 'Request failed');
+        return;
+      } finally {
+        setPending(false);
+      }
+    }
     setSubmitted(true);
     setName('');
     setPhone('');
@@ -267,7 +283,7 @@ export default function ContactSection() {
               </div>
 
               <Button
-                type="submit"
+                type="submit" disabled={pending}
                 className="w-full h-11 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white font-semibold shadow-xs transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
               >
                 {cs.submitBtn}
@@ -286,7 +302,7 @@ export default function ContactSection() {
                   className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 flex items-center gap-2 text-xs font-semibold text-emerald-900"
                 >
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <span>{cs.successMessage}</span>
+                  <span>{reference ? cs.successMessage.replace('LOKSAHAY-HD', reference) : cs.successMessage}</span>
                 </motion.div>
               )}
             </AnimatePresence>

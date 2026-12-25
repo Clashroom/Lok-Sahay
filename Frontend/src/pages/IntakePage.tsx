@@ -1,4 +1,5 @@
-﻿import {
+import { api } from '../services/api';
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -65,7 +66,7 @@ import {
   type UrgencyLevel,
 } from '../services/grievanceStore';
 import type { CategoryMasterRow } from '../types/domain';
-import { loginAsCitizen } from '../services/authSession';
+import { getSession, subscribeSession, loginAsCitizen, requestOtp, verifyOtp } from '../services/authSession';
 
 interface StepErrors {
   description?: string;
@@ -126,7 +127,7 @@ function formatTimeStamp(): string {
   }
 }
 
-const ENABLE_THREE_STEP_FORM = false;
+const ENABLE_THREE_STEP_FORM = true;
 
 export default function IntakePage() {
   const { language, t } = useApp();
@@ -229,6 +230,7 @@ export default function IntakePage() {
   const [demoOtp, setDemoOtp] = useState<string | null>(null);
 
   // Validation, attachments & demo panel
+  const attachedFiles = useRef(new Map<string, File>());
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [stepErrors, setStepErrors] = useState<StepErrors>({});
   const [showDemoPanel, setShowDemoPanel] = useState(false);
@@ -253,11 +255,6 @@ export default function IntakePage() {
       (pos) => {
         const lat = pos.coords.latitude.toFixed(4);
         const lng = pos.coords.longitude.toFixed(4);
-        const fallbackTaluka = talukas[0] || '';
-        const fallbackLocality = localities[0] || '';
-
-        if (!state.taluka && fallbackTaluka) setTaluka(fallbackTaluka);
-        if (!state.locality && fallbackLocality) setLocality(fallbackLocality);
         setLandmark(`GPS Detected (${lat}, ${lng})`);
         setStepErrors((errs) => ({ ...errs, taluka: undefined, locality: undefined }));
         setGeoDetecting(false);
@@ -279,7 +276,7 @@ export default function IntakePage() {
 
   // Submission Success Modal
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
-  const [submittedRecord, setSubmittedRecord] = useState<GrievanceRecord | null>(null);
+  const [submittedRecord, setSubmittedRecord] = useState<Pick<GrievanceRecord, 'id' | 'district' | 'urgency'> | null>(null);
   const [submittedCategoryRow, setSubmittedCategoryRow] = useState<CategoryMasterRow | undefined>(
     undefined
   );
@@ -417,6 +414,7 @@ export default function IntakePage() {
     setChatVoiceOpen(false);
     setCategorySearch('');
     setStepErrors({});
+    attachedFiles.current.clear();
     setAttachmentError(null);
     setIsRecording(false);
     setMicUnavailable(false);
@@ -564,6 +562,7 @@ export default function IntakePage() {
     setCopiedTranscript(false);
     voiceAppendedToDescRef.current = null;
     try {
+      if (!ENABLE_BACKEND_API) throw new Error('Voice transcription requires the local backend.');
       const formData = new FormData();
       const ext = blob.type.includes('wav')
         ? 'wav'
@@ -710,6 +709,10 @@ export default function IntakePage() {
         mediaStreamRef.current = null;
 
         const hasRealAudio = audioChunksRef.current.length > 0;
+        if (!hasRealAudio && ENABLE_BACKEND_API) {
+          setAsrError('No audio captured. Please try recording again.');
+          return;
+        }
         const blob = hasRealAudio
           ? new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' })
           : createSimulatedWavBlob(1.2);
@@ -794,6 +797,7 @@ export default function IntakePage() {
     chatThinkTimerRef.current = setTimeout(async () => {
       let replyText = '';
       try {
+        if (!ENABLE_BACKEND_API) throw new Error('Chat requires the local backend.');
         const response = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...(intakeSession && { 'X-Session-Id': intakeSession }) },
@@ -923,6 +927,7 @@ export default function IntakePage() {
       if (file.size > INTAKE_LIMITS.maxAttachmentBytes) {
         hasOversized = true;
       } else {
+        attachedFiles.current.set(file.name, file);
         validNames.push(file.name);
       }
     });
@@ -935,31 +940,57 @@ export default function IntakePage() {
   };
 
   const handleRemoveAttachment = (nameToRemove: string) => {
+    attachedFiles.current.delete(nameToRemove);
     setAttachmentNames((prev) => prev.filter((name) => name !== nameToRemove));
   };
 
-  // Mock Aadhaar OTP Verification
-  const handleSendDemoOtp = async () => {
+  const [session, setSession] = useState(getSession);
+  const [otpPending, setOtpPending] = useState(false);
+  const saving = useRef(false);
+  useEffect(() => subscribeSession(setSession), []);
+  const verified = ENABLE_BACKEND_API ? session?.role === 'citizen' : state.otpVerified;
+  const identifier = ENABLE_BACKEND_API && verified ? session?.display_name ?? '' : state.contactPhone;
+
+  const handleSendOtp = async () => {
     const clean = state.contactPhone.replace(/\D/g, '');
     if (clean.length !== 12) {
       setOtpError(p2.otpInvalidPhoneError);
       return;
     }
     setOtpError(null);
-    setDemoOtp('123456');
-    setOtpSent(true);
+    setOtpPending(true);
+    try {
+      if (ENABLE_BACKEND_API) await requestOtp(clean);
+      else setDemoOtp('123456');
+      setOtpInput('');
+      setOtpSent(true);
+    } catch (error) {
+      setOtpError(error instanceof Error ? error.message : 'OTP request failed');
+    } finally {
+      setOtpPending(false);
+    }
   };
 
-  const handleVerifyDemoOtp = async () => {
-    const cleanOtp = otpInput.replace(/\D/g, '');
-    if (cleanOtp.length < 4 || cleanOtp.length > 6) {
-      setOtpError(p2.otpCodeLabel);
-      return;
-    }
+  const handleVerifyOtp = async () => {
+    const cleanOtp = otpInput.trim();
+    if (!/^\d{6}$/.test(cleanOtp)) { setOtpError('Enter a six-digit OTP'); return; }
+    setOtpPending(true);
     setOtpError(null);
-    loginAsCitizen(undefined, state.contactPhone.replace(/\D/g, ''));
-    setOtpVerified(true);
-    setDemoOtp(null);
+    try {
+      const digits = state.contactPhone.replace(/\D/g, '');
+      if (ENABLE_BACKEND_API) await verifyOtp(digits, cleanOtp);
+      else {
+        if (cleanOtp !== demoOtp) throw new Error('Invalid preview OTP');
+        loginAsCitizen(undefined, 'XXXX-XXXX-' + digits.slice(-4));
+        setOtpVerified(true);
+      }
+      setDemoOtp(null);
+      setOtpInput('');
+    } catch (error) {
+      setOtpError(error instanceof Error ? error.message : 'Verification failed');
+    } finally {
+      setOtpPending(false);
+    }
   };
 
   // Form Step Validation
@@ -1035,10 +1066,10 @@ export default function IntakePage() {
       errs.confirm = t.intake.validation.confirmRequiredError;
     }
     if (
-      INTAKE_FEATURE_FLAGS.REQUIRE_OTP &&
+      (ENABLE_BACKEND_API || INTAKE_FEATURE_FLAGS.REQUIRE_OTP) &&
       !state.anonymous &&
       !selectedCategory?.identity_hiding &&
-      !state.otpVerified
+      !verified
     ) {
       errs.otp = p2.otpRequiredError;
     }
@@ -1060,57 +1091,58 @@ export default function IntakePage() {
     const slaDays = selectedCategory?.sla_days ?? 3;
     const urgencyLevel: UrgencyLevel = priorityToUrgency(state.priority);
 
-    let created = submitGrievance({
-      description: state.description,
-      district: state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
-      ward: state.locality,
-      landmark: state.landmark,
-      category: state.categoryId,
-      urgency: urgencyLevel,
-      slaHours: slaDays * 24,
-      slaText: `${slaDays} ${p2.slaUnitDays}`,
-      language: state.detectedLanguage || language,
-      anonymous: isProtected,
-      attachmentNames: state.attachmentNames,
-    });
-
-    if (ENABLE_BACKEND_API && state.otpVerified && !isProtected) {
+    if (saving.current) return;
+    let created: Pick<GrievanceRecord, 'id' | 'district' | 'urgency'>;
+    if (ENABLE_BACKEND_API) {
+      saving.current = true;
       try {
-        const cleanDigits = state.contactPhone.replace(/\D/g, '');
-        const response = await fetch('/api/grievances', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            description: state.description,
-            categoryId: state.categoryId,
-            taluka: state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
-            locality: state.locality,
-            landmark: state.landmark,
-            language: state.detectedLanguage || language,
-            ...(cleanDigits.length === 10 ? { phone: cleanDigits } : {}),
-            protectedFiling: false,
-          }),
-        });
-        const payload = await response.json() as { data?: { grievance?: { id: string } } };
-        if (response.ok && payload.data?.grievance?.id) {
-          created = { ...created, id: payload.data.grievance.id };
+        const district = state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA;
+        const form = new FormData();
+        for (const name of state.attachmentNames) {
+          const file = attachedFiles.current.get(name);
+          if (!file) throw new Error('Please reselect or remove the draft attachment: ' + name);
+          form.append('files', file);
         }
-      } catch {
-        // The local preview remains available if the database API is unreachable.
+        form.append('details', JSON.stringify({
+          description: state.description, categoryId: state.categoryId, taluka: district,
+          locality: state.locality, landmark: state.landmark, priority: state.priority,
+          language: state.detectedLanguage || language, protectedFiling: isProtected,
+        }));
+        const { grievance } = await api<{ grievance: { id: string } }>('grievances', form);
+        created = { id: grievance.id, district, urgency: urgencyLevel };
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : 'Submission failed. Please retry.');
+        return;
+      } finally {
+        saving.current = false;
       }
-    }
+    } else {
+      created = submitGrievance({
+        description: state.description,
+        district: state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
+        ward: state.locality,
+        landmark: state.landmark,
+        category: state.categoryId,
+        urgency: urgencyLevel,
+        slaHours: slaDays * 24,
+        slaText: `${slaDays} ${p2.slaUnitDays}`,
+        language: state.detectedLanguage || language,
+        anonymous: isProtected,
+        attachmentNames: state.attachmentNames,
+      });
 
-    appendAuditLog({
-      actor_id: isProtected ? 'PROTECTED_CITIZEN' : 'CITIZEN_PORTAL',
-      actor_role: 'citizen',
-      action: 'INTAKE_SUBMIT',
-      target_id: created.id,
-      target_type: 'case',
-      category_id: selectedCategory?.category_id,
-      department_id: selectedCategory?.responsible_department_id,
-      sensitive_flag: Boolean(selectedCategory?.sensitive) || isProtected,
-      details_summary: `Submitted ${selectedCategory?.category_id ?? state.categoryId} (${state.taluka} / ${state.locality}) via ${state.mode} mode.`,
-    });
+      appendAuditLog({
+        actor_id: isProtected ? 'PROTECTED_CITIZEN' : 'CITIZEN_PORTAL',
+        actor_role: 'citizen',
+        action: 'INTAKE_SUBMIT',
+        target_id: created.id,
+        target_type: 'case',
+        category_id: selectedCategory?.category_id,
+        department_id: selectedCategory?.responsible_department_id,
+        sensitive_flag: Boolean(selectedCategory?.sensitive) || isProtected,
+        details_summary: `Submitted ${selectedCategory?.category_id ?? state.categoryId} (${state.taluka} / ${state.locality}) via ${state.mode} mode.`,
+      });
+    }
 
     clearPersistedDraft();
     setSubmittedCategoryRow(selectedCategory);
@@ -1280,13 +1312,13 @@ export default function IntakePage() {
               </p>
             </div>
           </div>
-          <button
+          {!ENABLE_BACKEND_API && <button
             type="button"
             onClick={handleInsertDemoVoice}
             className="min-h-[44px] px-4 py-2 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold transition-colors"
           >
             {t.intake.voice.insertDemoVoiceBtn}
-          </button>
+          </button>}
         </div>
       )}
 
@@ -1594,7 +1626,7 @@ export default function IntakePage() {
             htmlFor={`${idPrefix}-cat-search`}
             className="block text-xs sm:text-sm font-bold text-slate-800"
           >
-            {p2.categorySearchLabel}
+            {p2.categorySearchLabel.replace(/30|[\u0969][\u0966]/, String(categories.length))}
           </label>
           <div className="relative">
             <MagnifyingGlassIcon
@@ -1776,8 +1808,8 @@ export default function IntakePage() {
     );
   };
 
-  // Optional Mock Contact OTP Preview Block
-  const renderOptionalOtpSection = (idPrefix: string) => {
+  // Standard filings use the verified session. Protected filings are unlinked.
+  const renderOtpSection = (idPrefix: string) => {
     const isProtected = Boolean(state.anonymous || selectedCategory?.identity_hiding);
 
     if (isProtected) {
@@ -1792,14 +1824,14 @@ export default function IntakePage() {
     return (
       <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-3">
         <div>
-          <span className="text-xs sm:text-sm font-bold text-[#0B2545]">{p2.otpSectionTitle}</span>
+          <span className="text-xs sm:text-sm font-bold text-[#0B2545]">{ENABLE_BACKEND_API ? 'Aadhaar OTP (local test)' : p2.otpSectionTitle}</span>
         </div>
 
-        {state.otpVerified ? (
+        {verified ? (
           <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-emerald-800">
             <CheckCircleGovIcon className="w-4 h-4 text-emerald-700 shrink-0" />
             <span>
-              {p2.otpVerifiedBadge} • XXXX-XXXX-{state.contactPhone.replace(/\D/g, '').slice(-4)}
+              {p2.otpVerifiedBadge} • XXXX-XXXX-{identifier.slice(-4)}
             </span>
           </div>
         ) : (
@@ -1819,6 +1851,8 @@ export default function IntakePage() {
                     const digits = e.target.value.replace(/\D/g, '').slice(0, 12);
                     const formatted = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
                     setContactPhone(formatted);
+                    setOtpSent(false);
+                    setOtpInput('');
                     setOtpError(null);
                   }}
                   placeholder={p2.otpPhonePlaceholder}
@@ -1827,7 +1861,7 @@ export default function IntakePage() {
               </div>
               <button
                 type="button"
-                onClick={handleSendDemoOtp}
+                disabled={otpPending} onClick={handleSendOtp}
                 className="min-h-[44px] px-4 py-2 rounded-xl border border-[#0B2545] bg-white hover:bg-slate-100 text-xs font-bold text-[#0B2545] whitespace-nowrap"
               >
                 {p2.otpSendBtn}
@@ -1847,7 +1881,7 @@ export default function IntakePage() {
                   <div className="flex flex-col sm:flex-row gap-2.5">
                     <div className="flex-1">
                       <label htmlFor={`${idPrefix}-otp-code`} className="sr-only">
-                        {p2.otpCodeLabel}
+                        {ENABLE_BACKEND_API ? '6-digit OTP' : p2.otpCodeLabel}
                       </label>
                       <input
                         id={`${idPrefix}-otp-code`}
@@ -1859,13 +1893,13 @@ export default function IntakePage() {
                           setOtpInput(e.target.value);
                           setOtpError(null);
                         }}
-                        placeholder={p2.otpCodeLabel}
+                        placeholder={ENABLE_BACKEND_API ? '6-digit OTP' : p2.otpCodeLabel}
                         className="w-full min-h-[44px] bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545]"
                       />
                     </div>
                     <button
                       type="button"
-                      onClick={handleVerifyDemoOtp}
+                      disabled={otpPending} onClick={handleVerifyOtp}
                       className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
                     >
                       {p2.otpVerifyBtn}
@@ -1894,7 +1928,7 @@ export default function IntakePage() {
             {demoOtp && (
               <p className="text-xs font-bold text-[#0B2545]">OTP: {demoOtp}</p>
             )}
-            <p className="text-xs text-slate-600">{p2.otpDemoHint}</p>
+            <p className="text-xs text-slate-600">{ENABLE_BACKEND_API ? 'Use a fictional Aadhaar. Check the backend terminal for your test OTP.' : p2.otpDemoHint}</p>
           </div>
         )}
       </div>
@@ -2984,7 +3018,7 @@ export default function IntakePage() {
                           </div>
                         </div>
 
-                        {renderOptionalOtpSection('form')}
+                        {renderOtpSection('form')}
 
                         <div className="space-y-2">
                           <label
@@ -3133,7 +3167,7 @@ export default function IntakePage() {
                   </div>
 
                   {/* Optional Contact Verification */}
-                  {renderOptionalOtpSection('chat')}
+                  {renderOtpSection('chat')}
                 </div>
 
                 {/* Declaration + Save Draft / Submit Actions (Right Column) */}
@@ -3279,7 +3313,7 @@ export default function IntakePage() {
             <p>{t.intake.sidebar.privacyNote}</p>
           </div>
 
-          {!(demoUnlockedByUrl || showDemoPanel) && (
+          {!ENABLE_BACKEND_API && !(demoUnlockedByUrl || showDemoPanel) && (
             <button
               type="button"
               onClick={() => setShowDemoPanel(true)}
@@ -3291,7 +3325,7 @@ export default function IntakePage() {
         </div>
 
         <AnimatePresence initial={false}>
-          {(demoUnlockedByUrl || showDemoPanel) && (
+          {!ENABLE_BACKEND_API && (demoUnlockedByUrl || showDemoPanel) && (
             <motion.div
               key="intake-sample-scenarios"
               initial={prefersReduced ? false : { opacity: 0, height: 0, y: 8 }}
@@ -3355,8 +3389,8 @@ export default function IntakePage() {
         anonymous={state.anonymous}
         attachmentNames={state.attachmentNames}
         urgencyLabel={urgencyInfo.label}
-        contactPhone={state.contactPhone}
-        otpVerified={state.otpVerified}
+        contactPhone={identifier}
+        otpVerified={verified}
       />
 
       {/* ========================================================

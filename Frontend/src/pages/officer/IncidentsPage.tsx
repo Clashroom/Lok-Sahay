@@ -76,26 +76,26 @@ export default function IncidentsPage() {
     );
   }, [incidents, selectedIncident]);
 
-  const handleConfirmCluster = (incidentId: string) => {
-    const updated = confirmIncidentGroup(incidentId, actorId);
+  const handleConfirmCluster = async (incidentId: string) => {
+    const updated = await confirmIncidentGroup(incidentId, actorId);
     if (updated) {
       setRefreshTick((t) => t + 1);
       setFeedback(`Confirmed incident cluster ${updated.incident_id} (${updated.member_ids.length} linked grievances).`);
     }
   };
 
-  const handleSplitMember = (incidentId: string, grievanceId: string) => {
-    const updated = splitIncidentMember(incidentId, grievanceId, actorId);
+  const handleSplitMember = async (incidentId: string, grievanceId: string) => {
+    const updated = await splitIncidentMember(incidentId, grievanceId, actorId);
     if (updated) {
       setRefreshTick((t) => t + 1);
       setFeedback(`Split ${grievanceId} out of cluster ${incidentId} into standalone triage.`);
     }
   };
 
-  const handleMerge = (sourceId: string) => {
+  const handleMerge = async (sourceId: string) => {
     const target = mergeTargetId || mergeCandidates[0]?.incident_id;
     if (!target) return;
-    const updated = mergeIncidentGroups(sourceId, target, actorId);
+    const updated = await mergeIncidentGroups(sourceId, target, actorId);
     if (updated) {
       setRefreshTick((t) => t + 1);
       setMergeTargetId('');

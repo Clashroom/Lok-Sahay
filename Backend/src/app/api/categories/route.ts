@@ -10,7 +10,7 @@ export async function GET() {
       subcategory: row.subcategory,
       responsible_department_id: row.responsible_department_id,
       responsible_department: row.responsible_department,
-      default_assignee: row.default_assignee,
+      default_assignee: row.default_assignee.replace(/\s*\(Demo\)/gi, ''),
       sla_days: Number(row.sla_days),
       sensitive: parseCsvBoolean(row.sensitive),
       identity_hiding: parseCsvBoolean(row.identity_hiding),

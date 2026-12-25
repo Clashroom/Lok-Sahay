@@ -6,7 +6,7 @@ export async function GET(request: NextRequest) {
   if (!token) return NextResponse.json({ data: { user: null } });
 
   try {
-    const user = await verifyAuthToken(token);
+    const { phone_hash: _hash, ...user } = await verifyAuthToken(token);
     return NextResponse.json({ data: { user } });
   } catch {
     return NextResponse.json({ data: { user: null } });

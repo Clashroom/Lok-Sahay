@@ -25,7 +25,7 @@ interface AuthTokenPayload extends JWTPayload {
 
 export function getAuthSecret(): Uint8Array {
   const secret = process.env.AUTH_JWT_SECRET;
-  if (!secret || secret.length < 32) {
+  if (!secret || secret.length < 32 || secret.startsWith('replace-with-')) {
     throw new Error('AUTH_JWT_SECRET must contain at least 32 characters');
   }
   return new TextEncoder().encode(secret);
@@ -49,7 +49,7 @@ export async function createAuthToken(
 }
 
 export async function verifyAuthToken(token: string): Promise<AuthUser> {
-  const { payload } = await jwtVerify(token, getAuthSecret(), { algorithms: ['HS256'] });
+  const { payload } = await jwtVerify(token, getAuthSecret(), { algorithms: ['HS256'], requiredClaims: ['exp', 'iat', 'sub'] });
   const claims = payload as AuthTokenPayload;
   if (
     typeof claims.sub !== 'string'

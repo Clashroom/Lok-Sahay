@@ -1,3 +1,5 @@
+import { ENABLE_BACKEND_API } from '../config/siteConfig';
+import { api } from './api';
 import aggregatesJson from '../data/seed/aggregates.json';
 import categoriesJson from '../data/seed/categories.json';
 import departmentsJson from '../data/seed/departments.json';
@@ -69,7 +71,7 @@ const CATEGORIES: CategoryMasterRow[] = (categoriesJson as CategoryMasterRow[]).
 const DEPARTMENTS: DepartmentDirectoryRow[] = departmentsJson as DepartmentDirectoryRow[];
 const RAW_HISTORY: HistoryCaseRow[] = historyJson as HistoryCaseRow[];
 const SEED_META: SeedMeta = metaJson as SeedMeta;
-const SEED_LOCATIONS = locationsJson as {
+let SEED_LOCATIONS = locationsJson as {
   talukas: string[];
   localitiesByTaluka: Record<string, string[]>;
 };
@@ -94,6 +96,66 @@ const DEPARTMENT_BY_ID = new Map<string, DepartmentDirectoryRow>(
   DEPARTMENTS.map((d) => [d.department_id, d])
 );
 
+interface Workspace {
+  grievances: HistoryCaseRow[];
+  incidents?: IncidentGroup[];
+  audit?: AuditLogEntry[];
+}
+
+let workspace: Workspace = { grievances: [] };
+
+export async function loadDirectory() {
+  const [categories, departments, locations] = await Promise.all([
+    api<CategoryMasterRow[]>('categories'),
+    api<DepartmentDirectoryRow[]>('departments'),
+    api<typeof SEED_LOCATIONS>('locations'),
+  ]);
+  CATEGORIES.splice(0, CATEGORIES.length, ...categories);
+  DEPARTMENTS.splice(0, DEPARTMENTS.length, ...departments);
+  SEED_LOCATIONS = locations;
+  CATEGORY_BY_ID.clear();
+  DEPARTMENT_BY_ID.clear();
+  categories.forEach(c => CATEGORY_BY_ID.set(c.category_id, c));
+  departments.forEach(d => DEPARTMENT_BY_ID.set(d.department_id, d));
+}
+
+export function clearWorkspace() {
+  workspace = { grievances: [] };
+}
+
+export async function loadWorkspace(path: string, signal?: AbortSignal) {
+  const data = await api<Workspace>(path);
+  if (!signal?.aborted) workspace = data;
+}
+
+async function caseAction(id: string, action: string, fields = {}) {
+  const current = workspace;
+  try {
+    const { grievance } = await api<{ grievance: HistoryCaseRow }>('grievances/action', { id, action, ...fields });
+    if (current !== workspace) return null;
+    workspace.grievances = workspace.grievances.map(row => row.grievance_id === id ? { ...grievance, attachments: row.attachments } : row);
+    return grievance;
+  } catch (error) {
+    window.alert(error instanceof Error ? error.message : 'Update failed');
+    return null;
+  }
+}
+
+async function incidentAction(action: string, id: string, target?: string) {
+  const current = workspace;
+  const original = getIncidentById(id);
+  try {
+    await api('officer/workspace', { action, id, target }, 'PATCH');
+    const next = await api<Workspace>('officer/workspace');
+    if (current !== workspace) return null;
+    workspace = next;
+    return getIncidentById(action === 'MERGE_INCIDENT' ? target! : id) ?? original;
+  } catch (error) {
+    window.alert(error instanceof Error ? error.message : 'Incident update failed');
+    return null;
+  }
+}
+
 const LEGACY_CATEGORY_MAP: Record<string, string> = {
   'Water Supply': 'C003',
   'Roads & Potholes': 'C001',
@@ -114,6 +176,7 @@ export const DEMO_SCENARIO_IDS: DemoScenarioIds = {
 };
 
 function createDemoScenarioCases(): HistoryCaseRow[] {
+  if (ENABLE_BACKEND_API) return [];
   const today = getTodayIso();
   const dMinus1 = addDaysToIso(today, -1);
   const dMinus2 = addDaysToIso(today, -2);
@@ -560,6 +623,7 @@ function hashId(value: string): number {
 }
 
 function readIncidents(): IncidentGroup[] {
+  if (ENABLE_BACKEND_API) return workspace.incidents ?? [];
   if (memoryIncidents) return memoryIncidents;
   const defaults = createDefaultIncidents();
   try {
@@ -594,6 +658,7 @@ function writeIncidents(next: IncidentGroup[]): void {
 }
 
 function readAuditLog(): AuditLogEntry[] {
+  if (ENABLE_BACKEND_API) return workspace.audit ?? [];
   if (memoryAuditLog) return memoryAuditLog;
   try {
     const raw = localStorage.getItem(AUDIT_STORAGE_KEY);
@@ -680,6 +745,7 @@ function mapLegacyGrievanceToHistoryRow(rec: GrievanceRecord): HistoryCaseRow {
 }
 
 function buildUnifiedCases(): HistoryCaseRow[] {
+  if (ENABLE_BACKEND_API) return [...workspace.grievances];
   const overrides = readOverrides();
   const incidents = readIncidents();
 
@@ -751,7 +817,20 @@ export function getDepartmentById(departmentId: string): DepartmentDirectoryRow 
 }
 
 export function getSeedMeta(): SeedMeta {
-  return SEED_META;
+  if (!ENABLE_BACKEND_API) return SEED_META;
+  const policyAnomalies = workspace.grievances
+    .filter(r => r.sensitive && r.ai_auto_closed)
+    .map(r => ({ grievance_id: r.grievance_id, category_id: r.category_id, reason: 'Sensitive auto-closure' }));
+  return {
+    generatedAt: new Date().toISOString(), sourceDir: 'API',
+    counts: { categories: CATEGORIES.length, departments: DEPARTMENTS.length,
+      history: workspace.grievances.length, talukas: SEED_LOCATIONS.talukas.length,
+      localities: Object.values(SEED_LOCATIONS.localitiesByTaluka).flat().length },
+    dateRange: { minSubmissionDate: workspace.grievances.at(-1)?.submission_date ?? '',
+      maxSubmissionDate: workspace.grievances[0]?.submission_date ?? '' },
+    statusCounts: {}, priorityCounts: {}, talukas: SEED_LOCATIONS.talukas,
+    policyAnomalies, policyAnomalyCount: policyAnomalies.length,
+  };
 }
 
 export function getDemoScenarioIds(): DemoScenarioIds {
@@ -917,10 +996,11 @@ export function getAuditLog(): AuditLogEntry[] {
   return readAuditLog();
 }
 
-export function confirmIncidentGroup(
+export async function confirmIncidentGroup(
   incidentId: string,
   actor = 'OFF-NANDED-01'
-): IncidentGroup | null {
+): Promise<IncidentGroup | null> {
+  if (ENABLE_BACKEND_API) return incidentAction('CONFIRM_INCIDENT', incidentId);
   const incidents = readIncidents();
   const idx = incidents.findIndex(
     (inc) => inc.incident_id.toUpperCase() === incidentId.trim().toUpperCase()
@@ -951,11 +1031,12 @@ export function confirmIncidentGroup(
   return updated;
 }
 
-export function splitIncidentMember(
+export async function splitIncidentMember(
   incidentId: string,
   grievanceId: string,
   actor = 'OFF-NANDED-01'
-): IncidentGroup | null {
+): Promise<IncidentGroup | null> {
+  if (ENABLE_BACKEND_API) return incidentAction('SPLIT_INCIDENT', incidentId, grievanceId);
   const incidents = readIncidents();
   const idx = incidents.findIndex(
     (inc) => inc.incident_id.toUpperCase() === incidentId.trim().toUpperCase()
@@ -1000,11 +1081,12 @@ export function splitIncidentMember(
   return updated;
 }
 
-export function mergeIncidentGroups(
+export async function mergeIncidentGroups(
   sourceIncidentId: string,
   targetIncidentId: string,
   actor = 'OFF-NANDED-01'
-): IncidentGroup | null {
+): Promise<IncidentGroup | null> {
+  if (ENABLE_BACKEND_API) return incidentAction('MERGE_INCIDENT', sourceIncidentId, targetIncidentId);
   if (sourceIncidentId.toUpperCase() === targetIncidentId.toUpperCase()) return null;
   const incidents = readIncidents();
   const srcIdx = incidents.findIndex(
@@ -1077,11 +1159,12 @@ function saveCasePatch(
   return { ...existing, ...patch };
 }
 
-export function approveCase(
+export async function approveCase(
   id: string,
   actor = 'OFF-NANDED-01',
   note = 'Routing and priority approved by officer.'
-): HistoryCaseRow | null {
+): Promise<HistoryCaseRow | null> {
+  if (ENABLE_BACKEND_API) return caseAction(id, 'APPROVE_ROUTING', { note });
   const current = getCaseById(id);
   if (!current) return null;
 
@@ -1123,7 +1206,7 @@ export function approveCase(
   return updated;
 }
 
-export function overrideCase(
+export async function overrideCase(
   id: string,
   patch: {
     category_id?: string;
@@ -1132,7 +1215,8 @@ export function overrideCase(
     reason: string;
   },
   actor = 'OFF-NANDED-01'
-): HistoryCaseRow | null {
+): Promise<HistoryCaseRow | null> {
+  if (ENABLE_BACKEND_API) return caseAction(id, 'OVERRIDE_CLASSIFICATION', patch);
   const current = getCaseById(id);
   if (!current) return null;
 
@@ -1187,11 +1271,12 @@ export function overrideCase(
   return updated;
 }
 
-export function resolveCase(
+export async function resolveCase(
   id: string,
   resolutionText: string,
   actor = 'OFF-NANDED-01'
-): HistoryCaseRow | null {
+): Promise<HistoryCaseRow | null> {
+  if (ENABLE_BACKEND_API) return caseAction(id, 'RESOLVE_CASE', { resolutionText });
   const current = getCaseById(id);
   if (!current) return null;
 
@@ -1241,12 +1326,13 @@ export function resolveCase(
   return updated;
 }
 
-export function reassignCase(
+export async function reassignCase(
   id: string,
   departmentId: string,
   assignee?: string,
   actor = 'OFF-NANDED-01'
-): HistoryCaseRow | null {
+): Promise<HistoryCaseRow | null> {
+  if (ENABLE_BACKEND_API) return caseAction(id, 'REASSIGN_DEPT', { department_id: departmentId, assignee });
   const current = getCaseById(id);
   if (!current) return null;
 
@@ -1289,11 +1375,12 @@ export function reassignCase(
   return updated;
 }
 
-export function submitCitizenClosure(
+export async function submitCitizenClosure(
   id: string,
   resolved: boolean,
   comment?: string
-): HistoryCaseRow | null {
+): Promise<HistoryCaseRow | null> {
+  if (ENABLE_BACKEND_API) return caseAction(id, resolved ? 'CITIZEN_CONFIRM_CLOSURE' : 'CITIZEN_REOPEN_CASE', { comment });
   const current = getCaseById(id);
   if (!current) return null;
 
@@ -1384,11 +1471,12 @@ export function submitCitizenClosure(
 /**
  * Persists a 1-10 citizen satisfaction rating for eligible (Resolved or Closed) grievances.
  */
-export function submitCitizenFeedback(
+export async function submitCitizenFeedback(
   id: string,
   score: number,
   comment?: string
-): HistoryCaseRow | null {
+): Promise<HistoryCaseRow | null> {
+  if (ENABLE_BACKEND_API) return caseAction(id, 'CITIZEN_FEEDBACK', { score, comment });
   const current = getCaseById(id);
   if (!current) return null;
   if (current.status !== 'Resolved' && current.status !== 'Closed') {
@@ -1502,7 +1590,7 @@ export function getAlerts(): {
   slaAlerts.sort((a, b) => (hashId(a.grievance_id) % 997) - (hashId(b.grievance_id) % 997));
 
   const hotspotMap = new Map<string, HotspotItem>();
-  for (const seedHotspot of SEED_AGGREGATES.hotspots) {
+  for (const seedHotspot of ENABLE_BACKEND_API ? [] : SEED_AGGREGATES.hotspots) {
     const k = `${seedHotspot.taluka}::${seedHotspot.locality}::${seedHotspot.category_id}`;
     hotspotMap.set(k, { ...seedHotspot });
   }
@@ -1542,7 +1630,7 @@ export function getAlerts(): {
   );
 
   const recurrenceMap = new Map<string, RecurrenceItem>();
-  for (const seedRec of SEED_AGGREGATES.recurrences) {
+  for (const seedRec of ENABLE_BACKEND_API ? [] : SEED_AGGREGATES.recurrences) {
     const k = `${seedRec.taluka}::${seedRec.locality}::${seedRec.category_id}`;
     recurrenceMap.set(k, {
       ...seedRec,
@@ -1606,7 +1694,7 @@ export function getCaseExplainability(id: string): ExplainabilityData | null {
     category_id: row.category_id,
     category: row.category,
     subcategory: row.subcategory,
-    confidence_score: row.ai_confidence ?? (sensitive ? 0.96 : 0.91),
+    confidence_score: row.ai_confidence ?? (ENABLE_BACKEND_API ? 0 : sensitive ? 0.96 : 0.91),
     recommended_department_id: row.department_id,
     recommended_department_name: dept?.department_name ?? catRule?.responsible_department ?? row.department_id,
     recommended_priority: row.priority,
@@ -1623,7 +1711,9 @@ export function getCaseExplainability(id: string): ExplainabilityData | null {
           ? 'Mandatory Human Review enforced; auto-closure blocked.'
           : 'Recommended department routing & SLA priority.'
       }`,
-    agent_steps: [
+    agent_steps: ENABLE_BACKEND_API ? (row.timeline_events ?? []).map(event => ({
+      step: event.title, actor: event.actor, summary: event.detail, status: 'done' as const, latency_ms: 0,
+    })) : [
       {
         step: '1. Multilingual Intake & PII Scrubbing',
         actor: 'Intake Agent',
@@ -1663,7 +1753,7 @@ export function getCaseExplainability(id: string): ExplainabilityData | null {
       category_id: sim.category_id,
       subcategory: sim.subcategory,
       status: sim.status,
-      resolution_text: sim.resolution_text || 'Pending resolution in synthetic history.',
+      resolution_text: sim.resolution_text || 'Pending resolution.',
       broad_location_taluka: sim.broad_location_taluka,
     })),
   };
@@ -1672,9 +1762,15 @@ export function getCaseExplainability(id: string): ExplainabilityData | null {
 export function getEvalMetrics(): EvaluationMetrics {
   const all = buildUnifiedCases();
   const incidents = readIncidents();
-  const base = SEED_AGGREGATES.evalBaselines;
-  const seedIds = new Set(RAW_HISTORY.map((r) => r.grievance_id.toUpperCase()));
-  const extraLive = all.filter((r) => !seedIds.has(r.grievance_id.toUpperCase()));
+  const done = all.filter(r => r.resolution_date);
+  const elapsed = (r: HistoryCaseRow) => (Date.parse(r.resolution_date!) - Date.parse(r.submission_date)) / 86400000;
+  const base = ENABLE_BACKEND_API ? {
+    totalCases: 0, openCases: 0, resolvedOrClosed: 0, sensitiveCases: 0, sensitiveAiAutoClosedCount: 0,
+    avgResolutionDays: done.length ? Math.round(done.reduce((sum, row) => sum + elapsed(row), 0) / done.length) : 0,
+    slaWithinTargetPct: done.length ? Math.round(100 * done.filter(r => elapsed(r) <= r.sla_days).length / done.length) : 0,
+  } : SEED_AGGREGATES.evalBaselines;
+  const seedIds = new Set(ENABLE_BACKEND_API ? [] : RAW_HISTORY.map((r) => r.grievance_id.toUpperCase()));
+  const extraLive = ENABLE_BACKEND_API ? all : all.filter((r) => !seedIds.has(r.grievance_id.toUpperCase()));
 
   const isOpenStatus = (status: CaseStatus) =>
     status === 'Submitted' ||
@@ -1704,9 +1800,9 @@ export function getEvalMetrics(): EvaluationMetrics {
     active_incidents_count: incidents.filter(
       (i) => i.status !== 'Split' && i.status !== 'Resolved'
     ).length,
-    category_accuracy_demo_pct: 94.2,
-    priority_precision_demo_pct: 91.8,
-    data_origin_note:
+    category_accuracy_demo_pct: ENABLE_BACKEND_API ? 0 : 94.2,
+    priority_precision_demo_pct: ENABLE_BACKEND_API ? 0 : 91.8,
+    data_origin_note: ENABLE_BACKEND_API ? 'Portal database' :
       'Aggregated from Nanded civic records + active session scenarios (Policy SLA values).',
   };
 }

@@ -118,7 +118,7 @@ export default function OfficerLayout({
   ];
   const adminNav: NavItem[] = [
     { label: ol.nav.policyViewer, to: '/admin/policy', icon: ShieldCheckIcon },
-    { label: ol.nav.auditLog, to: '/admin/audit', icon: ClipboardDocumentListIcon },
+    ...(getSession()?.role === 'admin' ? [{ label: ol.nav.auditLog, to: '/admin/audit', icon: ClipboardDocumentListIcon }] : []),
     { label: ol.nav.evalTraces, to: '/admin/traces', icon: ChartBarIcon },
   ];
   const [session, setSession] = useState<UserSession | null>(() => getSession());
@@ -357,7 +357,7 @@ export default function OfficerLayout({
 
           {!sidebarCollapsed && (
             <div className="mt-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs text-slate-600">
-              <p className="font-bold text-[#0B2545]">Local Preview Console</p>
+              <p className="font-bold text-[#0B2545]">Staff Console</p>
               <p className="leading-relaxed">
                 Loaded from Nanded civic dataset • SLA policy active
               </p>

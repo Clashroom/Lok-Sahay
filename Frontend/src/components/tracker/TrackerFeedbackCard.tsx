@@ -12,7 +12,7 @@ export interface TrackerFeedbackCardProps {
   record: HistoryCaseRow;
   language: Language;
   extra: TrackerExtendedStrings;
-  onSubmitFeedback: (score: number, comment: string) => boolean;
+  onSubmitFeedback: (score: number, comment: string) => Promise<boolean>;
 }
 
 function getRatingSentiment(score: number, labels: [string, string, string, string]): {
@@ -164,8 +164,8 @@ export default function TrackerFeedbackCard({
     setSubmitting(true);
     setStatusMsg(null);
 
-    window.setTimeout(() => {
-      const ok = onSubmitFeedback(score, comment);
+    window.setTimeout(async () => {
+      const ok = await onSubmitFeedback(score, comment);
       setSubmitting(false);
       if (ok) {
         setStatusMsg({ type: 'success', text: extra.feedbackSuccessMsg });

@@ -1,3 +1,4 @@
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -68,7 +69,7 @@ export default function OfficerDashboardPage() {
   const od = officerTranslations[language].dashboard;
 
   const [demoDialogOpen, setDemoDialogOpen] = useState(
-    () => searchParams.get('demo') === '1'
+    () => !ENABLE_BACKEND_API && searchParams.get('demo') === '1'
   );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
@@ -184,6 +185,9 @@ export default function OfficerDashboardPage() {
     return filteredCases.slice(start, start + PAGE_SIZE);
   }, [filteredCases, safePage]);
 
+  const reviewCount = allCases.filter(c => c.status !== 'Closed' && c.status !== 'Resolved' &&
+    (c.sensitive || c.identity_hiding || (c.ai_confidence ?? 1) < 0.75 ||
+      ['Received', 'Submitted', 'Reopened'].includes(c.status))).length;
   const sensitiveOpenCount = useMemo(
     () =>
       allCases.filter(
@@ -329,7 +333,7 @@ export default function OfficerDashboardPage() {
               to="/officer/review"
               className="min-h-[40px] inline-flex items-center gap-2 px-4 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs sm:text-sm font-semibold transition-colors"
             >
-              <span>{od.reviewQueueBtn} ({sensitiveOpenCount})</span>
+              <span>{od.reviewQueueBtn} ({reviewCount})</span>
             </Link>
             <Link
               to="/officer/alerts"
@@ -420,7 +424,7 @@ export default function OfficerDashboardPage() {
                     {atRiskSlaCount}
                   </span>
                   <span className="text-xs text-slate-500 truncate">
-                    {metrics.sla_within_target_pct}% {od.kpiOnTargetSuffix}
+                    {metrics.resolved_or_closed ? metrics.sla_within_target_pct + '%' : '-'} {od.kpiOnTargetSuffix}
                   </span>
                 </div>
               </div>
@@ -623,14 +627,14 @@ export default function OfficerDashboardPage() {
                 </div>
 
                 {/* Demo Scenarios Dialog Button */}
-                <button
+                {!ENABLE_BACKEND_API && <button
                   type="button"
                   onClick={() => setDemoDialogOpen(true)}
                   className="h-10 inline-flex items-center gap-2 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-[#0B2545] transition-colors cursor-pointer"
                 >
                   <FlaskConical className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
                   <span>{od.demoScenariosBtn}</span>
-                </button>
+                </button>}
               </div>
 
               {/* Right: Count summary */}

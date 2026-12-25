@@ -407,6 +407,18 @@ export function buildTrackerTimeline(
     channelNote: extra.portalNotificationNote,
   });
 
+  if (record.data_origin === 'PORTAL') {
+    const events = [...baseEvents, ...(record.timeline_events ?? [])];
+    if (!record.timeline_events?.length && record.status !== 'Received') {
+      events.push({ id: 'current', timestamp: '', actor: deptName, title: record.status,
+        detail: roleName, status: record.status === 'Closed' ? 'completed' : 'active' });
+    } else if (record.status !== 'Closed') {
+      events.push({ id: 'current', timestamp: '', actor: deptName, title: record.status,
+        detail: record.status === 'Resolved' ? record.resolution_text : roleName, status: 'active' });
+    }
+    return events;
+  }
+
   baseEvents.push({
     id: 'base-assigned',
     timestamp: record.submission_date,

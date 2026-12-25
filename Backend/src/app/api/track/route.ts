@@ -1,23 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '../../../lib/db';
+import { prisma } from '@/lib/db';
+import { caseView, failure, session } from '@/lib/portal';
 
 export async function GET(request: NextRequest) {
   const id = request.nextUrl.searchParams.get('id')?.trim().toUpperCase();
-  if (!id) {
-    return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'Ticket ID is required' } }, { status: 400 });
-  }
-
+  if (!id) return failure('Ticket ID required', 400);
   try {
-    const grievance = await prisma.grievance.findUnique({
-      where: { id },
-      select: { id: true, status: true, priority: true, taluka: true, locality: true, submittedAt: true, dueAt: true, categoryId: true, identityHiding: true, sensitive: true },
-    });
-    if (!grievance) {
-      return NextResponse.json({ error: { code: 'NOT_FOUND', message: 'Grievance not found' } }, { status: 404 });
-    }
-
-    return NextResponse.json({ data: { grievance } });
+    const row = await prisma.grievance.findUnique({ where: { id } });
+    if (!row) return failure('Grievance not found', 404);
+    const user = await session(request);
+    const owner = !!row.phoneHash && user?.role === 'citizen' && user.phone_hash === row.phoneHash;
+    return NextResponse.json({ data: { grievance: await caseView(row, owner), owner } });
   } catch {
-    return NextResponse.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Tracker is unavailable' } }, { status: 503 });
+    return failure('Tracker unavailable');
   }
 }

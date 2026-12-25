@@ -1,3 +1,4 @@
+import { getCategories, getDepartments, getTalukas } from '../../services/dataRepo';
 import { useEffect, useRef, useState } from 'react';
 import { animate, motion, useInView, useReducedMotion } from 'motion/react';
 import { useApp } from '../../context/AppContext';
@@ -36,6 +37,7 @@ function RollingMetricNumber({ target, replaySignal }: { target: number; replayS
 export default function CivicMetricsBand() {
   const { t } = useApp();
   const { hero } = t;
+  const counts = [getTalukas().length, getDepartments().length, getCategories().length];
   const prefersReduced = useReducedMotion();
   const [hoverReplays, setHoverReplays] = useState<Record<number, number>>({});
 
@@ -66,7 +68,7 @@ export default function CivicMetricsBand() {
           >
             <div className="flex items-baseline justify-center gap-2">
               <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B2545]">
-                <RollingMetricNumber target={metric.value} replaySignal={hoverReplays[idx] ?? 0} />
+                <RollingMetricNumber target={counts[idx] ?? metric.value} replaySignal={hoverReplays[idx] ?? 0} />
               </span>
               <span className="h-1.5 w-1.5 rounded-full bg-[#C2410C]" aria-hidden="true" />
             </div>

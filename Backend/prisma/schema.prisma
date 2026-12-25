@@ -44,6 +44,7 @@ model CitizenOtp {
   citizenId String
   codeHash  String
   expiresAt DateTime
+  attempts  Int      @default(0)
   consumed  Boolean  @default(false)
   createdAt DateTime @default(now())
 
@@ -133,6 +134,8 @@ model Grievance {
   sensitive          Boolean
   identityHiding     Boolean
   protectedFiling    Boolean
+  attachments        Attachment[]
+  workflow           Json            @default("{}")
   trackingCodeHash   String?
   phoneHash           String?
   complainantId      String?
@@ -143,5 +146,40 @@ model Grievance {
   gateOutcome        GateOutcome?
   gateReason         String?
 
+  @@index([phoneHash])
   @@map("grievances")
+}
+
+model PortalEvent {
+  id        String   @id @default(cuid())
+  timestamp DateTime @default(now())
+  actor     String
+  role      String
+  action    String
+  target    String
+  kind      String
+  detail    String
+
+  @@map("portal_events")
+}
+
+model Attachment {
+  id          String @id @default(cuid())
+  grievanceId String
+  name        String
+  content     Bytes
+  grievance   Grievance @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+
+  @@index([grievanceId])
+  @@map("attachments")
+}
+
+model Callback {
+  id        String @id @default(cuid())
+  createdAt DateTime @default(now())
+  name      String
+  phone     String
+  topic     String
+
+  @@map("callbacks")
 }

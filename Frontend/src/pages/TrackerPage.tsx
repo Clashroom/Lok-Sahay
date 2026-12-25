@@ -1,3 +1,6 @@
+import { ENABLE_BACKEND_API } from '../config/siteConfig';
+import { api, ApiError } from '../services/api';
+import { subscribeSession } from '../services/authSession';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -49,11 +52,34 @@ function TrackerContent({
     trimmedQueryParam ?? ''
   );
   const [emptySubmitted, setEmptySubmitted] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState(ENABLE_BACKEND_API && !!trimmedQueryParam);
   const [storeVersion, setStoreVersion] = useState<number>(0);
+
+  const [ticket, setTicket] = useState<{ grievance: HistoryCaseRow; owner: boolean } | null>(null);
+  const [lookupError, setLookupError] = useState('');
+  useEffect(() => {
+    if (!ENABLE_BACKEND_API || !trimmedQueryParam) return;
+    let active = true;
+    api<NonNullable<typeof ticket>>('track?id=' + encodeURIComponent(trimmedQueryParam))
+      .then(result => {
+        if (active) { setTicket(result); setLookupError(''); }
+      })
+      .catch(error => {
+        if (!active) return;
+        setTicket(null);
+        setLookupError(error instanceof ApiError && error.status === 404 ? '' : 'Tracker unavailable. Please retry.');
+      })
+      .finally(() => { if (active) setIsLoading(false); });
+    return () => { active = false; };
+  }, [trimmedQueryParam, storeVersion]);
+  useEffect(() => subscribeSession(() => {
+    setTicket(null);
+    setStoreVersion(v => v + 1);
+  }), []);
 
   const quickChips = useMemo<HistoryCaseRow[]>(() => {
     void storeVersion;
+    if (ENABLE_BACKEND_API) return [];
     const demoIds = getDemoScenarioIds();
     const seen = new Set<string>();
     const list: HistoryCaseRow[] = [];
@@ -99,8 +125,8 @@ function TrackerContent({
     if (emptySubmitted || !trimmedQueryParam) {
       return null;
     }
-    return getCaseById(trimmedQueryParam);
-  }, [emptySubmitted, trimmedQueryParam, storeVersion]);
+    return ENABLE_BACKEND_API ? ticket?.grievance ?? null : getCaseById(trimmedQueryParam);
+  }, [emptySubmitted, trimmedQueryParam, storeVersion, ticket]);
 
   // Refetch open ticket state on window focus and every 30 seconds
   useEffect(() => {
@@ -117,7 +143,7 @@ function TrackerContent({
   }, [activeRecord]);
 
   const notFoundQuery =
-    !emptySubmitted && trimmedQueryParam && !activeRecord
+    !lookupError && !emptySubmitted && trimmedQueryParam && !activeRecord
       ? trimmedQueryParam.toUpperCase()
       : null;
 
@@ -142,6 +168,13 @@ function TrackerContent({
     setEmptySubmitted(false);
     setSearchInput(normalized);
 
+    if (ENABLE_BACKEND_API) {
+      setIsLoading(true);
+      if (trimmedQueryParam === normalized) setStoreVersion(v => v + 1);
+      else onNavigateTicket(normalized);
+      return;
+    }
+
     // Validate before animating: wrong tracking IDs stay in place without triggering the 2-column expansion.
     const matchedRecord = getCaseById(normalized);
     if (!matchedRecord) {
@@ -158,6 +191,7 @@ function TrackerContent({
 
   const handleResetToSample = () => {
     setEmptySubmitted(false);
+    if (ENABLE_BACKEND_API) { onNavigateTicket(''); return; }
     setSearchInput(TRACKER_SETTINGS.defaultShowcaseId);
     triggerTicketLoad(() => {
       setStoreVersion((v) => v + 1);
@@ -174,25 +208,25 @@ function TrackerContent({
     });
   };
 
-  const handleConfirmClosure = () => {
+  const handleConfirmClosure = async () => {
     if (!activeRecord) return;
-    const updated = submitCitizenClosure(activeRecord.grievance_id, true);
+    const updated = await submitCitizenClosure(activeRecord.grievance_id, true);
     if (updated) {
       setStoreVersion((v) => v + 1);
     }
   };
 
-  const handleReopenTicket = (reason: string) => {
+  const handleReopenTicket = async (reason: string) => {
     if (!activeRecord) return;
-    const updated = submitCitizenClosure(activeRecord.grievance_id, false, reason);
+    const updated = await submitCitizenClosure(activeRecord.grievance_id, false, reason);
     if (updated) {
       setStoreVersion((v) => v + 1);
     }
   };
 
-  const handleSubmitFeedback = (score: number, comment: string): boolean => {
+  const handleSubmitFeedback = async (score: number, comment: string): Promise<boolean> => {
     if (!activeRecord) return false;
-    const updated = submitCitizenFeedback(activeRecord.grievance_id, score, comment);
+    const updated = await submitCitizenFeedback(activeRecord.grievance_id, score, comment);
     if (updated) {
       setStoreVersion((v) => v + 1);
       return true;
@@ -225,11 +259,11 @@ function TrackerContent({
   );
 
   const localizedDepartment = activeRecord
-    ? getLocalizedDept(activeRecord.department_id || deptRow?.department_name || '', language)
+    ? getLocalizedDept(deptRow?.department_name || activeRecord.department_id || '', language)
     : '';
 
   const assignedUnitRole =
-    categoryRow?.default_assignee || activeRecord?.assigned_officer || localizedDepartment;
+    activeRecord?.assigned_officer || categoryRow?.default_assignee || localizedDepartment;
 
   const localizedUrgency = activeRecord
     ? t.intake.urgencyOptions[priorityToUrgencyKey(activeRecord.priority)]?.label ||
@@ -247,6 +281,7 @@ function TrackerContent({
       id="main-content"
       className="w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-10 xl:px-12 py-5 sm:py-8 space-y-5 sm:space-y-6 flex-1"
     >
+      {lookupError && <p role="alert">{lookupError}</p>}
       {/* Two-Column Skeleton Layout with smooth idle-to-selected morph */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start">
         {/* Left Column: Grievance Summary, Assigned Unit, Grievant Info */}
@@ -317,6 +352,7 @@ function TrackerContent({
             metrics={metrics}
             language={language}
             extra={extra}
+            owner={!ENABLE_BACKEND_API || !!ticket?.owner}
             onConfirmClosure={handleConfirmClosure}
             onReopenTicket={handleReopenTicket}
             labels={{
@@ -355,13 +391,13 @@ function TrackerContent({
                   transition={{ ...CIVIC_SPRING, delay: 0.06 }}
                   className="space-y-6"
                 >
-                  <TrackerFeedbackCard
+                  {(!ENABLE_BACKEND_API || ticket?.owner) && <TrackerFeedbackCard
                     key={`${activeRecord.grievance_id}-${activeRecord.status}`}
                     record={activeRecord}
                     language={language}
                     extra={extra}
                     onSubmitFeedback={handleSubmitFeedback}
-                  />
+                  />}
 
                   <TrackerTimeline
                     events={timelineEvents}

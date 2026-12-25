@@ -1,4 +1,7 @@
-import { useMemo, useState } from 'react';
+import { api } from '../../services/api';
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
+import { getSession } from '../../services/authSession';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   MagnifyingGlassIcon,
@@ -28,7 +31,7 @@ const ACTION_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'CITIZEN_CONFIRM_CLOSURE', label: 'Citizen Confirm Closure' },
   { value: 'CITIZEN_REOPEN_CASE', label: 'Citizen Reopen Case' },
   { value: 'INTAKE_SUBMIT', label: 'Intake Submit' },
-  { value: 'DEMO_CLOCK_RESET', label: 'Demo Clock Reset' },
+  { value: 'CITIZEN_FEEDBACK', label: 'Citizen Feedback' },
 ];
 
 const AUDIT_PAGE_SIZE = 25;
@@ -38,6 +41,14 @@ export default function AdminAuditPage() {
   const [actionFilter, setActionFilter] = useState('ALL');
   const [sensitiveOnly, setSensitiveOnly] = useState(false);
   const [page, setPage] = useState(1);
+
+  type Callback = { id: string; name: string; phone: string; topic: string };
+  const [callbacks, setCallbacks] = useState<Callback[]>([]);
+  const [callbackError, setCallbackError] = useState(false);
+  useEffect(() => {
+    if (!ENABLE_BACKEND_API || getSession()?.role !== 'admin') return;
+    api<Callback[]>('admin/callbacks').then(setCallbacks).catch(() => setCallbackError(true));
+  }, []);
 
   const entries = useMemo(() => getAuditLog(), []);
 
@@ -167,7 +178,7 @@ export default function AdminAuditPage() {
   );
 
   return (
-    <RequireRole allowedRoles={['admin', 'officer']}>
+    <RequireRole allowedRoles={['admin']}>
       <OfficerLayout
         title="Metadata Audit Log"
         subtitle="Immutable operational trail of routing, overrides, resolutions, incidents, and citizen closure gates"
@@ -285,11 +296,17 @@ export default function AdminAuditPage() {
             <p className="font-bold">Metadata-Only Audit Trail (Privacy-Preserving)</p>
             <p className="text-emerald-900">
               Complaint text, citizen names, and personal contact details are never stored or
-              displayed in the Audit Log table. Entries reflect synthetic demo actions and live
-              session operations.
+              displayed in the Audit Log table.
             </p>
           </div>
         </section>
+        {callbackError && <p role="alert">Callback requests unavailable.</p>}
+        {callbacks.length > 0 && <details className="bg-white rounded-xl p-4 text-sm">
+          <summary>Helpdesk callback requests ({callbacks.length})</summary>
+          {callbacks.map(item => <p className="mt-2 break-words" key={item.id}>
+            #{item.id} - {item.name} ({item.phone}): {item.topic}
+          </p>)}
+        </details>}
       </OfficerLayout>
     </RequireRole>
   );

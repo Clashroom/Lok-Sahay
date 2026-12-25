@@ -1,3 +1,4 @@
+import { api } from '../../services/api';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -17,7 +18,7 @@ import {
   CITIZEN_PREVIEW_ACCOUNTS,
   LOCAL_PREVIEW_ACCOUNTS,
   loginAsCitizen,
-  loginAsOfficer,
+  loginAsOfficer, requestOtp, verifyOtp, syncBackendSession,
 } from '../../services/authSession';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { HelpCircleGovIcon } from '../icons/GovIcons';
@@ -127,9 +128,6 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       setLoginError(t.modals.login.invalidAadhaarError);
       return;
     }
-    const matchedCitizen = CITIZEN_PREVIEW_ACCOUNTS.find(
-      (acct) => acct.aadhaar === aadhaarDigits
-    );
     setLoginPending(true);
     setLoginError(null);
     if (!ENABLE_BACKEND_API) {
@@ -138,13 +136,8 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       return;
     }
     try {
-      const response = await fetch('/api/citizen/otp/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: matchedCitizen?.mobile ?? aadhaarDigits }),
-      });
-      const payload = await response.json() as { data?: { sent?: boolean }; error?: { message?: string } };
-      if (!response.ok || !payload.data?.sent) throw new Error(payload.error?.message ?? 'Could not send OTP');
+      await requestOtp(aadhaarDigits);
+      setOtp('');
       setOtpRequested(true);
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : 'Could not send OTP');
@@ -172,9 +165,9 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       return;
     }
 
-    const matchedCitizen = CITIZEN_PREVIEW_ACCOUNTS.find(
+    const matchedCitizen = !ENABLE_BACKEND_API ? CITIZEN_PREVIEW_ACCOUNTS.find(
       (acct) => acct.aadhaar === aadhaarDigits
-    );
+    ) : undefined;
     const maskedAadhaar =
       matchedCitizen?.aadhaarMasked ?? `XXXX-XXXX-${aadhaarDigits.slice(-4)}`;
 
@@ -202,28 +195,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
       return;
     }
     try {
-      const response = await fetch('/api/citizen/otp/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: matchedCitizen?.mobile ?? aadhaarDigits, otp }),
-      });
-      const payload = await response.json() as {
-        data?: { user?: { id: string; role: 'citizen'; display_name: string } };
-        error?: { message?: string };
-      };
-      if (!response.ok || !payload.data?.user) throw new Error(payload.error?.message ?? 'Invalid OTP');
-
-      loginAsCitizen(
-        matchedCitizen?.ticketRef,
-        payload.data.user.display_name || matchedCitizen?.display_name || maskedAadhaar,
-        {
-          mobile_masked: matchedCitizen?.mobileMasked ?? 'XXXXXX0000',
-          aadhaar_masked: maskedAadhaar,
-          address_line: matchedCitizen
-            ? `${matchedCitizen.area}, ${matchedCitizen.taluka}, ${matchedCitizen.district}`
-            : undefined,
-        }
-      );
+      await verifyOtp(aadhaarDigits, otp);
       closeModal();
       navigate(LANDING_ROUTES.citizenDashboard);
     } catch (error) {
@@ -257,62 +229,12 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
     }
     setLoginPending(true);
     try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ officerId, password }),
-      });
-      const rawText = await response.text();
-      let payload: {
-        data?: { user?: { id: string; role: 'officer' | 'admin'; department_id: string } };
-      } = {};
-      if (rawText) {
-        try {
-          payload = JSON.parse(rawText);
-        } catch {
-          payload = {};
-        }
-      }
-      const user = payload.data?.user;
-      if (response.ok && user) {
-        const session = loginAsOfficer(user.id, user.role, user.department_id);
-        closeModal();
-        navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
-        return;
-      }
-
-      // If backend responded with an explicit 4xx rejection (e.g. wrong password), fail directly.
-      if (response.status >= 400 && response.status < 500) {
-        throw new Error('Sign-in failed. Check the provided credentials.');
-      }
-
-      // Otherwise (5xx / empty proxy response when backend is offline), try local demo accounts.
-      const matched = LOCAL_PREVIEW_ACCOUNTS.find(
-        (acc) =>
-          acc.id.toUpperCase() === officerId.trim().toUpperCase() &&
-          acc.passwordHint === password.trim()
-      );
-      if (!matched) {
-        throw new Error('Sign-in failed. Check the provided credentials.');
-      }
-      const session = loginAsOfficer(matched.id, matched.role, matched.department_id);
+      await api('auth/login', { officerId, password });
+      const session = await syncBackendSession();
+      if (!session || session.role === 'citizen') throw new Error('Could not verify staff session');
       closeModal();
       navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
     } catch (error) {
-      // Network failure: fallback to local preview accounts if credentials match.
-      if (!(error instanceof Error && error.message.startsWith('Sign-in failed'))) {
-        const matched = LOCAL_PREVIEW_ACCOUNTS.find(
-          (acc) =>
-            acc.id.toUpperCase() === officerId.trim().toUpperCase() &&
-            acc.passwordHint === password.trim()
-        );
-        if (matched) {
-          const session = loginAsOfficer(matched.id, matched.role, matched.department_id);
-          closeModal();
-          navigate(session.role === 'admin' ? '/admin/policy' : '/officer');
-          return;
-        }
-      }
       setLoginError(error instanceof Error ? error.message : 'Sign-in is unavailable.');
     } finally {
       setLoginPending(false);
@@ -692,7 +614,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                     noValidate
                   >
                   {/* Quick-fill Citizen Credential */}
-                  <div className="space-y-1.5">
+                  {!ENABLE_BACKEND_API && <div className="space-y-1.5">
                     <p className="text-xs font-semibold text-slate-600">
                       Citizen Credential (Aadhaar: 4281 9034 4812 • OTP: 123456)
                     </p>
@@ -714,9 +636,10 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </div>}
 
                   <div>
+                    {ENABLE_BACKEND_API && <p className="text-xs mb-2">Local test only. Use a fictional 12-digit number, not a real Aadhaar.</p>}
                     <label
                       htmlFor="login-citizen-aadhaar"
                       className="block text-xs font-semibold text-slate-700 mb-1"
@@ -731,6 +654,8 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                       value={aadhaar}
                       onChange={(e) => {
                         setAadhaar(formatAadhaarInput(e.target.value));
+                        setOtpRequested(false);
+                        setOtp('');
                         if (loginError) setLoginError(null);
                       }}
                       placeholder={t.modals.login.aadhaarPlaceholder}
@@ -763,7 +688,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                           htmlFor="login-citizen-otp"
                           className="block text-xs font-semibold text-slate-700 mb-1"
                         >
-                          {t.modals.login.otpLabel}
+                          {ENABLE_BACKEND_API ? '6-digit test OTP (see backend terminal)' : t.modals.login.otpLabel}
                         </label>
                         <input
                           id="login-citizen-otp"
@@ -780,17 +705,17 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   </AnimatePresence>
 
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                    {!otpRequested && (
+                    {(ENABLE_BACKEND_API || !otpRequested) && (
                       <button
                         type="button"
-                        onClick={handleRequestOtp}
+                        disabled={loginPending} onClick={handleRequestOtp}
                         className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#0B2545] text-[#0B2545] hover:bg-slate-50 text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
                       >
                         {t.modals.login.sendOtpBtn}
                       </button>
                     )}
                     <button
-                      type="submit"
+                      type="submit" disabled={loginPending || !otpRequested}
                       className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
                     >
                       {t.modals.login.verifyBtn}
@@ -812,7 +737,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                   noValidate
                 >
                   {/* Quick-fill Local Preview Accounts */}
-                  <div className="space-y-1.5">
+                  {!ENABLE_BACKEND_API && <div className="space-y-1.5">
                     <p className="text-xs font-semibold text-slate-600">
                       Preview Accounts (passkey: demo)
                     </p>
@@ -833,7 +758,7 @@ function GlobalModalContent({ modal }: { modal: Exclude<ModalType, 'none'> }) {
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </div>}
 
                   <div>
                     <label
