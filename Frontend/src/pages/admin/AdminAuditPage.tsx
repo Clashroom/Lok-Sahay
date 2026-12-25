@@ -45,6 +45,12 @@ export default function AdminAuditPage() {
   type Callback = { id: string; name: string; phone: string; topic: string };
   const [callbacks, setCallbacks] = useState<Callback[]>([]);
   const [callbackError, setCallbackError] = useState(false);
+  const selectedCallback = new URLSearchParams(window.location.search).get('callback');
+  useEffect(() => {
+    if (selectedCallback && callbacks.length) {
+      document.getElementById('callback-' + selectedCallback)?.scrollIntoView({ block: 'center' });
+    }
+  }, [callbacks, selectedCallback]);
   useEffect(() => {
     if (!ENABLE_BACKEND_API || getSession()?.role !== 'admin') return;
     api<Callback[]>('admin/callbacks').then(setCallbacks).catch(() => setCallbackError(true));
@@ -301,9 +307,10 @@ export default function AdminAuditPage() {
           </div>
         </section>
         {callbackError && <p role="alert">Callback requests unavailable.</p>}
-        {callbacks.length > 0 && <details className="bg-white rounded-xl p-4 text-sm">
+        {callbacks.length > 0 && <details open={!!selectedCallback} className="bg-white rounded-xl p-4 text-sm">
           <summary>Helpdesk callback requests ({callbacks.length})</summary>
-          {callbacks.map(item => <p className="mt-2 break-words" key={item.id}>
+          {callbacks.map(item => <p id={'callback-' + item.id} key={item.id}
+            className={'mt-2 break-words rounded-lg p-2 ' + (selectedCallback === item.id ? 'bg-orange-50' : '')}>
             #{item.id} - {item.name} ({item.phone}): {item.topic}
           </p>)}
         </details>}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { initialDelivery } from '@/lib/webhooks';
 import { parseCsvBoolean, readDataset } from '@/lib/datasets';
 import { caseView, categoryFor, failure, recordEvent, session, workflowOf } from '@/lib/portal';
 
@@ -100,6 +101,9 @@ export async function POST(request: NextRequest) {
         detail, status: 'completed',
       }];
       const saved = await tx.grievance.update({ where: { id: row.id }, data: { ...patch, workflow } });
+      await tx.notification.create({ data: {
+        grievanceId: saved.id, departmentId: saved.departmentId, action: input.action, delivery: initialDelivery(),
+      } });
       return NextResponse.json({ data: { grievance: await caseView(saved) } });
     });
   } catch {

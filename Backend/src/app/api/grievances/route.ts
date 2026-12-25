@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '../../../lib/db';
+import { initialDelivery } from '@/lib/webhooks';
 import { categoryFor, failure, recordEvent, session } from '@/lib/portal';
 import { parseCsvBoolean } from '@/lib/datasets';
 
@@ -103,6 +104,9 @@ export async function POST(request: NextRequest) {
       }
       await recordEvent(tx, protectedFiling ? 'PROTECTED_CITIZEN' : user!.id, 'citizen',
         'INTAKE_SUBMIT', ticketId, 'Submitted for human review');
+      await tx.notification.create({ data: {
+        grievanceId: ticketId, departmentId: grievance.departmentId, action: 'INTAKE_SUBMIT', delivery: initialDelivery(),
+      } });
       return { id: ticketId, status: grievance.status, dueAt };
     });
     return NextResponse.json({ data: { grievance: saved } }, { status: 201 });

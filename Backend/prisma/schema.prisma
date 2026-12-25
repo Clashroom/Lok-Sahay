@@ -135,6 +135,7 @@ model Grievance {
   identityHiding     Boolean
   protectedFiling    Boolean
   attachments        Attachment[]
+  notifications      Notification[]
   workflow           Json            @default("{}")
   trackingCodeHash   String?
   phoneHash           String?
@@ -180,6 +181,40 @@ model Callback {
   name      String
   phone     String
   topic     String
+  notifications Notification[]
 
   @@map("callbacks")
+}
+
+// One durable inbox event doubles as a webhook outbox entry.
+model Notification {
+  id           String   @id @default(uuid())
+  createdAt    DateTime @default(now())
+  action       String
+  grievanceId  String?
+  callbackId   String?
+  departmentId String?
+  dedupeKey    String?  @unique
+  delivery     String   @default("pending")
+  attempts     Int      @default(0)
+  nextAttempt  DateTime @default(now())
+  attemptId    String?
+  grievance    Grievance? @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  callback     Callback? @relation(fields: [callbackId], references: [id], onDelete: Cascade)
+  reads        NotificationRead[]
+
+  @@index([delivery, nextAttempt])
+  @@index([departmentId, createdAt])
+  @@index([grievanceId])
+  @@index([createdAt, id])
+  @@map("notifications")
+}
+
+model NotificationRead {
+  notificationId String
+  viewer         String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, viewer])
+  @@map("notification_reads")
 }
