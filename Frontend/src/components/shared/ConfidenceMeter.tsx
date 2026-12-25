@@ -20,10 +20,11 @@ export default function ConfidenceMeter({
   className = '',
 }: ConfidenceMeterProps) {
   const prefersReduced = useReducedMotion();
-  const rawPct = confidence <= 1 ? confidence * 100 : confidence;
+  const safeConfidence = Number.isFinite(confidence) ? confidence : 0;
+  const rawPct = safeConfidence <= 1 ? safeConfidence * 100 : safeConfidence;
   const pct = Math.max(0, Math.min(100, Math.round(rawPct)));
   const thresholdPct =
-    threshold === undefined
+    threshold === undefined || !Number.isFinite(threshold)
       ? 75
       : Math.max(0, Math.min(100, Math.round(threshold <= 1 ? threshold * 100 : threshold)));
 

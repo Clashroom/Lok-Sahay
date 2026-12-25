@@ -33,12 +33,17 @@ export default function ContactSection() {
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; phone?: string }>({});
 
-  const handleCopyEmail = (e: React.MouseEvent) => {
+  const handleCopyEmail = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    navigator.clipboard?.writeText(contactModal.emailAddress).catch(() => {});
-    setCopiedEmail(true);
-    window.setTimeout(() => setCopiedEmail(false), 1800);
+    try {
+      if (!navigator.clipboard?.writeText) return;
+      await navigator.clipboard.writeText(contactModal.emailAddress);
+      setCopiedEmail(true);
+      window.setTimeout(() => setCopiedEmail(false), 1800);
+    } catch {
+      // Do not show false "Copied" feedback if clipboard permission is denied.
+    }
   };
 
   const [reference, setReference] = useState('');
@@ -169,19 +174,44 @@ export default function ContactSection() {
               href: CONTACT_CHANNELS.emailHref,
               actionText: language === 'hi' ? 'ईमेल' : language === 'mr' ? 'ईमेल' : 'Email',
               trailingAction: (
-                <button
+                <motion.button
                   type="button"
                   onClick={handleCopyEmail}
+                  whileTap={prefersReduced ? undefined : { scale: 0.92 }}
                   aria-label={copiedEmail ? 'Email copied' : 'Copy support email address'}
                   title={copiedEmail ? 'Copied' : 'Copy email'}
-                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full border border-slate-200 bg-slate-50 hover:bg-orange-50 hover:border-[#C2410C]/40 p-2 text-slate-700 hover:text-[#C2410C] transition-colors cursor-pointer"
+                  className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full border p-2 transition-colors duration-200 cursor-pointer ${
+                    copiedEmail
+                      ? 'border-emerald-300 bg-emerald-50 text-[#047857]'
+                      : 'border-slate-200 bg-slate-50 hover:bg-orange-50 hover:border-[#C2410C]/40 text-slate-700 hover:text-[#C2410C]'
+                  }`}
                 >
-                  {copiedEmail ? (
-                    <Check className="size-3.5 text-[#047857]" aria-hidden="true" />
-                  ) : (
-                    <Copy className="size-3.5" aria-hidden="true" />
-                  )}
-                </button>
+                  <AnimatePresence mode="wait" initial={false}>
+                    {copiedEmail ? (
+                      <motion.span
+                        key="copied"
+                        initial={prefersReduced ? false : { opacity: 0, scale: 0.5, rotate: -25 }}
+                        animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                        exit={prefersReduced ? undefined : { opacity: 0, scale: 0.5, rotate: 20 }}
+                        transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                        className="inline-flex"
+                      >
+                        <Check className="size-3.5 text-[#047857]" aria-hidden="true" />
+                      </motion.span>
+                    ) : (
+                      <motion.span
+                        key="copy"
+                        initial={prefersReduced ? false : { opacity: 0, scale: 0.6 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={prefersReduced ? undefined : { opacity: 0, scale: 0.6 }}
+                        transition={{ duration: 0.14, ease: CIVIC_EASE }}
+                        className="inline-flex"
+                      >
+                        <Copy className="size-3.5" aria-hidden="true" />
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </motion.button>
               ),
             },
             {

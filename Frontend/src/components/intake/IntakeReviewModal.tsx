@@ -146,20 +146,23 @@ export default function IntakeReviewModal({
               </dd>
             </div>
 
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+            <div className="min-w-0 rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
               <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 {labels.identityLabel}
               </dt>
-              <dd className="font-semibold text-[#0B2545]">
+              <dd className="font-semibold text-[#0B2545] break-words">
                 {anonymous ? labels.identityAnon : labels.identityStandard}
               </dd>
             </div>
 
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
+            <div className="min-w-0 rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1">
               <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 {labels.attachmentsLabel}
               </dt>
-              <dd className="font-semibold text-[#0B2545]">
+              <dd
+                title={attachmentNames.length > 0 ? attachmentNames.join(', ') : undefined}
+                className="font-semibold text-[#0B2545] truncate"
+              >
                 {attachmentNames.length > 0 ? attachmentNames.join(', ') : labels.noneProvided}
               </dd>
             </div>

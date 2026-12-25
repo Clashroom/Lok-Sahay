@@ -26,7 +26,7 @@ export default function LandingPreloader({ onComplete }: LandingPreloaderProps) 
     const timer = window.setTimeout(() => {
       setVisible(false);
       onComplete?.();
-    }, 1150);
+    }, 2250);
 
     return () => window.clearTimeout(timer);
   }, [prefersReduced, onComplete]);
@@ -64,7 +64,7 @@ export default function LandingPreloader({ onComplete }: LandingPreloaderProps) 
                 <motion.div
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: 1 }}
-                  transition={{ duration: 1.05, ease: [0.25, 0.1, 0.25, 1] }}
+                  transition={{ duration: 2.0, ease: [0.37, 0, 0.63, 1] }}
                   className="h-full w-full origin-center bg-gradient-to-r from-[#EA580C] via-white to-[#10B981] will-change-transform"
                 />
               </div>
