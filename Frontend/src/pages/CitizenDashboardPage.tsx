@@ -77,6 +77,8 @@ export default function CitizenDashboardPage() {
   const [ratingScore, setRatingScore] = useState<number>(8);
   const [ratingSavedId, setRatingSavedId] = useState<string | null>(null);
   const [backendIds, setBackendIds] = useState<string[]>([]);
+  const [backendSyncStatus, setBackendSyncStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [backendSyncRetry, setBackendSyncRetry] = useState(0);
   const inspectorRef = useRef<HTMLElement>(null);
 
   const selectCaseWithScroll = (grievanceId: string | null) => {
@@ -104,19 +106,23 @@ export default function CitizenDashboardPage() {
     }
     let cancelled = false;
     void fetch('/api/citizen/grievances', { credentials: 'same-origin' })
-      .then(async (res) => (res.ok ? res.json() : null))
-      .then((payload: { data?: { grievances?: Array<{ id: string }> } } | null) => {
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<{ data?: { grievances?: Array<{ id: string }> } }>;
+      })
+      .then((payload) => {
         if (!cancelled) {
           setBackendIds((payload?.data?.grievances ?? []).map((g) => g.id));
+          setBackendSyncStatus('success');
         }
       })
       .catch(() => {
-        if (!cancelled) setBackendIds([]);
+        if (!cancelled) setBackendSyncStatus('error');
       });
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [session, backendSyncRetry]);
 
   const workspaceCases = useMemo<HistoryCaseRow[]>(() => {
     void storeVersion;
@@ -512,10 +518,42 @@ export default function CitizenDashboardPage() {
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={cs.searchPlaceholder}
                   aria-label={cs.searchPlaceholder}
-                  className="w-full min-h-[36px] pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs text-slate-900 placeholder:text-slate-400/80 focus:outline-none focus:ring-2 focus:ring-[#0B2545]"
+                  className="w-full min-h-[44px] sm:min-h-[38px] pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs text-slate-900 placeholder:text-slate-400/80 focus:outline-none focus:ring-2 focus:ring-[#0B2545]"
                 />
               </div>
             </div>
+
+            {ENABLE_BACKEND_API && session?.role === 'citizen' && backendSyncStatus === 'loading' && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-600 flex items-center gap-2"
+              >
+                <span className="w-3 h-3 rounded-full border-2 border-[#0B2545] border-t-transparent animate-spin motion-reduce:animate-none shrink-0" />
+                <span>Syncing your latest grievances…</span>
+              </div>
+            )}
+
+            {ENABLE_BACKEND_API && session?.role === 'citizen' && backendSyncStatus === 'error' && (
+              <div
+                role="alert"
+                className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2"
+              >
+                <span className="font-medium">
+                  Could not refresh grievances from the server. Showing available local records.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBackendSyncStatus('loading');
+                    setBackendSyncRetry((n) => n + 1);
+                  }}
+                  className="min-h-[32px] px-3 py-1 rounded-lg bg-white border border-amber-300 hover:border-[#C2410C] text-[#0B2545] font-bold transition-colors cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
             {/* List */}
             {filteredCases.length === 0 ? (

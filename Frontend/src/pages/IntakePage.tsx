@@ -221,6 +221,7 @@ export default function IntakePage() {
     latencyMs?: number;
   } | null>(null);
   const voiceAppendedToDescRef = useRef<string | null>(null);
+  const submittingGrievanceRef = useRef(false);
 
   // Mock OTP preview states
   const [otpSent, setOtpSent] = useState(false);
@@ -1055,7 +1056,10 @@ export default function IntakePage() {
 
   // Final Confirmation inside Summary Dialog -> creates Grievance & shows Tracking ID
   const handleConfirmGrievance = async () => {
-    setReviewDialogOpen(false);
+    if (submittingGrievanceRef.current) return;
+    submittingGrievanceRef.current = true;
+    try {
+      setReviewDialogOpen(false);
     const isProtected = Boolean(state.anonymous || selectedCategory?.identity_hiding);
     const slaDays = selectedCategory?.sla_days ?? 3;
     const urgencyLevel: UrgencyLevel = priorityToUrgency(state.priority);
@@ -1116,18 +1120,22 @@ export default function IntakePage() {
     setSubmittedCategoryRow(selectedCategory);
     setSubmittedRecord(created);
     setSubmissionSuccess(true);
+    } finally {
+      submittingGrievanceRef.current = false;
+    }
   };
 
   const handleCopyTicket = async () => {
     if (!submittedRecord) return;
     try {
-      await navigator.clipboard?.writeText(submittedRecord.id);
+      if (!navigator.clipboard?.writeText) return;
+      await navigator.clipboard.writeText(submittedRecord.id);
+      setCopiedTicket(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedTicket(false), 2500);
     } catch {
-      // Clipboard API may be blocked in non-HTTPS contexts
+      // Do not display false "Copied" feedback if clipboard access is blocked.
     }
-    setCopiedTicket(true);
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    copyTimerRef.current = setTimeout(() => setCopiedTicket(false), 2500);
   };
 
   // Keyboard tablist navigation
@@ -2114,7 +2122,7 @@ export default function IntakePage() {
                     role="log"
                     aria-live="polite"
                     aria-label={p2.chatTabLabel}
-                    className="min-h-[200px] sm:min-h-[220px] max-h-[300px] p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 overflow-y-auto bg-[#F8FAFC]"
+                    className="min-h-[300px] sm:min-h-[330px] max-h-[450px] p-3.5 sm:p-6 space-y-3.5 sm:space-y-4 overflow-y-auto bg-[#F8FAFC]"
                   >
                     <AnimatePresence initial={false}>
                       {effectiveChatMessages.map((msg) => (
@@ -3387,20 +3395,22 @@ export default function IntakePage() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={prefersReduced ? undefined : { opacity: 0, scale: 0.96, y: 10 }}
               transition={CIVIC_SPRING}
-              className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-300 text-center space-y-4 focus:outline-none"
+              className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200/90 text-center space-y-5 focus:outline-none overflow-hidden"
             >
-              <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center">
-                <CheckCircleGovIcon className="w-7 h-7" />
-              </div>
+              <motion.div
+                initial={prefersReduced ? false : { scale: 0.7, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 22, delay: 0.05 }}
+                className="w-14 h-14 rounded-full bg-emerald-600 text-white mx-auto flex items-center justify-center ring-8 ring-emerald-50 shadow-sm"
+              >
+                <CheckIcon className="w-7 h-7 stroke-[2.75]" aria-hidden="true" />
+              </motion.div>
 
-              <div>
-                <span className="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  {t.intake.successModal.badge}
-                </span>
-                <h3 id="success-modal-title" className="text-xl font-extrabold text-[#0B2545] mt-2.5">
+              <div className="space-y-1.5">
+                <h3 id="success-modal-title" className="text-xl sm:text-2xl font-extrabold text-[#0B2545] tracking-tight">
                   {t.intake.successModal.title}
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-sm mx-auto">
                   {t.intake.successModal.subtitlePrefix}{' '}
                   {submittedCategoryRow
                     ? getLocalizedDept(submittedCategoryRow.responsible_department_id, language)
@@ -3409,47 +3419,67 @@ export default function IntakePage() {
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
-                <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider block">
+              <div className="p-5 rounded-2xl bg-gradient-to-b from-slate-50/90 to-emerald-50/45 border border-slate-200/90 space-y-3">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-[0.14em] block">
                   {t.intake.successModal.ticketLabel}
                 </span>
-                <span className="text-2xl font-mono font-black text-[#0B2545] tracking-wider tabular-nums block select-all">
+                <span className="inline-block px-5 py-2 rounded-xl bg-emerald-50 border border-emerald-200/80 text-2xl font-mono font-black text-[#0B2545] tracking-wider tabular-nums select-all">
                   {submittedRecord.id}
                 </span>
-                <div className="flex items-center justify-center pt-1">
-                  <button
+                <div className="flex items-center justify-center">
+                  <motion.button
                     type="button"
+                    whileTap={prefersReduced ? undefined : { scale: 0.96 }}
                     onClick={() => void handleCopyTicket()}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-[#0B2545] transition-colors cursor-pointer"
+                    className={`min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-bold transition-colors duration-200 cursor-pointer ${
+                      copiedTicket
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-300 bg-white hover:border-[#0B2545] hover:bg-slate-50 text-[#0B2545]'
+                    }`}
                   >
-                    {copiedTicket ? (
-                      <>
-                        <ClipboardDocumentCheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
-                        <span className="text-emerald-800">
-                          {t.intake.successModal.copiedTicketBtn}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <ClipboardDocumentIcon className="w-4 h-4 text-slate-600 shrink-0" />
-                        <span>{t.intake.successModal.copyTicketBtn}</span>
-                      </>
-                    )}
-                  </button>
+                    <AnimatePresence mode="wait" initial={false}>
+                      {copiedTicket ? (
+                        <motion.span
+                          key="ticket-copied"
+                          initial={prefersReduced ? false : { opacity: 0, scale: 0.85 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={prefersReduced ? undefined : { opacity: 0, scale: 0.85 }}
+                          transition={{ duration: 0.14, ease: CIVIC_EASE }}
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          <ClipboardDocumentCheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>{t.intake.successModal.copiedTicketBtn}</span>
+                        </motion.span>
+                      ) : (
+                        <motion.span
+                          key="ticket-copy"
+                          initial={prefersReduced ? false : { opacity: 0, scale: 0.85 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={prefersReduced ? undefined : { opacity: 0, scale: 0.85 }}
+                          transition={{ duration: 0.14, ease: CIVIC_EASE }}
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          <ClipboardDocumentIcon className="w-4 h-4 text-slate-600 shrink-0" />
+                          <span>{t.intake.successModal.copyTicketBtn}</span>
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </motion.button>
                 </div>
-                <span className="text-xs text-emerald-800 font-semibold block">
+                <p className="text-xs text-emerald-800 font-semibold pt-0.5">
                   {t.intake.successModal.targetLabel}:{' '}
                   {submittedCategoryRow
-                    ? `${submittedCategoryRow.sla_days} ${p2.slaUnitDays} (${p2.demoSlaLabel})`
+                    ? `${submittedCategoryRow.sla_days} ${p2.slaUnitDays}`
                     : submittedUrgencyInfo.sla}
-                </span>
+                </p>
               </div>
 
-              <div className="pt-2 flex flex-col sm:flex-row items-center gap-2.5">
+              <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 <Link
                   to={`/tracker?id=${submittedRecord.id}`}
-                  className="min-h-[44px] w-full sm:flex-1 py-2.5 px-4 rounded-lg bg-[#0B2545] hover:bg-[#102E54] text-white font-semibold text-sm shadow-xs transition-all flex items-center justify-center gap-2"
+                  className="min-h-[44px] w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white font-semibold text-sm shadow-xs transition-colors flex items-center justify-center gap-2"
                 >
+                  <MagnifyingGlassIcon className="w-4 h-4 shrink-0" />
                   <span>{t.intake.successModal.trackBtn}</span>
                   <ArrowRightGovIcon className="w-4 h-4 shrink-0" />
                 </Link>
@@ -3457,7 +3487,7 @@ export default function IntakePage() {
                 <button
                   type="button"
                   onClick={handleFileAnother}
-                  className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors whitespace-nowrap cursor-pointer"
+                  className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-[#0B2545] font-semibold text-sm transition-colors whitespace-nowrap cursor-pointer"
                 >
                   {t.intake.successModal.fileAnotherBtn}
                 </button>

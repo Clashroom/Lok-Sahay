@@ -55,7 +55,7 @@ export default function SlaProgress({
     return subscribeMinuteTick(setNowMs);
   }, [elapsedHours, createdIso, dueIso]);
 
-  const safeSla = Math.max(1, slaHours || 24);
+  const safeSla = Number.isFinite(slaHours) && slaHours > 0 ? slaHours : 24;
   const isFinalized = status === 'Closed' || status === 'Resolved';
 
   let computedElapsed = elapsedHours;
@@ -74,7 +74,10 @@ export default function SlaProgress({
     }
   }
 
-  const finalElapsed = Math.max(0, computedElapsed ?? 0);
+  const finalElapsed =
+    computedElapsed !== undefined && Number.isFinite(computedElapsed)
+      ? Math.max(0, computedElapsed)
+      : 0;
   const pct = Math.round((finalElapsed / safeSla) * 100);
   const clampedBar = Math.min(100, Math.max(0, pct));
   const remainingHours = Math.round((safeSla - finalElapsed) * 10) / 10;

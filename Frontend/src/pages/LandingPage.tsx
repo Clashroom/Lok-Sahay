@@ -3,7 +3,6 @@ import { useLocation } from 'react-router-dom';
 import { motion, useScroll, useSpring } from 'motion/react';
 import TopGovBar from '../components/common/TopGovBar';
 import MainNavbar from '../components/common/MainNavbar';
-import LandingPreloader from '../components/hero/LandingPreloader';
 import HeroSection from '../components/hero/HeroSection';
 import CivicMetricsAndFlowSection from '../components/hero/CivicMetricsAndFlowSection';
 import FaqSection from '../components/hero/FaqSection';
@@ -44,8 +43,6 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen w-full bg-white flex flex-col justify-between font-sans selection:bg-orange-100 selection:text-orange-900 overflow-x-clip">
-      <LandingPreloader />
-
       {/* Scroll-linked civic reading progress hairline */}
       <motion.div
         aria-hidden="true"
