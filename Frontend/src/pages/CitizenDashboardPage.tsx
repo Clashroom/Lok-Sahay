@@ -105,7 +105,6 @@ export default function CitizenDashboardPage() {
       return;
     }
     let cancelled = false;
-    setBackendSyncStatus('loading');
     void fetch('/api/citizen/grievances', { credentials: 'same-origin' })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -118,10 +117,7 @@ export default function CitizenDashboardPage() {
         }
       })
       .catch(() => {
-        if (!cancelled) {
-          setBackendIds([]);
-          setBackendSyncStatus('error');
-        }
+        if (!cancelled) setBackendSyncStatus('error');
       });
     return () => {
       cancelled = true;
