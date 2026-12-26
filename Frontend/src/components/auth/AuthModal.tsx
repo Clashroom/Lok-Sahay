@@ -42,7 +42,7 @@ const AUTH_COPY: Record<Language, AuthLocaleBundle> = {
       otpLabel: 'One-Time Password (OTP)',
       otpLabelBackend: 'One-Time Password (OTP)',
       otpPlaceholder: 'Enter 6-digit OTP',
-      otpSentMessage: 'Demo OTP sent. Enter 123456 (or check the local backend terminal).',
+      otpSentMessage: 'OTP Sent to your Registered Mobile Number.',
       otpResentMessage: 'A new demo OTP has been sent.',
       sendOtpBtn: 'Send OTP',
       sendingOtpBtn: 'Sending...',

@@ -8,6 +8,19 @@ interface DigiLockerButtonProps {
   onClick: () => void;
 }
 
+function renderStyledLabel(label: string) {
+  const token = 'DigiLocker';
+  const idx = label.indexOf(token);
+  if (idx === -1) return label;
+  return (
+    <>
+      {label.slice(0, idx)}
+      <span className="font-bold text-[#6433FA]">{token}</span>
+      {label.slice(idx + token.length)}
+    </>
+  );
+}
+
 export default function DigiLockerButton({
   label,
   loading = false,
@@ -32,7 +45,7 @@ export default function DigiLockerButton({
           draggable={false}
         />
       )}
-      <span>{label}</span>
+      <span>{renderStyledLabel(label)}</span>
     </button>
   );
 }
