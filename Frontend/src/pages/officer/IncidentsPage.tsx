@@ -19,6 +19,7 @@ import {
   confirmIncidentGroup,
   getCaseById,
   getDepartmentById,
+  getDuplicateWindowDays,
   getIncidentById,
   getIncidentGroups,
   mergeIncidentGroups,
@@ -40,6 +41,7 @@ export default function IncidentsPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const session = getSession();
+  const windowDays = getDuplicateWindowDays();
   const actorId = session?.user_id ?? 'OFF-NANDED-01';
 
   const incidents = useMemo(() => {
@@ -108,7 +110,9 @@ export default function IncidentsPage() {
     <RequireRole allowedRoles={['officer', 'admin']}>
       <OfficerLayout
         title="Duplicate & Incident Clusters"
-        subtitle="AI-suggested grievance clusters grouped by locality, category, and issue similarity"
+        subtitle={windowDays
+          ? `Duplicate Agent groups similar reports in the same category and locality within ${windowDays} days of the first filing.`
+          : 'AI-suggested grievance clusters grouped by locality, category, and issue similarity'}
         actions={
           <AiSuggestionLabel
             text="AI Suggestion"
@@ -278,6 +282,13 @@ export default function IncidentsPage() {
                       {selectedIncident.summary}
                     </p>
 
+                    {selectedIncident.primary_id && (
+                      <Link to={'/officer/cases/' + encodeURIComponent(selectedIncident.primary_id)}
+                        className="inline-flex rounded-xl bg-[#0B2545] px-4 py-3 text-sm font-bold text-white">
+                        {selectedIncident.status === 'Resolved' ? 'View resolved ticket' : 'Manage all active reports'} · {selectedIncident.primary_id}
+                      </Link>
+                    )}
+
                     {/* Merge Control */}
                     {mergeCandidates.length > 0 && selectedIncident.status !== 'Split' && (
                       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
@@ -333,6 +344,7 @@ export default function IncidentsPage() {
                                     {memberId}
                                   </Link>
                                   {memberCase && <StatusBadge status={memberCase.status} size="sm" />}
+                                  {memberCase && <span className="text-xs text-slate-600">Filed {memberCase.submission_date}</span>}
                                   {memberCase && (
                                     <PolicyBadge
                                       sensitive={memberCase.sensitive}

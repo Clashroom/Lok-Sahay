@@ -89,6 +89,7 @@ export interface HistoryCaseRow {
   contact_masked?: string;
   aadhaar_masked?: string;
   citizen_name_masked?: string;
+  partial_closure?: string;
   timeline_events?: CaseTimelineEvent[];
   closure_feedback?: {
     resolved: boolean;
@@ -129,6 +130,7 @@ export interface SeedMeta {
 }
 
 export interface IncidentGroup {
+  primary_id?: string;
   incident_id: string;
   title: string;
   category_id: string;

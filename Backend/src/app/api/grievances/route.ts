@@ -4,6 +4,8 @@ import { prisma } from '../../../lib/db';
 import { initialDelivery } from '@/lib/webhooks';
 import { categoryFor, failure, recordEvent, session } from '@/lib/portal';
 import { parseCsvBoolean } from '@/lib/datasets';
+import { duplicateAgent } from '@/lib/caseAgents';
+import { recordAgentResult, withTrace } from '@/lib/telemetry/tracing';
 
 const schema = z.object({
   description: z.string().trim().min(10).max(5000),
@@ -50,7 +52,7 @@ export async function POST(request: NextRequest) {
       return failure('Verify your Aadhaar OTP before filing', 401);
     }
     const phoneHash = protectedFiling ? null : user!.phone_hash;
-    const saved = await prisma.$transaction(async tx => {
+    const save = () => prisma.$transaction(async tx => {
       // Serialize quarterly ticket allocation and cluster membership.
       await tx.$executeRaw`LOCK TABLE "grievances" IN SHARE ROW EXCLUSIVE MODE`;
       const submittedAt = new Date();
@@ -92,24 +94,19 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      if (!protectedFiling && !grievance.sensitive) {
-        const peers = await tx.grievance.findMany({ where: {
-          categoryId: grievance.categoryId, taluka: grievance.taluka, locality: grievance.locality,
-          protectedFiling: false, sensitive: false, status: { notIn: ['CLOSED', 'RESOLVED'] },
-        }, orderBy: { submittedAt: 'asc' } });
-        if (peers.length > 1) {
-          const incidentId = peers.find(p => p.incidentId)?.incidentId ?? 'INC-' + peers[0].id;
-          await tx.grievance.updateMany({ where: { id: { in: peers.map(p => p.id) }, incidentId: null }, data: { incidentId } });
-        }
-      }
+      const linked = await duplicateAgent(tx, grievance);
       await recordEvent(tx, protectedFiling ? 'PROTECTED_CITIZEN' : user!.id, 'citizen',
         'INTAKE_SUBMIT', ticketId, 'Submitted for human review');
       await tx.notification.create({ data: {
-        grievanceId: ticketId, departmentId: grievance.departmentId, action: 'INTAKE_SUBMIT', delivery: initialDelivery(),
+        grievanceId: ticketId, departmentId: linked.departmentId, action: 'INTAKE_SUBMIT', delivery: initialDelivery(),
       } });
-      return { id: ticketId, status: grievance.status, dueAt };
+      return { id: ticketId, status: linked.status, dueAt, linked: !!linked.incidentId };
     });
-    return NextResponse.json({ data: { grievance: saved } }, { status: 201 });
+    return await withTrace('duplicate-agent', request, { protectedFiling, knownDetails: parsed.data }, async () => {
+      const { linked, ...saved } = await save();
+      recordAgentResult(Number(linked), 'linked');
+      return NextResponse.json({ data: { grievance: saved } }, { status: 201 });
+    }, Date.now());
   } catch {
     return NextResponse.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Could not save the grievance' } }, { status: 503 });
   }

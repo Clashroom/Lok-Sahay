@@ -248,6 +248,7 @@ Requests time out after 8 seconds. Failed requests retry after 5, 30 and 120 sec
 | `POST` | `/api/internal/webhooks/mock` | Signed development-only test receiver |
 | POST | /api/grievances/action | Staff actions and owner-only closure, reopening and feedback |
 | GET, PATCH | /api/officer/workspace | Staff cases, clusters and incident actions; admins also receive audit metadata |
+| GET | /api/officer/memory?id=CASE_ID | Staff-only earlier cases and recorded solutions for the current report |
 | GET | /api/officer/attachment | Authenticated staff download |
 | POST | /api/callbacks | Save helpdesk callback request |
 | GET | /api/admin/callbacks | Admin-only callback inbox |

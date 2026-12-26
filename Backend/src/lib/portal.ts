@@ -30,6 +30,7 @@ export async function caseView(row: Grievance, full = true) {
   const hideLocation = !full && (row.identityHiding || row.sensitive);
   return {
     ...(full ? workflowOf(row) : {}),
+    partial_closure: full ? workflowOf(row).partial_closure : undefined,
     grievance_id: row.id, category_id: row.categoryId, department_id: row.departmentId,
     category: category?.category ?? row.categoryId, subcategory: category?.subcategory ?? '',
     complaint_text: full ? row.descriptionMasked : '',

@@ -8,6 +8,15 @@ This checkout uses Vite/React for the browser (5173), proxying /api to Next 15.5
 
 The chat POST validates with Zod, masks some PII, serializes callers through one process-local slot (32 waiting, 90 s queue timeout), then uses the existing combined abort signal and 90 s inference deadline. Two ChatOllama clients use temperature 0, maxRetries 0, numPredict 220 or 128. Up to seven model calls run per request. The intake writer receives citizen turns and the masked draft, not category choices. The grievance RAG agent searches the local [retrieval guide](../Backend/datasets/grievance_retrieval_guide.csv) joined by ID and issue to the [category master](../Backend/datasets/grievance_category_master-BBrN-qEO.csv). Only the resulting complaint description is the retrieval query. The client category IDs limit which result can be applied; client labels and priorities are not evidence. The startup script also makes one direct Ollama warm-up call outside requests; it is intentionally not a citizen trace. Speech recognition is local Indic-Transcribe ONNX, not an LLM. Health checks are not inference.
 
+## Officer case agents
+
+In local backend mode, open the **lok-sahay** project in [Phoenix](http://127.0.0.1:6006) and filter by span kind **AGENT**. These deterministic agents run separately from chat and do not invoke Ollama:
+
+- **duplicate-agent** runs when a standard report is submitted. `agent.linked` is 1 for a match and 0 otherwise. It checks active cases in the same category, taluka and locality using wording and landmarks. New matches must fall within `DUPLICATE_WINDOW_DAYS` (default 14) of the first report. Existing links persist in PostgreSQL after that window expires. Officers can inspect and split reports at `/officer/incidents`.
+- **memory-agent** runs at `/officer/cases/:id`. `agent.matches` counts earlier portal, archive and labeled synthetic cases in that category, excluding the current incident. There is no duplicate time limit on memory. Recorded solutions appear first, followed by other related reports. Officers can expand the list to see all matches.
+
+Both are root traces, not children of Intake + RAG. Protected and sensitive filings are excluded. Neither case IDs, complaint text, landmarks, results nor officer notes are sent to Phoenix. A partial closure keeps active reports in progress and is inherited by later duplicates. Final resolution requires an officer; confirmation, reopening and feedback remain per citizen ticket.
+
 ## Data flow
 
 ```text
