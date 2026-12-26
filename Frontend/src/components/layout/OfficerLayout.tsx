@@ -19,6 +19,7 @@ import {
 import TopGovBar from '../common/TopGovBar';
 import GlobalModals from '../common/GlobalModals';
 import { useApp } from '../../context/AppContext';
+import NotificationBell from '../common/NotificationBell';
 import { officerTranslations } from '../../config/officerI18n';
 import { getSession, logout, subscribeSession } from '../../services/authSession';
 import type { UserSession } from '../../types/domain';
@@ -282,6 +283,7 @@ export default function OfficerLayout({
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {/* Live System Date & Time Clock */}
             <LiveClock />
+            <NotificationBell session={session} />
 
             {session && (
               <div

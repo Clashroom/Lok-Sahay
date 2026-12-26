@@ -5,5 +5,7 @@ export async function register() {
       'LANGSMITH_TRACING', 'LANGSMITH_TRACING_V2']) process.env[key] = 'false';
     const { initialize } = await import('./lib/telemetry/provider');
     initialize();
+    const { startNotificationWorker } = await import('./lib/notificationWorker');
+    startNotificationWorker();
   }
 }

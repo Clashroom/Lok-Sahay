@@ -114,6 +114,8 @@ cd Lok-Sahay
    $b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
    ```
 
+   Keep a single `DATABASE_URL` in `Backend/.env` for Prisma CLI and Next.js. Remove conflicting overrides from the shell, `.env.local` and `.env.development.local`. If PostgreSQL already runs as a service, leave `LOCAL_PGDATA` and `LOCAL_PG_CTL` unset. Set them only to start a separate development cluster, using `127.0.0.1` and that cluster's own port and credentials. Restart the backend after changing database settings.
+
 4. Generate Prisma client, run migrations, and seed data:
    ```bash
    npm run db:generate
@@ -202,6 +204,28 @@ If you do not want to store the local Indic-Transcribe FP16 ONNX weights on disk
 
 ---
 
+## Notifications and webhooks
+
+After pulling this change, stop the backend, run `npx prisma migrate deploy` and `npm run db:generate` in `Backend`, then restart. The notification worker runs inside the long-lived Next.js Node server; no separate process is needed. It does not run when the backend is stopped or in frontend-only preview mode.
+
+The signed-in bell refreshes when opened, when the tab becomes visible and every 20 seconds while visible. It uses the selected portal language. Citizens see their own non-protected filings, officers see events for their department at the time of the event, and administrators see all events plus helpdesk requests and delivery status. Opening an item marks it read for that account only. Admins can filter failed deliveries and retry them from the bell.
+
+New filings, routing and classification updates, reassignments, resolutions, reopening, closure, feedback, incident changes and callback requests create entries transactionally. Every minute the worker checks unresolved cases at 50%, 80% and 100% of their service window. After downtime only the highest applicable stage is recorded, once per ticket and stage. Existing case history is not backfilled.
+
+### Receiver setup
+
+Set these server-only variables in `Backend/.env.development.local` for development, or in the server environment for deployment. Restart after changes.
+
+- Leave `N8N_WEBHOOK_URL` empty for inbox only. Set it to `mock` for the signed development-only loopback receiver, or set the complete endpoint URL for n8n or another receiver. Use HTTPS except on loopback. Redirects are refused.
+- Generate a separate `N8N_HMAC_SECRET` using `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Use the same secret string on the receiver. Do not use the JWT secret, commit the value, or put it in Vite.
+- Mock delivery does not send SMS or email. An external receiver must implement any downstream channel. Run `npm run test:portal` only against local test data with a mock or disabled endpoint; the tests submit synthetic events.
+
+The worker POSTs JSON containing only `notificationId`, `attemptId`, `event`, `occurredAt` and `departmentId` (nullable). No names, phone numbers, complaint text, ticket IDs or files are sent. Deduplicate on the stable `Idempotency-Key` (notification ID). Verify `X-LokSahay-Signature` as lowercase hex HMAC-SHA256 over the exact UTF-8 string `<X-LokSahay-Timestamp>.<raw JSON body>`, using Unix seconds and a five-minute freshness window.
+
+Return 2xx for synchronous success, or 202 and POST a signed receipt to `/api/internal/n8n/events` within 60 seconds using the same signing rules and a fresh timestamp. The receipt body is `{"notificationId":"<uuid>","attemptId":"<uuid>","status":"delivered"}` or use status `failed`. Repeated receipts cannot change a completed attempt. Stale attempt IDs are rejected.
+
+Requests time out after 8 seconds. Failed requests retry after 5, 30 and 120 seconds; missing receipts or interrupted workers are reclaimed after a 60-second lease. Delivery is at least once, not ordered. A failed webhook never removes an inbox entry. Disabled entries are not sent retroactively.
+
 ## Backend API Endpoints
 
 | Method | Endpoint | Description |
@@ -219,6 +243,9 @@ If you do not want to store the local Indic-Transcribe FP16 ONNX weights on disk
 | `GET` | `/api/citizen/grievances` | List authenticated citizen's grievances |
 | `POST` | `/api/auth/login` / `/api/auth/logout` | Officer/admin JWT cookie authentication |
 | `GET` | `/api/auth/me` | Current authenticated session |
+| `GET`, `PATCH` | `/api/notifications` | Scoped inbox, unread count, read/readAll and admin retry |
+| `POST` | `/api/internal/n8n/events` | Signed asynchronous delivery receipt |
+| `POST` | `/api/internal/webhooks/mock` | Signed development-only test receiver |
 | POST | /api/grievances/action | Staff actions and owner-only closure, reopening and feedback |
 | GET, PATCH | /api/officer/workspace | Staff cases, clusters and incident actions; admins also receive audit metadata |
 | GET | /api/officer/attachment | Authenticated staff download |

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
+import { initialDelivery } from '@/lib/webhooks';
 import { caseView, failure, recordEvent, session } from '@/lib/portal';
 
 export async function GET(request: NextRequest) {
@@ -76,6 +77,10 @@ export async function PATCH(request: NextRequest) {
         await tx.grievance.updateMany({ where: { incidentId: id }, data: { incidentId: target } });
       }
       await recordEvent(tx, user.id, user.role, action, id, action + ' ' + (target ?? id), 'incident');
+      const affected = action === 'SPLIT_INCIDENT' ? members.filter(row => row.id === target) : members;
+      await tx.notification.createMany({ data: affected.map(row => ({
+        grievanceId: row.id, departmentId: row.departmentId, action, delivery: initialDelivery(),
+      })) });
       return NextResponse.json({ data: { saved: true } });
     });
   } catch {
