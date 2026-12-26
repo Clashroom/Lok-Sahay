@@ -4,7 +4,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronDownIcon, ArrowRightOnRectangleIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { UserGovIcon } from '../icons/GovIcons';
 import { useApp } from '../../context/AppContext';
-import NotificationBell from './NotificationBell';
 import { LANDING_ROUTES } from '../../config/landingConfig';
 import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import { getSession, logout, subscribeSession } from '../../services/authSession';
@@ -269,9 +268,6 @@ export default function MainNavbar() {
             )}
           </nav>
 
-          {session && <div className="ml-auto lg:ml-1 shrink-0">
-            <NotificationBell session={session} />
-          </div>}
           {/* Mobile Controls */}
           <div className="lg:hidden flex items-center space-x-1.5 sm:space-x-2 shrink-0">
             {isStaffSession ? (

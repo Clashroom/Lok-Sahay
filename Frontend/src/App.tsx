@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { MotionConfig, motion } from 'motion/react';
 import { AppProvider } from './context/AppContext';
 import ErrorBoundary from './components/shared/ErrorBoundary';
+import { Skeleton, SkeletonCard, SkeletonTable } from './components/shared/Skeleton';
 import LandingPreloader from './components/hero/LandingPreloader';
 import { ENABLE_BACKEND_API } from './config/siteConfig';
 import { clearWorkspace, loadDirectory, loadWorkspace } from './services/dataRepo';
@@ -20,6 +21,8 @@ const ReviewQueuePage = lazy(() => import('./pages/officer/ReviewQueuePage'));
 const CaseDetailPage = lazy(() => import('./pages/officer/CaseDetailPage'));
 const IncidentsPage = lazy(() => import('./pages/officer/IncidentsPage'));
 const AlertsPage = lazy(() => import('./pages/officer/AlertsPage'));
+const ProfileDetailsPage = lazy(() => import('./pages/officer/ProfileDetailsPage'));
+const ChangePasswordPage = lazy(() => import('./pages/officer/ChangePasswordPage'));
 const AdminPolicyPage = lazy(() => import('./pages/admin/AdminPolicyPage'));
 const AdminAuditPage = lazy(() => import('./pages/admin/AdminAuditPage'));
 const AdminTracesPage = lazy(() => import('./pages/admin/AdminTracesPage'));
@@ -57,6 +60,32 @@ function RouteLoadingFallback() {
   );
 }
 
+function WorkspaceSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="Loading dashboard workspace"
+      className="min-h-screen bg-[#F7F9FC] p-4 sm:p-6 lg:p-8 space-y-6"
+    >
+      <div className="flex items-center justify-between gap-4 border-b border-slate-200 pb-4">
+        <div className="space-y-2 w-64">
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-4 w-72 max-w-full" />
+        </div>
+        <Skeleton className="h-10 w-32 rounded-xl" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <SkeletonCard />
+        <SkeletonCard />
+        <SkeletonCard />
+        <SkeletonCard />
+      </div>
+      <SkeletonTable rows={6} />
+    </div>
+  );
+}
+
 function WorkspaceGate({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const [session, setSession] = useState(getSession);
@@ -64,7 +93,8 @@ function WorkspaceGate({ children }: { children: ReactNode }) {
     ? 'citizen/grievances'
     : session && session.role !== 'citizen' && /^\/(admin|officer)/.test(pathname)
       ? 'officer/workspace' : '';
-  const key = path ? pathname + ':' + session?.user_id : '';
+  // Key by workspace path + user (NOT pathname) so switching incidents/cases never remounts or flashes the loader.
+  const key = path ? path + ':' + session?.user_id : '';
 
   useEffect(() => subscribeSession(setSession), []);
   if (!ENABLE_BACKEND_API || !path) return children;
@@ -84,7 +114,7 @@ function WorkspaceLoader({ path, children }: { path: string; children: ReactNode
     };
   }, [path]);
   if (status === 'failed') return <BackendError />;
-  return status === 'ready' ? children : <RouteLoadingFallback />;
+  return status === 'ready' ? children : <WorkspaceSkeleton />;
 }
 
 function BackendError() {
@@ -128,6 +158,8 @@ export default function App() {
                 <Route path="/officer/incidents" element={<IncidentsPage />} />
                 <Route path="/officer/incidents/:id" element={<IncidentsPage />} />
                 <Route path="/officer/alerts" element={<AlertsPage />} />
+                <Route path="/officer/profile" element={<ProfileDetailsPage />} />
+                <Route path="/officer/change-password" element={<ChangePasswordPage />} />
 
                 <Route path="/admin/policy" element={<AdminPolicyPage />} />
                 <Route path="/admin/audit" element={<AdminAuditPage />} />

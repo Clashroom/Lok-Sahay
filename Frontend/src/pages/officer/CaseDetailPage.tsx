@@ -25,6 +25,7 @@ import {
   StatusBadge,
   type AgentTimelineStep,
 } from '../../components/shared';
+import CaseEvidencePanel from '../../components/officer/CaseEvidencePanel';
 import {
   approveCase,
   getCaseById,
@@ -510,6 +511,18 @@ export default function CaseDetailPage() {
                   </div>
                 </section>
               )}
+
+              {/* Evidence & Attachments (Citizen + Officer Uploads) */}
+              <CaseEvidencePanel
+                caseId={caseRow.grievance_id}
+                initialAttachments={caseRow.attachments ?? []}
+                onUploaded={(added) => {
+                  setActionBanner({
+                    type: 'success',
+                    text: `Added ${added.length} evidence file(s) to ${caseRow.grievance_id}.`,
+                  });
+                }}
+              />
 
               {/* Timeline Events */}
               {caseRow.timeline_events && caseRow.timeline_events.length > 0 && (
