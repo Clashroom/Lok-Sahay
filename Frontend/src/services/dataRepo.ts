@@ -175,8 +175,8 @@ export const DEMO_SCENARIO_IDS: DemoScenarioIds = {
   slaBreach: 'GRV-DEMO-BREACH',
 };
 
-function createDemoScenarioCases(): HistoryCaseRow[] {
-  if (ENABLE_BACKEND_API) return [];
+function createDemoScenarioCases(includeInBackendMode = false): HistoryCaseRow[] {
+  if (ENABLE_BACKEND_API && !includeInBackendMode) return [];
   const today = getTodayIso();
   const dMinus1 = addDaysToIso(today, -1);
   const dMinus2 = addDaysToIso(today, -2);
@@ -835,6 +835,16 @@ export function getSeedMeta(): SeedMeta {
 
 export function getDemoScenarioIds(): DemoScenarioIds {
   return DEMO_SCENARIO_IDS;
+}
+
+export function getTrackerDemoCaseById(id: string): HistoryCaseRow | null {
+  const normalized = id.trim().toUpperCase();
+  if (!normalized) return null;
+  return (
+    createDemoScenarioCases(true).find(
+      (c) => c.grievance_id.toUpperCase() === normalized
+    ) ?? null
+  );
 }
 
 export function getTalukas(): string[] {

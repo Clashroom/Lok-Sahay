@@ -11,11 +11,12 @@ import BottomFooterStrip from '../components/common/BottomFooterStrip';
 import LanguageChoiceModal from '../components/common/LanguageChoiceModal';
 import { useApp } from '../context/AppContext';
 import { TRACKER_SETTINGS } from '../config/trackerConfig';
-import { getAllGrievances, getLocalizedDept } from '../services/grievanceStore';
+import { getLocalizedDept } from '../services/grievanceStore';
 import {
   getCaseById,
   getCategoryById,
   getDemoScenarioIds,
+  getTrackerDemoCaseById,
   getDepartmentById,
   getIncidentById,
   submitCitizenClosure,
@@ -66,6 +67,15 @@ function TrackerContent({
       })
       .catch(error => {
         if (!active) return;
+        const demo =
+          error instanceof ApiError && error.status === 404
+            ? getTrackerDemoCaseById(trimmedQueryParam)
+            : null;
+        if (demo) {
+          setTicket({ grievance: demo, owner: false });
+          setLookupError('');
+          return;
+        }
         setTicket(null);
         setLookupError(error instanceof ApiError && error.status === 404 ? '' : 'Tracker unavailable. Please retry.');
       })
@@ -77,47 +87,22 @@ function TrackerContent({
     setStoreVersion(v => v + 1);
   }), []);
 
-  const quickChips = useMemo<HistoryCaseRow[]>(() => {
+  const quickChips = useMemo<Array<{ grievance_id: string; status: HistoryCaseRow['status'] }>>(() => {
     void storeVersion;
-    if (ENABLE_BACKEND_API) return [];
     const demoIds = getDemoScenarioIds();
-    const seen = new Set<string>();
-    const list: HistoryCaseRow[] = [];
-
-    const citizenRecords = getAllGrievances().filter(
-      (rec) =>
-        rec.id.toUpperCase() !== demoIds.routine &&
-        rec.id.toUpperCase() !== demoIds.resolved
-    );
-    for (const rec of citizenRecords) {
-      if (list.length >= TRACKER_SETTINGS.maxRecentChips - 1) break;
-      const upper = rec.id.toUpperCase();
-      if (seen.has(upper)) continue;
-      const found = getCaseById(upper);
-      if (found) {
-        seen.add(upper);
-        list.push(found);
-      }
-    }
-
-    const demoOrder = [
-      demoIds.resolved,
-      demoIds.routine,
-      demoIds.sensitive,
-      demoIds.duplicateCluster,
+    const demoOrder: Array<{ id: string; fallbackStatus: HistoryCaseRow['status'] }> = [
+      { id: demoIds.resolved, fallbackStatus: 'Resolved' },
+      { id: demoIds.duplicateCluster, fallbackStatus: 'Assigned' },
+      { id: demoIds.routine, fallbackStatus: 'In Progress' },
     ];
-    for (const id of demoOrder) {
-      if (list.length >= TRACKER_SETTINGS.maxRecentChips) break;
+    return demoOrder.map(({ id, fallbackStatus }) => {
       const upper = id.toUpperCase();
-      if (seen.has(upper)) continue;
-      const found = getCaseById(upper);
-      if (found) {
-        seen.add(upper);
-        list.push(found);
-      }
-    }
-
-    return list.slice(0, TRACKER_SETTINGS.maxRecentChips);
+      const found = getCaseById(upper) ?? getTrackerDemoCaseById(upper);
+      return {
+        grievance_id: found?.grievance_id ?? upper,
+        status: found?.status ?? fallbackStatus,
+      };
+    });
   }, [storeVersion]);
 
   const activeRecord = useMemo<HistoryCaseRow | null>(() => {
@@ -436,7 +421,7 @@ function TrackerContent({
                 >
                   <span>{item.grievance_id}</span>
                   <span className="text-[11px] font-sans font-normal text-slate-500">
-                    ({getLocalizedStatus(item.status)})
+                    {getLocalizedStatus(item.status)}
                   </span>
                 </button>
               );

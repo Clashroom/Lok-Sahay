@@ -127,7 +127,7 @@ function formatTimeStamp(): string {
   }
 }
 
-const ENABLE_THREE_STEP_FORM = true;
+const ENABLE_THREE_STEP_FORM = false;
 
 export default function IntakePage() {
   const { language, t } = useApp();
