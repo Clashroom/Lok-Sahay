@@ -97,6 +97,7 @@ const DEPARTMENT_BY_ID = new Map<string, DepartmentDirectoryRow>(
 );
 
 interface Workspace {
+  duplicateWindowDays?: number;
   grievances: HistoryCaseRow[];
   incidents?: IncidentGroup[];
   audit?: AuditLogEntry[];
@@ -131,9 +132,16 @@ export async function loadWorkspace(path: string, signal?: AbortSignal) {
 async function caseAction(id: string, action: string, fields = {}) {
   const current = workspace;
   try {
-    const { grievance } = await api<{ grievance: HistoryCaseRow }>('grievances/action', { id, action, ...fields });
+    const incidentId = getCaseById(id)?.incident_id ?? null;
+    const { grievance, updated } = await api<{ grievance: HistoryCaseRow; updated: HistoryCaseRow[] }>(
+      'grievances/action', { id, action, incidentId, ...fields }
+    );
     if (current !== workspace) return null;
-    workspace.grievances = workspace.grievances.map(row => row.grievance_id === id ? { ...grievance, attachments: row.attachments } : row);
+    const changes = new Map(updated.map(item => [item.grievance_id, item]));
+    workspace.grievances = workspace.grievances.map(row => {
+      const saved = changes.get(row.grievance_id);
+      return saved ? { ...saved, attachments: row.attachments } : row;
+    });
     return grievance;
   } catch (error) {
     window.alert(error instanceof Error ? error.message : 'Update failed');
@@ -898,6 +906,21 @@ export interface HistoryCaseFilters {
   search?: string;
 }
 
+export function officerTickets(rows: HistoryCaseRow[]) {
+  if (!ENABLE_BACKEND_API) return rows;
+  const primary = new Map(workspace.incidents?.map(group => [group.incident_id, group.primary_id]));
+  const selected = new Map<string, HistoryCaseRow>();
+  for (const row of rows) {
+    const key = row.incident_id || row.grievance_id;
+    if (!selected.has(key) || row.grievance_id === primary.get(key)) selected.set(key, row);
+  }
+  return [...selected.values()];
+}
+
+export function savePartialClosure(id: string, note: string) {
+  return caseAction(id, 'PARTIAL_CLOSURE', { note });
+}
+
 export function getHistoryCases(filters?: HistoryCaseFilters): HistoryCaseRow[] {
   const all = buildUnifiedCases();
   if (!filters) {
@@ -976,6 +999,10 @@ export function getSimilarCases(
 
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit);
+}
+
+export function getDuplicateWindowDays() {
+  return workspace.duplicateWindowDays;
 }
 
 export function getIncidentGroups(): IncidentGroup[] {
@@ -1692,7 +1719,7 @@ export function getCaseExplainability(id: string): ExplainabilityData | null {
 
   const catRule = getCategoryById(row.category_id);
   const dept = getDepartmentById(row.department_id);
-  const similar = getSimilarCases(row.complaint_text, row.category_id, 4);
+  const similar = ENABLE_BACKEND_API ? [] : getSimilarCases(row.complaint_text, row.category_id, 4);
   const tokens = tokenize(row.complaint_text).slice(0, 6);
 
   const sensitive = row.sensitive || Boolean(catRule?.sensitive);

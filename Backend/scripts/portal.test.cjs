@@ -61,7 +61,7 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   t.after(async () => {
     await prisma.callback.deleteMany({ where: { topic: marker } });
     await prisma.portalEvent.deleteMany({ where: { target: { in: [...tickets, ...incidents] } } });
-    await prisma.grievance.deleteMany({ where: { id: { in: tickets }, descriptionMasked: marker } });
+    await prisma.grievance.deleteMany({ where: { id: { in: tickets } } });
     const { hash } = require('../src/lib/citizenAuth.ts').identitySchema.parse({ aadhaar });
     await prisma.citizen.deleteMany({ where: { phoneHash: hash } });
     await prisma.$disconnect();
@@ -146,11 +146,84 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   const groups = (await desk()).incidents.filter(group => group.member_ids.some(id => tickets.includes(id)));
   incidents.push(...groups.map(group => group.incident_id));
   assert.equal(incidents.length, 2);
+  const memory = 'officer/memory?id=' + id;
+  await call(memory, null, citizen, 403);
+  assert.deepEqual((await call('officer/memory?id=' + protectedId, null, staff)).matches, []);
+  const matches = (await call(memory, null, staff)).matches;
+  assert.ok(matches.some(m => m.source === 'Demo' && m.resolution));
+  assert.ok(!matches.some(m => tickets.includes(m.grievance_id)), 'exclude current and later reports');
+  const laterMemory = await call('officer/memory?id=' + tickets[4], null, staff);
+  assert.ok(laterMemory.matches.some(m => m.source === 'Portal' && m.grievance_id === id));
+  assert.ok(!laterMemory.matches.some(m => [protectedId, tickets[3], tickets[4]].includes(m.grievance_id)));
+  assert.deepEqual(matches, (await call(memory, null, staff)).matches);
+  const partial = { id, action: 'PARTIAL_CLOSURE', note: 'One lane repaired' };
+  await call('grievances/action', partial, citizen, 403);
+  await call('grievances/action', { ...partial, incidentId: null }, staff, 409);
+  const saved = await call('grievances/action', partial, staff);
+  assert.equal(saved.updated.length, 2);
+  const latest = (await call('grievances', form, citizen, 201)).grievance;
+  tickets.push(latest.id);
+  assert.equal(latest.status, 'IN_PROGRESS');
+  const refreshed = await desk();
+  const linked = refreshed.incidents.find(g => g.member_ids.includes(id));
+  assert.equal(linked.primary_id, id);
+  assert.equal(linked.member_ids.length, 3);
+  for (const report of refreshed.grievances.filter(g => linked.member_ids.includes(g.grievance_id))) {
+    assert.equal(report.status, 'In Progress');
+    assert.equal(report.partial_closure, partial.note);
+    assert.equal(report.timeline_events.at(-1).detail, partial.note);
+  }
+  const unrelated = (await call('grievances', { ...form, description: 'Broken pavement at a distant school' }, citizen, 201)).grievance;
+  tickets.push(unrelated.id);
+  assert.equal((await desk()).grievances.find(r => r.grievance_id === unrelated.id).incident_id, null);
+  // Similar wording at the same landmark groups, but an identical complaint at another site does not.
+  const road = { ...form, locality: marker + ' C', landmark: 'School gate', description: 'Large pothole on station road' };
+  const fileRoad = async fields => {
+    const filed = (await call('grievances', { ...road, ...fields }, citizen, 201)).grievance;
+    tickets.push(filed.id);
+    return filed.id;
+  };
+  const original = await fileRoad({});
+  const paraphrase = await fileRoad({ description: 'Please repair the potholes on Station Road' });
+  const separate = await fileRoad({ landmark: 'Hospital gate' });
+  const roadDesk = await desk();
+  const roadGroup = roadDesk.incidents.find(g => g.member_ids.includes(original));
+  incidents.push(roadGroup.incident_id);
+  assert.deepEqual(roadGroup.member_ids.sort(), [original, paraphrase].sort());
+  assert.equal(roadDesk.grievances.find(g => g.grievance_id === separate).incident_id, null);
+  // A recent member cannot extend an old incident. A stale standalone report is not a match either.
+  const days = roadDesk.duplicateWindowDays;
+  assert.ok(Number.isInteger(days) && days > 0);
+  await prisma.grievance.updateMany({ where: { id: { in: [original, separate] } },
+    data: { submittedAt: new Date(Date.now() - (days + 1) * 86400000), dueAt: new Date(Date.now() + (days + 3) * 86400000) } });
+  const nextSchool = await fileRoad({});
+  const nextHospital = await fileRoad({ landmark: 'Hospital gate' });
+  const afterWindow = await desk();
+  assert.deepEqual(afterWindow.incidents.find(g => g.incident_id === roadGroup.incident_id).member_ids.sort(),
+    [original, paraphrase].sort());
+  for (const ticket of [nextSchool, nextHospital]) {
+    assert.equal(afterWindow.grievances.find(g => g.grievance_id === ticket).incident_id, null);
+  }
+  const solution = 'Filled the pothole and resurfaced the school entrance.';
+  await call('grievances/action', { id: original, action: 'RESOLVE_CASE', resolutionText: solution }, staff);
+  const fresh = await fileRoad({ locality: marker + ' D' });
+  const past = (await call('officer/memory?id=' + fresh, null, staff)).matches;
+  assert.equal(past[0].source, 'Portal');
+  assert.equal(past[0].solved, true);
+  assert.equal(past[0].resolution, solution);
+  assert.ok(past.some(m => m.grievance_id === original), 'memory is not limited to the duplicate window');
   const change = (action, target) => call('officer/workspace', { id: incidents[0], action, target }, staff, 200, 'PATCH');
   await change('CONFIRM_INCIDENT');
+  assert.ok((await notices(citizen)).items.some(item => item.action === 'CONFIRM_INCIDENT'));
   await change('SPLIT_INCIDENT', groups[0].member_ids[0]);
   await change('MERGE_INCIDENT', incidents[1]);
-  assert.equal((await desk()).incidents.find(i => i.incident_id === incidents[1]).member_ids.length, 3);
+  const splitId = groups[0].member_ids[0];
+  const lateId = (await call('grievances', { ...form, locality: marker + ' B' }, citizen, 201)).grievance.id;
+  tickets.push(lateId);
+  const afterMerge = await desk();
+  assert.equal(afterMerge.grievances.find(g => g.grievance_id === splitId).incident_id, null);
+  assert.equal(afterMerge.grievances.find(g => g.grievance_id === lateId).partial_closure, partial.note);
+  assert.equal((await desk()).incidents.find(i => i.incident_id === incidents[1]).member_ids.length, 5);
   const act = (cookie, action, fields = {}, status) => call('grievances/action', { id, action, ...fields }, cookie, status);
   await act(citizen, 'RESOLVE_CASE', { resolutionText: 'done' }, 403);
   await act(staff, 'OVERRIDE_CLASSIFICATION', { category_id: 'C003', reason: 'Test reclassification' });
@@ -160,13 +233,17 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   await act(staff, 'RESOLVE_CASE', { resolutionText: 'completed repairs' });
   assert.equal((await mine()).find(row => row.grievance_id === id).status, 'Resolved');
   await act(citizen, 'CITIZEN_REOPEN_CASE', { comment: 'Needs further repairs' });
+  assert.equal((await mine()).find(g => g.grievance_id === latest.id).status, 'Resolved');
+  assert.equal((await mine()).find(g => g.grievance_id === id).partial_closure, partial.note);
+  await act(staff, 'PARTIAL_CLOSURE', { note: 'Second lane in progress' });
+  await act(citizen, 'CITIZEN_REOPEN_CASE', { id: latest.id, comment: 'Also needs repair' });
+  assert.equal((await mine()).find(g => g.grievance_id === latest.id).partial_closure, 'Second lane in progress');
   await act(staff, 'RESOLVE_CASE', { resolutionText: 'Fixed' });
   await act(citizen, 'CITIZEN_CONFIRM_CLOSURE');
   assert.equal((await call('track?id=' + id, null, citizen)).grievance.status, 'Closed');
   await act(citizen, 'CITIZEN_FEEDBACK', { score: 8 });
   const updates = (await notices(citizen)).items;
-  assert.ok(updates.some(item => item.action === 'CONFIRM_INCIDENT'));
-  assert.equal(updates.filter(item => item.action === 'RESOLVE_CASE').length, 2);
+  assert.equal(updates.filter(item => item.grievanceId === id && item.action === 'RESOLVE_CASE').length, 2);
   assert.ok(!updates.some(item => item.grievanceId === protectedId));
   await mark(citizen, 'readAll');
   assert.equal((await notices(citizen)).unread, 0);

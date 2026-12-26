@@ -80,6 +80,13 @@ export function recordRagOutcome(agent: Span | undefined, outcome: RagOutcome) {
   agent?.setAttribute('rag.outcome', outcome);
 }
 
+export function recordAgentResult(count: number, kind: 'matches' | 'linked') {
+  const state = current();
+  if (!state || state.excluded) return;
+  state.draftStatus = kind === 'matches' ? count + ' similar cases' : count ? 'Linked to existing report' : 'Standalone report';
+  state.root.setAttribute('agent.' + kind, count);
+}
+
 export function recordDraftStatus(hasCategory: boolean, hasLocality: boolean) {
   const state = current();
   if (state && !state.excluded) state.draftStatus = draftSummary(hasCategory, hasLocality);
@@ -93,20 +100,23 @@ export async function checkCategory(id?: string) {
   if (state.excluded) state.pending.length = 0;
 }
 
-export async function withTrace(name: 'civic-intake-chat' | 'civic-intake-asr', request: Request,
+export async function withTrace(name: 'civic-intake-chat' | 'civic-intake-asr' | 'memory-agent' | 'duplicate-agent', request: Request,
   body: unknown, run: () => Promise<Response>, startTime: number) {
   const provider = initialize();
   if (!provider || Math.random() >= provider.rate) return run();
+  const agent = name.endsWith('-agent');
   let root: Span;
   try {
     if (await excluded(request, body)) return run();
     const displayName = name === 'civic-intake-chat' ? 'Intake + RAG' : name;
     root = provider.tracer.startSpan(displayName, { startTime, attributes: {
-      'openinference.span.kind': 'CHAIN', 'request.id': randomUUID(),
-      'http.route': name === 'civic-intake-chat' ? '/api/chat' : '/api/asr',
+      'openinference.span.kind': agent ? 'AGENT' : 'CHAIN', 'request.id': randomUUID(),
+      'http.route': name === 'memory-agent' ? '/api/officer/memory'
+        : name === 'duplicate-agent' ? '/api/grievances'
+        : name === 'civic-intake-chat' ? '/api/chat' : '/api/asr',
       'session.id': extractSessionIdFromRequest(request),
       'user.id': await resolveAuthenticatedUserId(request),
-      'input.value': sessionInput(request, body, name === 'civic-intake-asr'),
+      'input.value': agent ? (name === 'memory-agent' ? 'Retrieve similar cases' : 'Check for duplicate reports') : sessionInput(request, body, name === 'civic-intake-asr'),
       'input.mime_type': 'text/plain',
     } }, ROOT_CONTEXT);
   } catch { return run(); }
@@ -122,6 +132,7 @@ export async function withTrace(name: 'civic-intake-chat' | 'civic-intake-asr', 
       try {
         const outcome = status >= 400
           ? `Request failed · ${state.failure ?? 'processing'} (HTTP ${status})`
+          : agent ? state.draftStatus ?? 'Case processed'
           : name === 'civic-intake-asr' ? 'Speech processed · transcript private'
           : `${state.ragOutcome ? 'RAG: ' + state.ragOutcome + ' · ' : ''}${state.draftStatus ?? 'Reply generated'} · reply private`;
         root.setAttributes({

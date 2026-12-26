@@ -1,0 +1,24 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/db';
+import { failure, session } from '@/lib/portal';
+import { memoryAgent, restricted } from '@/lib/caseAgents';
+import { recordAgentResult, withTrace } from '@/lib/telemetry/tracing';
+
+export async function GET(request: NextRequest) {
+  const user = await session(request);
+  if (!user || user.role === 'citizen') return failure('Staff session required', 403);
+  const id = request.nextUrl.searchParams.get('id');
+  if (!id) return failure('Ticket ID required', 400);
+  try {
+    const row = await prisma.grievance.findUnique({ where: { id } });
+    if (!row) return failure('Ticket not found', 404);
+    if (restricted(row)) return NextResponse.json({ data: { matches: [], restricted: true } });
+    return await withTrace('memory-agent', request, { knownDetails: { categoryId: row.categoryId } }, async () => {
+      const matches = await memoryAgent(row);
+      recordAgentResult(matches.length, 'matches');
+      return NextResponse.json({ data: { matches } });
+    }, Date.now());
+  } catch {
+    return failure('Similar cases unavailable');
+  }
+}

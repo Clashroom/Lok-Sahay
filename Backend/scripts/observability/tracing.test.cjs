@@ -102,6 +102,27 @@ test('local AI observability', async t => {
   const provider = initialize();
   await require('@/instrumentation').register();
   assert.equal(initialize(), provider);
+  await t.test('case agents have separate private Phoenix roots and suppress protected filings', async () => {
+    const { withTrace, recordAgentResult } = require('@/lib/telemetry/tracing');
+    const request = new Request('http://localhost/api/officer/memory?id=' + marker);
+    for (const name of ['duplicate-agent', 'memory-agent']) {
+      for (const protectedFiling of [false, true]) {
+        await withTrace(name, request, { protectedFiling, knownDetails: { categoryId: 'C001', description: marker } },
+          async () => {
+            recordAgentResult(1, name === 'duplicate-agent' ? 'linked' : 'matches');
+            return new Response(marker);
+          }, Date.now());
+      }
+    }
+    const saved = await drain();
+    assert.deepEqual(saved.map(span => span.name), ['duplicate-agent', 'memory-agent']);
+    for (const span of saved) {
+      assert.equal(span.attributes['openinference.span.kind'], 'AGENT');
+      assert.equal(span.parent, undefined);
+    }
+    assert.equal(saved[0].attributes['agent.linked'], 1);
+    assert.equal(saved[1].attributes['agent.matches'], 1);
+  });
   await t.test('real LangChain callbacks: seven generations, hierarchy, metrics, concurrent en/hi/mr', async () => {
     const results = await Promise.all(['en','hi','mr'].map((language, i) =>
       send({ ...body, language, text: body.text + [' pothole',' गड्ढा',' खड्डा'][i] }, marker + i)));

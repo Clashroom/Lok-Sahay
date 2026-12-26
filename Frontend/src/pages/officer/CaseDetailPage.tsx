@@ -11,6 +11,7 @@ import {
   ShieldExclamationIcon,
 } from '@heroicons/react/24/outline';
 import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
+import CaseMemory from '../../components/officer/CaseMemory';
 import OfficerLayout from '../../components/layout/OfficerLayout';
 import {
   AgentTimeline,
@@ -36,6 +37,8 @@ import {
   overrideCase,
   reassignCase,
   resolveCase,
+  savePartialClosure,
+  getIncidentById,
 } from '../../services/dataRepo';
 import { getSession } from '../../services/authSession';
 import type { PriorityLevel } from '../../types/domain';
@@ -118,6 +121,11 @@ export default function CaseDetailPage() {
     );
   }
 
+  const incident = caseRow.incident_id ? getIncidentById(caseRow.incident_id) : null;
+  const activeCount = incident?.member_ids.filter(id => {
+    const member = getCaseById(id);
+    return member && member.status !== 'Closed' && member.status !== 'Resolved';
+  }).length ?? 1;
   const effectiveCatId = overrideCatId ?? caseRow.category_id;
   const effectivePriority = overridePriority ?? caseRow.priority;
   const effectiveDeptId = overrideDeptId ?? caseRow.department_id;
@@ -205,6 +213,15 @@ export default function CaseDetailPage() {
         type: 'success',
         text: `Reassigned ${caseRow.grievance_id} to ${nextDept?.department_name ?? effectiveReassignDeptId}.`,
       });
+    }
+  };
+
+  const handlePartial = async () => {
+    const updated = await savePartialClosure(caseRow.grievance_id, resolutionText.trim());
+    if (updated) {
+      setResolutionText('');
+      setRefreshTick(t => t + 1);
+      setActionBanner({ type: 'success', text: 'Partial closure saved. Work remains in progress.' });
     }
   };
 
@@ -343,7 +360,10 @@ export default function CaseDetailPage() {
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#0B2545]">
                   <RectangleGroupIcon className="w-4 h-4 text-[#C2410C]" aria-hidden="true" />
                   <span>
-                    Linked to Incident Cluster <strong className="font-mono">{caseRow.incident_id}</strong>
+                    {ENABLE_BACKEND_API ? 'Duplicate Agent · ' : 'Linked to Incident Cluster '}<strong className="font-mono">{caseRow.incident_id}</strong>
+                    {ENABLE_BACKEND_API && !isTerminalStatus && (
+                      <span className="block mt-1">Officer actions apply to all {activeCount} active reports. Split unrelated reports first. Do not include personal details in shared notes.</span>
+                    )}
                   </span>
                 </div>
                 <Link
@@ -487,6 +507,7 @@ export default function CaseDetailPage() {
                 </section>
               )}
 
+              {ENABLE_BACKEND_API && <CaseMemory key={caseRow.grievance_id + caseRow.category_id} id={caseRow.grievance_id} />}
               {/* Similar Historical Cases */}
               {explainability && explainability.similar_cases.length > 0 && (
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
@@ -742,6 +763,12 @@ export default function CaseDetailPage() {
                 </AnimatePresence>
               </div>
 
+              {caseRow.partial_closure && (
+                <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm break-words">
+                  <h2 className="font-bold text-[#0B2545]">Last partial closure</h2>
+                  <p className="mt-1 whitespace-pre-wrap">{caseRow.partial_closure}</p>
+                </section>
+              )}
               {/* 4. Human Officer Resolution (Never AI Auto-Close) */}
               <form
                 onSubmit={handleResolve}
@@ -775,12 +802,18 @@ export default function CaseDetailPage() {
                   />
                 </div>
 
+                {ENABLE_BACKEND_API && (
+                  <button type="button" disabled={isTerminalStatus || !resolutionText.trim()} onClick={handlePartial}
+                    className="w-full min-h-[44px] px-4 rounded-xl border border-[#0B2545] text-[#0B2545] text-sm font-semibold disabled:opacity-50">
+                    Save partial closure · Keep in progress
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={isTerminalStatus}
                   className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
                 >
-                  Mark Resolved (Human Officer)
+                  {ENABLE_BACKEND_API && activeCount > 1 ? 'Mark all ' + activeCount + ' active reports resolved' : 'Mark Resolved (Human Officer)'}
                 </button>
               </form>
             </aside>

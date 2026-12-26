@@ -33,6 +33,7 @@ import {
   getDepartments,
   getEvalMetrics,
   getHistoryCases,
+  officerTickets,
   getIncidentGroups,
 } from '../../services/dataRepo';
 import type { CaseStatus, HistoryCaseRow, PriorityLevel } from '../../types/domain';
@@ -153,7 +154,7 @@ export default function OfficerDashboardPage() {
 
   const filteredCases = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return allCases.filter((row) => {
+    return officerTickets(allCases.filter((row) => {
       if (selectedDept !== 'ALL' && row.department_id !== selectedDept) return false;
       if (selectedPriority !== 'ALL' && row.priority !== selectedPriority) return false;
       if (selectedStatus !== 'ALL' && row.status !== selectedStatus) return false;
@@ -161,13 +162,14 @@ export default function OfficerDashboardPage() {
       if (!q) return true;
       return (
         row.grievance_id.toLowerCase().includes(q) ||
+        row.incident_id?.toLowerCase().includes(q) ||
         row.category.toLowerCase().includes(q) ||
         row.subcategory.toLowerCase().includes(q) ||
         row.broad_location_taluka.toLowerCase().includes(q) ||
         row.broad_location_locality.toLowerCase().includes(q) ||
         row.complaint_text.toLowerCase().includes(q)
       );
-    });
+    }));
   }, [allCases, searchQuery, selectedDept, selectedPriority, selectedStatus, sensitiveOnly]);
 
   const activeFilterCount =
@@ -185,9 +187,9 @@ export default function OfficerDashboardPage() {
     return filteredCases.slice(start, start + PAGE_SIZE);
   }, [filteredCases, safePage]);
 
-  const reviewCount = allCases.filter(c => c.status !== 'Closed' && c.status !== 'Resolved' &&
+  const reviewCount = officerTickets(allCases.filter(c => c.status !== 'Closed' && c.status !== 'Resolved' &&
     (c.sensitive || c.identity_hiding || (c.ai_confidence ?? 1) < 0.75 ||
-      ['Received', 'Submitted', 'Reopened'].includes(c.status))).length;
+      ['Received', 'Submitted', 'Reopened'].includes(c.status)))).length;
   const sensitiveOpenCount = useMemo(
     () =>
       allCases.filter(
@@ -237,6 +239,13 @@ export default function OfficerDashboardPage() {
           >
             {row.grievance_id}
           </Link>
+          {row.incident_id && (
+            <Link to={'/officer/incidents/' + encodeURIComponent(row.incident_id)} onClick={e => e.stopPropagation()}
+              className="block text-xs font-semibold text-blue-800 underline">{row.incident_id}</Link>
+          )}
+          {row.partial_closure && !['Resolved', 'Closed'].includes(row.status) && (
+            <span className="block text-xs text-amber-800">Partial closure</span>
+          )}
           <PolicyBadge
             sensitive={row.sensitive}
             identityHiding={row.identity_hiding}

@@ -1,5 +1,6 @@
 const labels: Record<string, [string, string, string]> = {
   INTAKE_SUBMIT: ['Received for review', 'समीक्षा के लिए प्राप्त', 'पुनरावलोकनासाठी प्राप्त'],
+  PARTIAL_CLOSURE: ['Partial closure · work continues', 'आंशिक समाधान · काम जारी है', 'अंशतः निराकरण · काम सुरू आहे'],
   APPROVE_ROUTING: ['Work in progress', 'कार्य प्रगति पर है', 'काम सुरू आहे'],
   OVERRIDE_CLASSIFICATION: ['Classification updated', 'वर्गीकरण बदला गया', 'वर्गीकरण बदलले'],
   REASSIGN_DEPT: ['Assignment updated', 'जिम्मेदारी बदली गई', 'जबाबदारी बदलली'],
