@@ -2,9 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { hiddenIncidentIds, staffCaseScope } from '@/lib/caseAccess';
+import { receiptCookie, receiptOwns } from '@/lib/privateReceipt';
+import { maskFields } from '@/lib/intakeSafety';
 import { initialDelivery } from '@/lib/webhooks';
 import { parseCsvBoolean, readDataset } from '@/lib/datasets';
 import { caseView, categoryFor, failure, recordEvent, session, workflowOf } from '@/lib/portal';
+import { encryptWorkflow } from '@/lib/protectedWorkflow';
 
 const note = z.string().trim().min(1).max(5000);
 const schema = z.discriminatedUnion('action', [
@@ -24,21 +28,35 @@ const schema = z.discriminatedUnion('action', [
 
 export async function POST(request: NextRequest) {
   const user = await session(request);
-  if (!user) return failure('Please sign in again', 401);
+  if (!user && !request.cookies.has(receiptCookie)) return failure('Please sign in again', 401);
   const body = await request.json().catch(() => null);
   const result = schema.safeParse(body);
   if (!result.success || typeof body.id !== 'string') return failure('Invalid action details', 400);
   const input = result.data;
   const citizen = input.action.startsWith('CITIZEN_');
-  if (citizen !== (user.role === 'citizen')) return failure('Access denied', 403);
+  if (citizen ? user && user.role !== 'citizen' : !user || user.role === 'citizen') return failure('Access denied', 403);
   try {
+    const fields = ['note', 'comment', 'reason', 'resolutionText', 'assignee'].filter(key => key in input);
+    if (fields.length) {
+      const values = input as Record<string, string>;
+      const safe = await maskFields(fields.map(key => values[key] ?? ''));
+      if (safe.unavailable) return failure('Privacy check unavailable. Please retry.');
+      fields.forEach((key, i) => { values[key] = safe.fields[i]; });
+    }
     return await prisma.$transaction(async tx => {
       // Check ticket status and incident membership under the same lock as filings and splits.
       await tx.$executeRaw`LOCK TABLE "grievances" IN SHARE ROW EXCLUSIVE MODE`;
-      const row = await tx.grievance.findUnique({ where: { id: body.id } });
-      if (!row || (citizen && (!user.phone_hash || user.phone_hash !== row.phoneHash))) {
-        return failure('Ticket not found', 404);
-      }
+      const scope = citizen || !user ? null : await staffCaseScope(tx, user);
+      if (!citizen && !scope) return failure('Staff session required', 403);
+      const access = scope?.where ?? { OR: [
+        ...(user?.phone_hash ? [{ phoneHash: user.phone_hash, protectedFiling: false }] : []),
+        ...(request.cookies.has(receiptCookie) ? [{ protectedFiling: true }] : []),
+      ] };
+      const row = await tx.grievance.findFirst({ where: { id: body.id, ...access } });
+      if (!row) return failure('Ticket not found', 404);
+      if (citizen && row.protectedFiling && !await receiptOwns(request, row)) return failure('Ticket not found', 404);
+      const actor = citizen && row.protectedFiling ? 'PROTECTED_CITIZEN' : user!.id;
+      const role = citizen ? 'citizen' : user!.role;
       const resolved = row.status === 'RESOLVED';
       const closed = row.status === 'CLOSED';
       if (citizen ? !(resolved || (closed && input.action === 'CITIZEN_FEEDBACK')) : resolved || closed) {
@@ -52,10 +70,12 @@ export async function POST(request: NextRequest) {
       const category = input.action === 'OVERRIDE_CLASSIFICATION'
         ? await categoryFor(input.category_id ?? row.categoryId) : undefined;
       if (input.action === 'OVERRIDE_CLASSIFICATION' && !category) return failure('Unknown category', 400);
-      if (!citizen && 'incidentId' in body && body.incidentId !== row.incidentId) {
+      const hiddenGroup = scope && row.incidentId &&
+        (await hiddenIncidentIds(tx, scope.where, [row.incidentId])).has(row.incidentId);
+      if (!citizen && 'incidentId' in body && body.incidentId !== (hiddenGroup ? null : row.incidentId)) {
         return failure('Incident membership changed. Refresh before applying this update.', 409);
       }
-      if (row.incidentId && category &&
+      if (row.incidentId && !hiddenGroup && category &&
           (parseCsvBoolean(category.sensitive) || parseCsvBoolean(category.identity_hiding))) {
         return failure('Split this ticket before assigning a protected category.', 409);
       }
@@ -113,18 +133,28 @@ export async function POST(request: NextRequest) {
           workflow.citizen_feedback = detail = input.score + '/10';
           break;
       }
-      const event = await recordEvent(tx, user.id, user.role, input.action, row.id,
+      if (hiddenGroup && (patch.sensitive || patch.identityHiding)) patch.incidentId = null;
+      if (patch.departmentId && patch.departmentId !== row.departmentId) {
+        // A transfer must not leave the new department linked to the old department's incident.
+        patch.incidentId = null;
+        if (input.action === 'OVERRIDE_CLASSIFICATION') patch.assignee = null;
+      }
+      const event = await recordEvent(tx, actor, role, input.action, row.id,
         input.action.replaceAll('_', ' '));
       const previous = Array.isArray(workflow.timeline_events) ? workflow.timeline_events : [];
       workflow.timeline_events = [...previous, {
-        id: event.id, timestamp: now, actor: user.role, title: input.action.replaceAll('_', ' '),
+        id: event.id, timestamp: now, actor: role, title: input.action.replaceAll('_', ' '),
         detail, status: 'completed',
       }];
-      const saved = await tx.grievance.update({ where: { id: row.id }, data: { ...patch, workflow } });
+      const saved = await tx.grievance.update({ where: { id: row.id },
+        data: { ...patch, workflow: encryptWorkflow(workflow, row.id) } });
       await tx.notification.create({ data: {
         grievanceId: saved.id, departmentId: saved.departmentId, action: input.action, delivery: initialDelivery(),
       } });
-      const grievance = await caseView(saved);
+      if (scope && !await tx.grievance.count({ where: { id: saved.id, ...scope.where } })) {
+        return NextResponse.json({ data: { removedId: saved.id, grievance: null, updated: [] } });
+      }
+      const grievance = await caseView(hiddenGroup ? { ...saved, incidentId: null } : saved);
       return NextResponse.json({ data: { grievance, updated: [grievance] } });
     });
   } catch {

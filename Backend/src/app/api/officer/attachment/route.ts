@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import { staffCaseScope } from '@/lib/caseAccess';
+import { encryptField, decryptField } from '@/lib/dataProtection';
 import { failure, recordEvent, session } from '@/lib/portal';
+import { validateEvidenceContent } from '@/lib/evidenceValidation';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
@@ -33,9 +36,14 @@ export async function GET(request: NextRequest) {
   if (!user || user.role === 'citizen') return failure('Staff session required', 403);
   const id = request.nextUrl.searchParams.get('id');
   if (!id) return failure('Missing attachment ID', 400);
-  const file = await prisma.attachment.findUnique({ where: { id } });
+  const scope = await staffCaseScope(prisma, user);
+  if (!scope) return failure('Staff session required', 403);
+  const file = await prisma.attachment.findFirst({ where: { id, grievance: scope.where } });
   if (!file) return failure('Attachment not found', 404);
-  return new NextResponse(Buffer.from(file.content), {
+  let bytes;
+  try { bytes = decryptField(file.content, file.grievanceId + ':file:' + file.id); }
+  catch { return failure('Evidence failed integrity verification or requires migration.', 409); }
+  return new NextResponse(bytes, {
     headers: {
       'Content-Type': 'application/octet-stream',
       'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(file.name),
@@ -89,27 +97,34 @@ export async function POST(request: NextRequest) {
     if (totalBytes > MAX_TOTAL_BYTES) {
       return failure('Total upload size exceeds 25 MB.', 400);
     }
+    const content = Buffer.from(await file.arrayBuffer());
+    const validated = validateEvidenceContent(safeName, content);
+    if (!validated.ok) return failure(validated.message, 400);
     prepared.push({
       name: safeName,
-      content: Buffer.from(await file.arrayBuffer()),
+      content,
     });
   }
 
   try {
     const created = await prisma.$transaction(async (tx) => {
-      const exists = await tx.grievance.findUnique({
-        where: { id: grievanceId },
+      await tx.$queryRaw`SELECT id FROM grievances WHERE id = ${grievanceId} FOR UPDATE`;
+      const scope = await staffCaseScope(tx, user);
+      if (!scope) return null;
+      const exists = await tx.grievance.findFirst({
+        where: { id: grievanceId, ...scope.where },
         select: { id: true },
       });
       if (!exists) return null;
 
       const rows: { id: string; name: string }[] = [];
       for (const item of prepared) {
+        const id = crypto.randomUUID();
         const saved = await tx.attachment.create({
           data: {
-            grievanceId,
-            name: item.name,
-            content: item.content,
+            id, grievanceId,
+            name: 'evidence-' + id.slice(0, 8) + item.name.slice(item.name.lastIndexOf('.')),
+            content: encryptField(item.content, grievanceId + ':file:' + id),
           },
           select: { id: true, name: true },
         });
@@ -122,7 +137,7 @@ export async function POST(request: NextRequest) {
         user.role,
         'EVIDENCE_UPLOADED',
         grievanceId,
-        `Uploaded ${rows.length} evidence file(s): ${rows.map((r) => r.name).join(', ')}`,
+        `Uploaded ${rows.length} evidence file(s)`,
         'case'
       );
 

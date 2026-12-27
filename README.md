@@ -158,7 +158,16 @@ npm run dev
 - Opens on `http://localhost:5173` (or pass `npm run dev -- --port 5174 --strictPort`).
 - Copy `Frontend/.env.example` to `Frontend/.env`. The default, `VITE_APP_MODE=local`, uses the Vite proxy to 127.0.0.1:3001 only on a loopback development host. Set `VITE_APP_MODE=global` and restart Vite for standalone preview. Production builds and non-loopback hosts always run without backend calls.
 - Local mode needs PostgreSQL and a non-placeholder JWT secret. Use fictional 12-digit Aadhaar test numbers only. Request an OTP at Login or Intake and read the six-digit code from the **backend development terminal** (`[LOCAL OTP]`). Codes expire after five minutes, five failed attempts, successful verification, or resend. No SMS or UIDAI verification occurs. The backend issues an HttpOnly JWT cookie. Protected submissions are not linked to a citizen account.
-- Staff sign-in uses the database accounts created by the development seed with `DEMO_AUTH_ENABLED=true`. The development seed includes `OFF-NANDED-01` and `ADM-NANDED-01` (password `demo`). The operational queue starts empty; file a grievance to populate it. Categories, departments and location options come from backend CSV datasets. Use `node --test scripts/portal.test.cjs` from Backend with both dev servers running and a local test database to exercise the workflow.
+- Local demo staff use password `demo` with `DEMO_AUTH_ENABLED=true`. On an existing **disposable demo database**, run `npm run db:seed-staff` from [Backend](./Backend) to add missing accounts without resetting passwords or reseeding cases. The full seed also creates synthetic grievances. Run `npm run test:portal` only with both dev servers and the test runner using the same isolated test database.
+
+  | Account | Connected case access |
+  | --- | --- |
+  | `OFF-NANDED-01` | Water Supply (D002), ordinary cases |
+  | `OFF-ROADS-01` | Public Works (D001), ordinary cases |
+  | `ADM-NANDED-01` | Ordinary cases across departments and their audit events |
+  | `REV-NANDED-01` | Protected cases only, across departments; no history or grouping |
+
+  The server assigns the protected-only desk via `SENSITIVE_REVIEWER_IDS` (comma-separated staff IDs). A blank value disables it; if unset, only local demo mode defaults to `REV-NANDED-01`. Being an admin or a named assignee does not grant protected access. Normal ticket transfers remove access from the previous department. Preview mode uses simulated browser data, not these server permissions. Never use demo accounts with real complaints.
 
 - **Never** put private API keys, JWT secrets, or model paths in `Frontend/` env variables.
 

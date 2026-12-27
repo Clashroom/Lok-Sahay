@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { AUTH_COOKIE_NAME } from '../../../../lib/authJwt';
+import { receiptCookie } from '@/lib/privateReceipt';
 
 export function POST() {
   const response = NextResponse.json({ data: { loggedOut: true } });
@@ -10,5 +11,6 @@ export function POST() {
     path: '/',
     maxAge: 0,
   });
+  response.cookies.set(receiptCookie, '', { path: '/api', httpOnly: true, maxAge: 0 });
   return response;
 }

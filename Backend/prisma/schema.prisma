@@ -180,6 +180,7 @@ model Callback {
   createdAt DateTime @default(now())
   name      String
   phone     String
+  phoneEnc  Bytes?
   topic     String
   notifications Notification[]
 

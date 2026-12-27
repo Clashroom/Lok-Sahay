@@ -149,6 +149,7 @@ export interface IncidentGroup {
 }
 
 export interface AuditLogEntry {
+  integrity?: 'verified' | 'invalid' | 'legacy';
   audit_id: string;
   timestamp: string;
   actor_id: string;

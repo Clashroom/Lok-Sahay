@@ -4,6 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'csv-parse/sync';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+require('../scripts/register-ts.cjs');
+require('@next/env').loadEnvConfig(process.cwd(), true);
+const { encryptField } = require('../src/lib/dataProtection.ts');
+const { recordEvent } = require('../src/lib/audit.ts');
 
 const prisma = new PrismaClient();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -31,11 +38,24 @@ function todayUtcStart() {
 async function main() {
   const passwordHash = await bcrypt.hash('demo', 12);
 
-  // Keep a single Officer account (OFF-NANDED-01) plus Admin (ADM-NANDED-01)
   const accounts = [
-    ['OFF-NANDED-01', 'Er. S. Deshmukh (Duty Officer - All Departments)', 'OFFICER', 'D002'],
+    ['OFF-NANDED-01', 'Er. S. Deshmukh (Water Supply)', 'OFFICER', 'D002'],
+    ['OFF-ROADS-01', 'Public Works Duty Officer', 'OFFICER', 'D001'],
+    ['REV-NANDED-01', 'Protected Case Reviewer', 'OFFICER', 'D020'],
     ['ADM-NANDED-01', 'District Grievance Nodal Admin', 'ADMIN', 'D020'],
   ];
+
+  if (process.argv.includes('--staff-only')) {
+    if (process.env.NODE_ENV === 'production' || process.env.DEMO_AUTH_ENABLED === 'false') {
+      throw new Error('Demo staff setup is disabled.');
+    }
+    const result = await prisma.user.createMany({
+      data: accounts.map(([id, displayName, role, departmentId]) => ({ id, displayName, role, departmentId, passwordHash })),
+      skipDuplicates: true,
+    });
+    console.log(`Added ${result.count} missing demo accounts. Existing accounts and grievances unchanged.`);
+    return;
+  }
 
   // Remove the extra demo officer account if present
   await prisma.user.deleteMany({
@@ -66,7 +86,8 @@ async function main() {
   const subset = sorted.slice(0, MAX_SEED_CASES);
 
   // Build deterministic demo incident clusters prioritizing OPEN rows so clusters show Confirmed & Unconfirmed states
-  const openSubset = subset.filter((row) => {
+  const routine = subset.filter(row => ![row.sensitive, row.identity_hiding].some(flag => String(flag).toLowerCase() === 'true'));
+  const openSubset = routine.filter((row) => {
     const key = String(row.status ?? 'In Progress').trim().toLowerCase();
     return OPEN_STATUSES.has(STATUS_MAP[key] ?? 'IN_PROGRESS');
   });
@@ -76,7 +97,7 @@ async function main() {
     const catId = String(row.category_id ?? '').trim();
     const taluka = String(row.broad_location_taluka ?? 'Nanded').trim();
     if (!id || !catId) continue;
-    const key = `${catId}::${taluka}`;
+    const key = `${row.department_id}::${catId}::${taluka}`;
     const list = byCatTaluka.get(key) ?? [];
     list.push(row);
     byCatTaluka.set(key, list);
@@ -94,9 +115,10 @@ async function main() {
     for (const row of openSubset) {
       const catId = String(row.category_id ?? '').trim();
       if (!catId) continue;
-      const list = byCat.get(catId) ?? [];
+      const key = `${row.department_id}::${catId}`;
+      const list = byCat.get(key) ?? [];
       list.push(row);
-      byCat.set(catId, list);
+      byCat.set(key, list);
     }
     for (const group of Array.from(byCat.values()).sort((a, b) => b.length - a.length)) {
       if (multiGroups.length >= 5) break;
@@ -110,12 +132,13 @@ async function main() {
   // Fallback to all rows if open rows alone yielded fewer than 3 clusters
   if (multiGroups.length < 3) {
     const allByCat = new Map();
-    for (const row of subset) {
+    for (const row of routine) {
       const catId = String(row.category_id ?? '').trim();
       if (!catId) continue;
-      const list = allByCat.get(catId) ?? [];
+      const key = `${row.department_id}::${catId}`;
+      const list = allByCat.get(key) ?? [];
       list.push(row);
-      allByCat.set(catId, list);
+      allByCat.set(key, list);
     }
     for (const group of Array.from(allByCat.values()).sort((a, b) => b.length - a.length)) {
       if (multiGroups.length >= 5) break;
@@ -177,6 +200,7 @@ async function main() {
     const incidentId = incidentByGrievance.get(id) ?? null;
 
     const workflow = {
+      retrievalEligible: !sensitive && !identityHiding,
       resolution_text: row.resolution_text || '',
       resolution_date: row.resolution_date || null,
       resolution_actor: row.resolution_actor || 'NOT_RESOLVED',
@@ -192,7 +216,7 @@ async function main() {
         status,
         priority: String(row.priority ?? 'MEDIUM').trim().toUpperCase(),
         descriptionMasked: complaintText,
-        descriptionEnc: Buffer.from(complaintText, 'utf8'),
+        descriptionEnc: encryptField(complaintText, id + ':description'),
         language: 'en',
         taluka: String(row.broad_location_taluka ?? 'Nanded').trim(),
         locality: String(row.broad_location_locality ?? '').trim(),
@@ -213,11 +237,10 @@ async function main() {
         id,
         categoryId: String(row.category_id ?? '').trim(),
         departmentId: String(row.department_id ?? '').trim(),
-        assignee: 'OFF-NANDED-01',
         status,
         priority: String(row.priority ?? 'MEDIUM').trim().toUpperCase(),
         descriptionMasked: complaintText,
-        descriptionEnc: Buffer.from(complaintText, 'utf8'),
+        descriptionEnc: encryptField(complaintText, id + ':description'),
         language: 'en',
         taluka: String(row.broad_location_taluka ?? 'Nanded').trim(),
         locality: String(row.broad_location_locality ?? '').trim(),
@@ -245,21 +268,13 @@ async function main() {
       where: { target: confirmedTarget, action: 'CONFIRM_INCIDENT' },
     });
     if (!existingConfirm) {
-      await prisma.portalEvent.create({
-        data: {
-          actor: 'OFF-NANDED-01',
-          role: 'officer',
-          action: 'CONFIRM_INCIDENT',
-          target: confirmedTarget,
-          kind: 'incident',
-          detail: `Confirmed cluster ${confirmedTarget} from seeded civic dataset.`,
-        },
-      });
+      await prisma.$transaction(tx => recordEvent(tx, 'ADM-NANDED-01', 'admin', 'CONFIRM_INCIDENT',
+        confirmedTarget, 'Confirmed synthetic incident', 'incident'));
     }
   }
 
   console.log(
-    `Seeded ${accounts.length} staff accounts (1 Officer, 1 Admin), ${seededCases} grievances (${openIdx} open across equal SLA tiers), and ${clusterIds.length} incident clusters.`
+    `Seeded ${accounts.length} staff accounts (2 department officers, 1 reviewer, 1 admin), ${seededCases} grievances (${openIdx} open across equal SLA tiers), and ${clusterIds.length} incident clusters.`
   );
 }
 

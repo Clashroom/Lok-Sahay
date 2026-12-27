@@ -2,18 +2,36 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { initialDelivery } from '@/lib/webhooks';
-import { duplicateWindowDays, restricted } from '@/lib/caseAgents';
+import { verifyAudit } from '@/lib/audit';
+import { duplicateWindowDays } from '@/lib/caseAgents';
+import { hiddenIncidentIds, routineCases, staffCaseScope } from '@/lib/caseAccess';
 import { workflowOf, caseView, failure, recordEvent, session } from '@/lib/portal';
+import { encryptWorkflow } from '@/lib/protectedWorkflow';
 
 export async function GET(request: NextRequest) {
   const user = await session(request);
   if (!user || user.role === 'citizen') return failure('Staff session required', 403);
   try {
-    const [rows, events] = await prisma.$transaction([
-      prisma.grievance.findMany({ orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
-        include: { attachments: { select: { id: true, name: true } } } }),
-      prisma.portalEvent.findMany({ orderBy: { timestamp: 'desc' } }),
-    ]);
+    const scope = await staffCaseScope(prisma, user);
+    if (!scope) return failure('Staff session required', 403);
+    const { rows, events } = await prisma.$transaction(async tx => {
+      const rows = await tx.grievance.findMany({
+        where: scope.where, orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
+        include: { attachments: { select: { id: true, name: true } } },
+      });
+      // Never present a partial or protected legacy cluster as a reviewable incident.
+      const ids = [...new Set(rows.flatMap(row => row.incidentId ? [row.incidentId] : []))];
+      const blocked = await hiddenIncidentIds(tx, scope.where, ids);
+      for (const row of rows) if (blocked.has(row.incidentId)) row.incidentId = null;
+      const incidentEvents = { kind: 'incident', target: { in: ids.filter(id => !blocked.has(id)) } };
+      const events = await tx.portalEvent.findMany({
+        where: user.role === 'admin'
+          ? { OR: [{ kind: 'case', target: { in: rows.map(row => row.id) } }, incidentEvents, { kind: 'auth' }] }
+          : { ...incidentEvents, action: 'CONFIRM_INCIDENT' },
+        orderBy: { timestamp: 'desc' },
+      });
+      return { rows, events };
+    }, { isolationLevel: 'RepeatableRead' });
     const grievances = await Promise.all(rows.map(async row => ({ ...await caseView(row), attachments: row.attachments })));
     const byId = new Map(grievances.map(row => [row.grievance_id, row]));
     const groups = new Map<string, typeof grievances>();
@@ -39,16 +57,18 @@ export async function GET(request: NextRequest) {
           : confirmation ? 'Confirmed Incident' : 'Unconfirmed Cluster',
       };
     });
-    const audit = user.role === 'admin' ? events.map(event => {
+    const audit = user.role === 'admin' ? verifyAudit(events).map(event => {
       const row = byId.get(event.target);
       return {
         audit_id: event.id, timestamp: event.timestamp, actor_id: event.actor, actor_role: event.role,
         action: event.action, target_id: event.target, target_type: event.kind,
         category_id: row?.category_id, department_id: row?.department_id,
-        sensitive_flag: !!(row?.sensitive || row?.identity_hiding), details_summary: event.detail,
+        sensitive_flag: !!(row?.sensitive || row?.identity_hiding),
+        integrity: event.integrity, details_summary: event.kind === 'incident' ? event.action : event.detail,
       };
     }) : [];
-    return NextResponse.json({ data: { grievances, incidents, audit, duplicateWindowDays: duplicateWindowDays() } });
+    return NextResponse.json({ data: { grievances, incidents, audit, reviewer: scope.reviewer,
+      duplicateWindowDays: duplicateWindowDays() } }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return failure('Could not load staff workspace');
   }
@@ -68,20 +88,33 @@ export async function PATCH(request: NextRequest) {
   try {
     return await prisma.$transaction(async tx => {
       await tx.$executeRaw`LOCK TABLE "grievances" IN SHARE ROW EXCLUSIVE MODE`;
-      const members = await tx.grievance.findMany({ where: { incidentId: id } });
+      const scope = await staffCaseScope(tx, user);
+      if (!scope) return failure('Staff session required', 403);
+      const visibleMembers = async (incidentId: string) => {
+        const members = await tx.grievance.findMany({
+          where: { incidentId, AND: [scope.where, routineCases] },
+          select: { id: true, departmentId: true, workflow: true },
+        });
+        const total = await tx.grievance.count({ where: { incidentId } });
+        return members.length === total ? members : [];
+      };
+      const members = await visibleMembers(id);
       if (!members.length) return failure('Incident not found', 404);
       if (action === 'SPLIT_INCIDENT') {
         if (!target || !members.some(m => m.id === target)) return failure('Invalid member', 400);
         const split = members.find(m => m.id === target)!;
         await tx.grievance.update({ where: { id: target }, data: {
-          incidentId: null, workflow: { ...workflowOf(split), split_from_incident: id },
+          incidentId: null, workflow: encryptWorkflow({ ...workflowOf(split), split_from_incident: true }, split.id),
         } });
       } else if (action === 'MERGE_INCIDENT') {
-        if (!target || target === id || !await tx.grievance.count({ where: { incidentId: target } })) {
+        if (!target || target === id) {
           return failure('Invalid merge target', 400);
         }
-        const combined = [...members, ...await tx.grievance.findMany({ where: { incidentId: target } })];
-        if (combined.some(restricted)) return failure('Protected reports cannot be merged', 409);
+        const destination = await visibleMembers(target);
+        if (!destination.length) return failure('Incident not found', 404);
+        if ([...members, ...destination].some(row => row.departmentId !== destination[0].departmentId)) {
+          return failure('Only incidents in the same department can be merged.', 409);
+        }
         await tx.grievance.updateMany({ where: { incidentId: id }, data: { incidentId: target } });
       }
       await recordEvent(tx, user.id, user.role, action, id, action + ' ' + (target ?? id), 'incident');

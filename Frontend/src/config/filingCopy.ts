@@ -1,5 +1,6 @@
 export const filingCopy = {
   en: {
+    privateReview: 'Received for restricted review. Keep the receipt private.',
     preview: 'Preview only · Tickets stay in this browser. Nothing is sent to a department.',
     previewAction: 'Create demo ticket',
     previewTitle: 'Demo ticket created',
@@ -15,6 +16,7 @@ export const filingCopy = {
     storage: 'This browser could not save the demo ticket. Check browser storage and try again.',
   },
   hi: {
+    privateReview: 'गोपनीय समीक्षा के लिए प्राप्त हुई। रसीद निजी रखें।',
     preview: 'केवल पूर्वावलोकन · टिकट इसी ब्राउज़र में रहते हैं। शिकायत विभाग को नहीं भेजी जाती।',
     previewAction: 'डेमो टिकट बनाएं',
     previewTitle: 'डेमो टिकट बन गया',
@@ -30,6 +32,7 @@ export const filingCopy = {
     storage: 'डेमो टिकट सहेजा नहीं जा सका। ब्राउज़र का स्टोरेज जाँचें और फिर कोशिश करें।',
   },
   mr: {
+    privateReview: 'गोपनीय तपासणीसाठी प्राप्त झाली. पावती खाजगी ठेवा.',
     preview: 'केवळ पूर्वावलोकन · तिकिटे याच ब्राउझरमध्ये राहतात. तक्रार विभागाकडे पाठवली जात नाही.',
     previewAction: 'डेमो तिकीट तयार करा',
     previewTitle: 'डेमो तिकीट तयार झाले',

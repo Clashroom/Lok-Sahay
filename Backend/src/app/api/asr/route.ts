@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getAsrHealth, transcribeAudioBuffer } from '@/lib/asr/engine';
-import { failed, language as recordLanguage, observe, withTrace } from '@/lib/telemetry/tracing';
+import { failed, language as recordLanguage, observe, suppressTrace, withTrace } from '@/lib/telemetry/tracing';
+import { screenIntake } from '@/lib/intakeSafety';
+import { excluded } from '@/lib/telemetry/privacy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,13 +16,14 @@ export async function POST(request: Request) {
   const start = performance.timeOrigin + performance.now();
   try {
     const formData = await request.formData();
-    return await withTrace('civic-intake-asr', request, formData, () => transcribe(formData), start);
+    const privateAudio = await excluded(request, formData);
+    return await withTrace('civic-intake-asr', request, formData, () => transcribe(formData, privateAudio), start);
   } catch (error) {
     return asrError(error);
   }
 }
 
-async function transcribe(formData: FormData) {
+async function transcribe(formData: FormData, privateAudio: boolean) {
   try {
     const validation = await observe('request-validation', () => {
       const audio = formData.get('audio');
@@ -36,7 +39,7 @@ async function transcribe(formData: FormData) {
     }
 
     const langField = formData.get('lang');
-    const language = typeof langField === 'string' && langField.trim() ? langField.trim() : 'auto';
+    const language = typeof langField === 'string' && /^(mr|hi|en)$/.test(langField) ? langField : 'auto';
 
     const chunkField = formData.get('chunkSeconds');
     const chunkSeconds =
@@ -60,7 +63,14 @@ async function transcribe(formData: FormData) {
       maxNewTokens,
     }));
 
-    return observe('response-serialization', () => NextResponse.json({ data: result }));
+    const { rawText: _raw, text, ...metadata } = result;
+    const screened = await screenIntake([text], privateAudio);
+    if (screened.protectedFiling || screened.unavailable) suppressTrace();
+    return observe('response-serialization', () => NextResponse.json({ data: {
+      ...metadata, text: screened.maskedText, reasonCodes: screened.reasonCodes,
+      safetyFlagged: screened.safetyFlagged, requiresHumanReview: screened.requiresHumanReview,
+      protectedFiling: screened.protectedFiling,
+    } }));
   } catch (error) {
     return asrError(error);
   }
@@ -77,7 +87,7 @@ function asrError(error: unknown) {
     {
       error: {
         code: isClientError ? 'VALIDATION_ERROR' : 'ASR_ERROR',
-        message,
+        message: isClientError ? 'Please check the audio recording.' : 'Transcription unavailable.',
       },
     },
     { status: isClientError ? 400 : 500 },

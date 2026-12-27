@@ -3,12 +3,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { AuthUser } from '@/lib/authJwt';
 import { prisma } from '@/lib/db';
+import { staffCaseScope } from '@/lib/caseAccess';
 import { failure, session } from '@/lib/portal';
 import { initialDelivery, webhookConfig } from '@/lib/webhooks';
 
-function audience(user: AuthUser): Prisma.NotificationWhereInput {
-  if (user.role === 'admin') return {};
-  if (user.role === 'officer') return { departmentId: user.department_id, grievanceId: { not: null } };
+async function audience(user: AuthUser): Promise<Prisma.NotificationWhereInput | null> {
+  if (user.role !== 'citizen') {
+    const scope = await staffCaseScope(prisma, user);
+    if (!scope) return null;
+    // Historical notification.departmentId may be stale after a transfer or reclassification.
+    const cases = { grievance: scope.where };
+    return user.role === 'admin' ? { OR: [cases, { callbackId: { not: null }, grievanceId: null }] } : cases;
+  }
   if (!user.phone_hash) return { OR: [] };
   return { grievance: { phoneHash: user.phone_hash, protectedFiling: false } };
 }
@@ -17,7 +23,8 @@ export async function GET(request: NextRequest) {
   const user = await session(request);
   if (!user) return failure('Sign in required', 401);
   const viewer = user.role + ':' + user.id;
-  const scope = audience(user);
+  const scope = await audience(user);
+  if (!scope) return failure('Staff session required', 403);
   const admin = user.role === 'admin';
   const params = request.nextUrl.searchParams;
   const failedOnly = admin && params.get('failed') === '1';
@@ -32,7 +39,7 @@ export async function GET(request: NextRequest) {
         callbackId: admin, delivery: admin, attempts: admin, reads: { where: { viewer }, select: { viewer: true } } },
     }),
     prisma.notification.count({ where: { ...scope, reads: { none: { viewer } } } }),
-    prisma.notification.count({ where: admin ? { delivery: 'failed' } : { OR: [] } }),
+    prisma.notification.count({ where: admin ? { ...scope, delivery: 'failed' } : { OR: [] } }),
   ]);
   const items = rows.slice(0, 20).map(({ reads, ...row }) => ({
     ...row, read: reads.length > 0, delivery: row.delivery?.replace(/^mock_/, ''),
@@ -55,18 +62,20 @@ export async function PATCH(request: NextRequest) {
   const parsed = change.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return failure('Invalid notification action', 400);
   const input = parsed.data;
+  const scope = await audience(user);
+  if (!scope) return failure('Staff session required', 403);
   if (input.action === 'retry') {
     if (user.role !== 'admin') return failure('Administrator required', 403);
     if (!webhookConfig().url) return failure('Webhook not configured', 409);
     const result = await prisma.notification.updateMany({
-      where: { id: input.id, delivery: 'failed' },
+      where: { ...scope, id: input.id, delivery: 'failed' },
       data: { delivery: initialDelivery(), attempts: 0, attemptId: null, nextAttempt: new Date() },
     });
     if (!result.count) return failure('No failed delivery found', 409);
   } else {
     const viewer = user.role + ':' + user.id;
     const rows = await prisma.notification.findMany({
-      where: { ...audience(user), ...(input.action === 'read' ? { id: input.id } : { reads: { none: { viewer } } }) },
+      where: { ...scope, ...(input.action === 'read' ? { id: input.id } : { reads: { none: { viewer } } }) },
       select: { id: true },
     });
     if (!rows.length && input.action === 'read') return failure('Notification not found', 404);

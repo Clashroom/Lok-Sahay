@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { failure, session } from '@/lib/portal';
-import { memoryAgent, restricted } from '@/lib/caseAgents';
+import { memoryAgent } from '@/lib/caseAgents';
+import { restricted, staffCaseScope } from '@/lib/caseAccess';
 import { recordAgentResult, withTrace } from '@/lib/telemetry/tracing';
 
 export async function GET(request: NextRequest) {
@@ -10,7 +11,9 @@ export async function GET(request: NextRequest) {
   const id = request.nextUrl.searchParams.get('id');
   if (!id) return failure('Ticket ID required', 400);
   try {
-    const row = await prisma.grievance.findUnique({ where: { id } });
+    const scope = await staffCaseScope(prisma, user);
+    if (!scope) return failure('Staff session required', 403);
+    const row = await prisma.grievance.findFirst({ where: { id, ...scope.where } });
     if (!row) return failure('Ticket not found', 404);
     if (restricted(row)) return NextResponse.json({ data: { matches: [], restricted: true } });
     return await withTrace('memory-agent', request, { knownDetails: { categoryId: row.categoryId } }, async () => {

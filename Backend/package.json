@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "predev": "node scripts/ensure-local-postgres.mjs",
+    "test:phase1": "node --test scripts/phase1-security.test.cjs",
     "test:portal": "node --test scripts/portal.test.cjs",
     "dev": "node scripts/ensure-ollama.mjs && next dev -p 3001",
     "build": "next build",
@@ -11,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "db:seed-staff": "prisma db seed -- --staff-only"
   },
   "prisma": {
     "seed": "node prisma/seed.mjs"

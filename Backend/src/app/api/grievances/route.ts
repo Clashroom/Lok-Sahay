@@ -5,7 +5,11 @@ import { initialDelivery } from '@/lib/webhooks';
 import { categoryFor, failure, recordEvent, session } from '@/lib/portal';
 import { parseCsvBoolean } from '@/lib/datasets';
 import { duplicateAgent } from '@/lib/caseAgents';
+import { screenIntake } from '@/lib/intakeSafety';
+import { encryptField } from '@/lib/dataProtection';
+import { issueReceipt } from '@/lib/privateReceipt';
 import { recordAgentResult, withTrace } from '@/lib/telemetry/tracing';
+import { validateEvidenceContent } from '@/lib/evidenceValidation';
 
 const schema = z.object({
   description: z.string().trim().min(10).max(5000),
@@ -14,7 +18,7 @@ const schema = z.object({
   taluka: z.string().trim().min(1).max(100),
   locality: z.string().trim().min(1).max(100),
   landmark: z.string().trim().max(300).optional(),
-  language: z.string().trim().min(2).max(10).default('en'),
+  language: z.enum(['en', 'hi', 'mr']).default('en'),
   protectedFiling: z.boolean().default(false),
 });
 
@@ -30,7 +34,10 @@ export async function POST(request: NextRequest) {
         file.size > 5 * 1024 * 1024 || (bytes += file.size) > 25 * 1024 * 1024 || files.length > 20) {
       return failure('Invalid attachment. Maximum 5 MB per file, 25 MB total, 20 files.', 400);
     }
-    attachments.push({ name: file.name, content: Buffer.from(await file.arrayBuffer()) });
+    const content = Buffer.from(await file.arrayBuffer());
+    const validated = validateEvidenceContent(file.name, content);
+    if (!validated.ok) return failure(validated.message, 400);
+    attachments.push({ name: file.name, content });
   }
   let body: unknown;
   try {
@@ -46,7 +53,12 @@ export async function POST(request: NextRequest) {
   try {
     const category = await categoryFor(parsed.data.categoryId);
     if (!category) return failure('Unknown category', 400);
-    const protectedFiling = parsed.data.protectedFiling || parseCsvBoolean(category.identity_hiding);
+    const { description, taluka, locality, landmark = '' } = parsed.data;
+    const screening = await screenIntake([description, taluka, locality, landmark],
+      parsed.data.protectedFiling || parseCsvBoolean(category.identity_hiding) || parseCsvBoolean(category.sensitive));
+    const { protectedFiling, reasonCodes, safetyFlagged } = screening;
+    const [summary, safeTaluka, safeLocality, safeLandmark] = screening.fields;
+    const receipt = protectedFiling ? issueReceipt() : null;
     const user = await session(request);
     if (!protectedFiling && (user?.role !== 'citizen' || !user.phone_hash)) {
       return failure('Verify your Aadhaar OTP before filing', 401);
@@ -78,23 +90,33 @@ export async function POST(request: NextRequest) {
           categoryId: parsed.data.categoryId,
           departmentId: category.responsible_department_id,
           priority: parsed.data.priority ?? category.default_priority,
-          descriptionMasked: parsed.data.description,
-          descriptionEnc: Buffer.from(parsed.data.description, 'utf8'),
+          descriptionMasked: summary,
+          descriptionEnc: encryptField(summary, ticketId + ':description'),
           language: parsed.data.language,
-          taluka: parsed.data.taluka,
-          locality: parsed.data.locality,
-          landmarkEnc: parsed.data.landmark ? Buffer.from(parsed.data.landmark, 'utf8') : null,
+          taluka: safeTaluka,
+          locality: safeLocality,
+          landmarkEnc: safeLandmark ? encryptField(safeLandmark, ticketId + ':landmark') : null,
           dueAt,
           sensitive: parseCsvBoolean(category.sensitive),
           identityHiding: protectedFiling,
           protectedFiling, submittedAt,
-          attachments: { create: attachments },
+          attachments: { create: attachments.map((file, index) => {
+            const id = crypto.randomUUID();
+            const suffix = file.name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? '';
+            return { id, name: 'evidence-' + (index + 1) + suffix,
+              content: encryptField(file.content, ticketId + ':file:' + id) };
+          }) },
           phoneHash,
-          gateReason: 'Submitted for human review',
+          trackingCodeHash: receipt?.verifier,
+          status: screening.requiresHumanReview ? 'PENDING_REVIEW' : 'RECEIVED',
+          gateOutcome: 'HUMAN_REVIEW',
+          gateReason: reasonCodes.join(', ') || 'Submitted for human review',
+          workflow: { screeningVersion: 1, safetyFlagged, requiresHumanReview: true, reasonCodes,
+            retrievalEligible: !screening.manualOnly },
         },
       });
 
-      const linked = await duplicateAgent(tx, grievance);
+      const linked = screening.manualOnly ? grievance : await duplicateAgent(tx, grievance);
       await recordEvent(tx, protectedFiling ? 'PROTECTED_CITIZEN' : user!.id, 'citizen',
         'INTAKE_SUBMIT', ticketId, 'Submitted for human review');
       await tx.notification.create({ data: {
@@ -102,10 +124,11 @@ export async function POST(request: NextRequest) {
       } });
       return { id: ticketId, status: linked.status, dueAt, linked: !!linked.incidentId };
     });
-    return await withTrace('duplicate-agent', request, { protectedFiling, knownDetails: parsed.data }, async () => {
+    return await withTrace('duplicate-agent', request, { protectedFiling, knownDetails: { categoryId: category.category_id } }, async () => {
       const { linked, ...saved } = await save();
       recordAgentResult(Number(linked), 'linked');
-      return NextResponse.json({ data: { grievance: saved } }, { status: 201 });
+      return NextResponse.json({ data: { grievance: saved, privateReceipt: receipt?.receipt, safetyFlagged,
+        requiresHumanReview: true, reasonCodes } }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
     }, Date.now());
   } catch {
     return NextResponse.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Could not save the grievance' } }, { status: 503 });

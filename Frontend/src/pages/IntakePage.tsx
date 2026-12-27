@@ -1,5 +1,6 @@
 import { api, ApiError } from '../services/api';
 import { filingCopy } from '../config/filingCopy';
+import { ReceiptNotice } from '../components/tracker/PrivateAccess';
 import {
   useCallback,
   useEffect,
@@ -57,6 +58,7 @@ import {
   maskPiiInText,
   priorityToUrgency,
   useIntakeDraft,
+  prepareDraft,
   type IntakeChatMessage,
 } from '../hooks/useIntakeDraft';
 import { appendAuditLog, getLocalitiesByTaluka } from '../services/dataRepo';
@@ -184,6 +186,8 @@ export default function IntakePage() {
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
   const [formInputMode, setFormInputMode] = useState<'type' | 'voice'>('type');
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
+  const [reviewText, setReviewText] = useState<Awaited<ReturnType<typeof prepareDraft>> | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -283,6 +287,9 @@ export default function IntakePage() {
 
   // Submission Success Modal
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
+  const [privateReceipt, setPrivateReceipt] = useState('');
+  const [receiptSaved, setReceiptSaved] = useState(false);
+  const needsReceipt = Boolean(privateReceipt && !receiptSaved);
   const [submittedRecord, setSubmittedRecord] = useState<Pick<GrievanceRecord, 'id' | 'district' | 'urgency'> | null>(null);
   const [submittedCategoryRow, setSubmittedCategoryRow] = useState<CategoryMasterRow | undefined>(
     undefined
@@ -437,11 +444,14 @@ export default function IntakePage() {
   };
 
   const handleFileAnother = useCallback(() => {
+    if (needsReceipt) return;
+    setPrivateReceipt('');
+    setReceiptSaved(false);
     setSubmissionSuccess(false);
     setSubmittedRecord(null);
     setSubmittedCategoryRow(undefined);
     handleFullReset();
-  }, [handleFullReset]);
+  }, [handleFullReset, needsReceipt]);
 
   // Focus trap, Escape dismiss, and focus restoration for Submission Success Modal
   useEffect(() => {
@@ -586,7 +596,8 @@ export default function IntakePage() {
       const payload = (await response.json().catch(() => null)) as {
         data?: {
           text?: string;
-          rawText?: string;
+          protectedFiling?: boolean;
+          requiresHumanReview?: boolean;
           selectedLanguage?: string;
           language?: string;
           detectedLanguage?: string;
@@ -610,6 +621,8 @@ export default function IntakePage() {
       }
 
       const rawTranscript = payload?.data?.text?.trim() ?? '';
+      if (payload?.data?.protectedFiling) setAnonymous(true);
+      if (payload?.data?.requiresHumanReview) setChatSafetyFlagged(true);
       if (!rawTranscript) {
         setAsrError(
           payload?.data?.isSilent
@@ -834,6 +847,7 @@ export default function IntakePage() {
           data?: {
             reply?: string;
             safetyFlagged?: boolean;
+            protectedFiling?: boolean;
             requiresHumanReview?: boolean;
             description?: string;
             categoryId?: string | null;
@@ -866,6 +880,7 @@ export default function IntakePage() {
         });
 
         replyText = payload.data.reply;
+        if (payload.data.protectedFiling) setAnonymous(true);
         if (payload.data.safetyFlagged || payload.data.requiresHumanReview) {
           setChatSafetyFlagged(true);
         }
@@ -1052,6 +1067,7 @@ export default function IntakePage() {
 
   // Final Submit (shared by Chat Draft Card & Form Step 3)
   const handleFinalSubmit = async () => {
+    if (preparing) return;
     const errs: StepErrors = {};
     if (state.description.trim().length < 10) {
       errs.description = t.intake.validation.descRequiredError;
@@ -1064,6 +1080,19 @@ export default function IntakePage() {
     }
     if (!state.isConfirmed) {
       errs.confirm = t.intake.validation.confirmRequiredError;
+    }
+    if (ENABLE_BACKEND_API && !Object.keys(errs).length) {
+      setPreparing(true);
+      const safe = await prepareDraft(state).catch(() => null);
+      setPreparing(false);
+      setReviewText(safe);
+      if (safe?.protectedFiling && !state.anonymous) {
+        setAnonymous(true);
+        setStepErrors({});
+        setSaveError(null);
+        setReviewDialogOpen(true);
+        return;
+      }
     }
     if (
       (ENABLE_BACKEND_API || INTAKE_FEATURE_FLAGS.REQUIRE_OTP) &&
@@ -1113,12 +1142,15 @@ export default function IntakePage() {
           locality: state.locality, landmark: state.landmark, priority: state.priority,
           language: state.detectedLanguage || language, protectedFiling: isProtected,
         }));
-        const { grievance } = await api<{ grievance: { id: string } }>('grievances', form);
+        const { grievance, privateReceipt: secret } = await api<{
+          grievance: { id: string }; privateReceipt?: string;
+        }>('grievances', form);
         if (typeof grievance?.id !== 'string' || !grievance.id.trim()) {
           setSaveError(filing.unknown);
           return;
         }
         created = { id: grievance.id.trim(), district, urgency: urgencyLevel };
+        setPrivateReceipt(secret ?? '');
       } else {
         created = submitGrievance({
           description: privateDraft ? '[Protected demo]' : state.description,
@@ -3124,6 +3156,7 @@ export default function IntakePage() {
                         <button
                           type="button"
                           onClick={handleFinalSubmit}
+                          disabled={preparing}
                           className="min-h-[44px] w-full sm:w-auto sm:min-w-[240px] py-3 px-6 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap"
                         >
                           <span>
@@ -3228,6 +3261,7 @@ export default function IntakePage() {
                     <button
                       type="button"
                       onClick={handleFinalSubmit}
+                      disabled={preparing}
                       className="min-h-[42px] flex-1 py-2.5 px-5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-xs sm:text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                     >
                       <span>
@@ -3400,11 +3434,12 @@ export default function IntakePage() {
         error={saveError}
         language={language}
         labels={t.intake.reviewModal}
-        description={state.description}
+        description={reviewText?.description ?? state.description}
         categoryDisplay={
           selectedCategory ? `${selectedCategory.category} · ${selectedCategory.subcategory}` : ''
         }
-        locationDisplay={[state.locality, state.taluka, state.landmark].filter(Boolean).join(', ')}
+        locationDisplay={[reviewText?.locality ?? state.locality, reviewText?.taluka ?? state.taluka,
+          reviewText?.landmark ?? state.landmark].filter(Boolean).join(', ')}
         anonymous={state.anonymous || Boolean(selectedCategory?.identity_hiding)}
         attachmentNames={state.attachmentNames}
         urgencyLabel={urgencyInfo.label}
@@ -3440,7 +3475,7 @@ export default function IntakePage() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={prefersReduced ? undefined : { opacity: 0, scale: 0.96, y: 10 }}
               transition={CIVIC_SPRING}
-              className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200/90 text-center space-y-5 focus:outline-none overflow-hidden"
+              className="bg-white rounded-3xl max-w-md w-full max-h-[92dvh] overflow-y-auto p-6 sm:p-7 shadow-2xl border border-slate-200/90 text-center space-y-5 focus:outline-none"
             >
               <motion.div
                 initial={prefersReduced ? false : { scale: 0.7, opacity: 0 }}
@@ -3456,7 +3491,7 @@ export default function IntakePage() {
                   {ENABLE_BACKEND_API ? t.intake.successModal.title : filing.previewTitle}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-sm mx-auto">
-                  {!ENABLE_BACKEND_API ? filing.preview : (
+                  {!ENABLE_BACKEND_API ? filing.preview : privateReceipt ? filing.privateReview : (
                     <>
                       {t.intake.successModal.subtitlePrefix}{' '}
                       {submittedCategoryRow
@@ -3523,8 +3558,11 @@ export default function IntakePage() {
                 </p>
               </div>
 
+              {privateReceipt && <ReceiptNotice secret={privateReceipt} saved={receiptSaved} onSaved={setReceiptSaved} />}
               <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 <Link
+                  aria-disabled={needsReceipt}
+                  onClick={event => { if (needsReceipt) event.preventDefault(); }}
                   to={`/tracker?id=${submittedRecord.id}`}
                   className="min-h-[44px] w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white font-semibold text-sm shadow-xs transition-colors flex items-center justify-center gap-2"
                 >
@@ -3536,6 +3574,7 @@ export default function IntakePage() {
                 <button
                   type="button"
                   onClick={handleFileAnother}
+                  disabled={needsReceipt}
                   className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-[#0B2545] font-semibold text-sm transition-colors whitespace-nowrap cursor-pointer"
                 >
                   {t.intake.successModal.fileAnotherBtn}

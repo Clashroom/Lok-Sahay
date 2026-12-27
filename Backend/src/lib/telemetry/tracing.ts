@@ -92,6 +92,14 @@ export function recordDraftStatus(hasCategory: boolean, hasLocality: boolean) {
   if (state && !state.excluded) state.draftStatus = draftSummary(hasCategory, hasLocality);
 }
 
+export function suppressTrace() {
+  const state = current();
+  if (state) {
+    state.excluded = true;
+    state.pending.length = 0;
+  }
+}
+
 export async function checkCategory(id?: string) {
   const state = current();
   if (!state || state.excluded || !id) return;

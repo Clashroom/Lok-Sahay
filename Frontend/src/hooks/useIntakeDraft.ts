@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Language } from '../context/AppContext';
 import { INTAKE_FEATURE_FLAGS, type QuickDemoScenario } from '../config/intakeConfig';
+import { ENABLE_BACKEND_API } from '../config/siteConfig';
+import { api } from '../services/api';
 import {
   getCategories,
   getCategoryById,
@@ -44,6 +46,12 @@ export interface IntakeDraftState {
 
 const V2_DRAFT_STORAGE_KEY = 'loksahay_intake_draft_v2';
 
+type DraftText = Pick<IntakeDraftState, 'description' | 'taluka' | 'locality' | 'landmark'>;
+export function prepareDraft({ description, taluka, locality, landmark, categoryId }: IntakeDraftState) {
+  return api<DraftText & { protectedFiling: boolean; unavailable: boolean; changed: boolean }>(
+    'grievances/prepare', { description, taluka, locality, landmark, categoryId });
+}
+
 function isPrivate(anonymous?: boolean, categoryId?: string) {
   const category = categoryId ? getCategoryById(categoryId) : undefined;
   return Boolean(anonymous || category?.identity_hiding || category?.sensitive);
@@ -85,31 +93,13 @@ export function urgencyToPriority(urgency: UrgencyLevel): PriorityLevel {
 }
 
 export function maskPiiInText(raw: string): { maskedText: string; hadPii: boolean } {
-  let hadPii = false;
-  let result = raw;
-
-  // Mask 12-digit Aadhaar patterns (keep ending 4 digits only)
-  result = result.replace(/\b(\d{4})[\s-]?(\d{4})[\s-]?(\d{4})\b/g, (_m, _a, _b, last4) => {
-    hadPii = true;
-    return `XXXX-XXXX-${last4}`;
-  });
-
-  // Mask 10-digit Indian mobile numbers (keep ending 4 digits only)
-  result = result.replace(/(?:\+91[\s-]?)?\b[6-9]\d{5}(\d{4})\b/g, (_m, last4) => {
-    hadPii = true;
-    return `XXXXXX${last4}`;
-  });
-
-  // Mask email addresses
-  result = result.replace(
-    /\b([a-zA-Z0-9._%+-]{1,3})[a-zA-Z0-9._%+-]*@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b/g,
-    (_m, prefix, domain) => {
-      hadPii = true;
-      return `${prefix}***@${domain}`;
-    }
-  );
-
-  return { maskedText: result, hadPii };
+  // Immediate display only. The server independently screens every field.
+  const maskedText = raw.normalize('NFKC').replace(/\p{Cf}/gu, '')
+    .replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x966))
+    .replace(/[\p{L}\p{M}\d._%+-]+\s*@\s*[\p{L}\p{M}\d.-]+/gu, '[EMAIL]')
+    .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/gi, '[ID]')
+    .replace(/(?<!\d)(?:\+?\d[\s().-]*){9,18}\d(?!\d)/g, '[NUMBER]');
+  return { maskedText, hadPii: maskedText !== raw };
 }
 
 function buildDefaultState(initialLang: Language): IntakeDraftState {
@@ -231,6 +221,9 @@ export function useIntakeDraft(appLanguage: Language) {
     setDraftSaveFailed(false);
   }
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftVersion = useRef(0);
+  const invalidateDraft = useCallback(() => { draftVersion.current++; }, []);
+  useEffect(() => invalidateDraft, [state, invalidateDraft]);
 
   useEffect(() => {
     return () => {
@@ -333,6 +326,7 @@ export function useIntakeDraft(appLanguage: Language) {
   }, []);
 
   const clearPersistedDraft = useCallback(() => {
+    draftVersion.current++;
     clearStoredDraft();
     setDraftRestored(false);
     setShowDraftSavedToast(false);
@@ -344,11 +338,26 @@ export function useIntakeDraft(appLanguage: Language) {
   }, [privateDraft]);
 
   const persistDraftNow = useCallback(
-    (showToast = true) => {
+    async (showToast = true) => {
       if (privateDraft) return;
+      const request = ++draftVersion.current;
       try {
-        localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify({ ...state, otpVerified: false, contactPhone: '' }));
+        const safe = ENABLE_BACKEND_API ? await prepareDraft(state) : null;
+        if (request !== draftVersion.current) return;
+        if (safe?.protectedFiling) {
+          setAnonymous(true);
+          return;
+        }
+        if (safe?.unavailable) throw new Error('Privacy screening unavailable');
+        // No identities, file names, raw conversation history or verification state on disk.
+        localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify({
+          mode: state.mode, categoryId: state.categoryId, priority: state.priority,
+          detectedLanguage: state.detectedLanguage, taluka: safe?.taluka ?? state.taluka,
+          locality: safe?.locality ?? state.locality, landmark: safe?.landmark ?? '',
+          description: safe?.description ?? maskPiiInText(state.description).maskedText,
+        }));
       } catch {
+        if (request !== draftVersion.current) return;
         setShowDraftSavedToast(false);
         setDraftSaveFailed(true);
         return;
@@ -364,7 +373,7 @@ export function useIntakeDraft(appLanguage: Language) {
         toastTimerRef.current = setTimeout(() => setShowDraftSavedToast(false), 3000);
       }
     },
-    [state, privateDraft]
+    [state, privateDraft, setAnonymous]
   );
 
   const resetAll = useCallback(

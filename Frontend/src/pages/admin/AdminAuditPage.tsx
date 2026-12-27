@@ -177,7 +177,12 @@ export default function AdminAuditPage() {
     {
       key: 'summary',
       header: 'Metadata Summary',
-      render: (entry) => <p className="text-xs text-slate-700 max-w-xs">{entry.details_summary}</p>,
+      render: (entry) => <div className="text-xs text-slate-700 max-w-xs">
+        {entry.integrity && <strong className={entry.integrity === 'verified' ? 'text-emerald-800' : 'text-red-800'}>
+          {entry.integrity === 'verified' ? 'Signature verified' : entry.integrity === 'invalid' ? 'Integrity check failed' : 'Legacy · unsigned'}
+        </strong>}
+        <p>{entry.details_summary}</p>
+      </div>,
     },
   ],
   [],
@@ -187,7 +192,7 @@ export default function AdminAuditPage() {
     <RequireRole allowedRoles={['admin']}>
       <OfficerLayout
         title="Metadata Audit Log"
-        subtitle="Immutable operational trail of routing, overrides, resolutions, incidents, and citizen closure gates"
+        subtitle="Routing, override and closure events · Signatures checked on load"
       >
         {/* Filter Bar */}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">

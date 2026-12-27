@@ -28,6 +28,7 @@ import TrackerSidebar from '../components/tracker/TrackerSidebar';
 import TrackerStatusPanel from '../components/tracker/TrackerStatusPanel';
 import TrackerFeedbackCard from '../components/tracker/TrackerFeedbackCard';
 import TrackerTimeline from '../components/tracker/TrackerTimeline';
+import { PrivateAccess } from '../components/tracker/PrivateAccess';
 import {
   buildTrackerTimeline,
   computeTrackerCaseMetrics,
@@ -67,15 +68,7 @@ function TrackerContent({
       })
       .catch(error => {
         if (!active) return;
-        const demo =
-          error instanceof ApiError && error.status === 404
-            ? getTrackerDemoCaseById(trimmedQueryParam)
-            : null;
-        if (demo) {
-          setTicket({ grievance: demo, owner: false });
-          setLookupError('');
-          return;
-        }
+        // A 404 can be an access denial. Never replace it with a local record.
         setTicket(null);
         setLookupError(error instanceof ApiError && error.status === 404 ? '' : 'Tracker unavailable. Please retry.');
       })
@@ -89,6 +82,7 @@ function TrackerContent({
 
   const quickChips = useMemo<Array<{ grievance_id: string; status: HistoryCaseRow['status'] }>>(() => {
     void storeVersion;
+    if (ENABLE_BACKEND_API) return [];
     const demoIds = getDemoScenarioIds();
     const demoOrder: Array<{ id: string; fallbackStatus: HistoryCaseRow['status'] }> = [
       { id: demoIds.resolved, fallbackStatus: 'Resolved' },
@@ -324,6 +318,18 @@ function TrackerContent({
               : 'lg:col-span-12 max-w-xl mx-auto w-full'
           } space-y-6`}
         >
+          {ENABLE_BACKEND_API && !isLoading && (!activeRecord || (ticket?.owner && isProtected)) && (
+            <PrivateAccess key={trimmedQueryParam || 'new'} ticketId={trimmedQueryParam ?? ''}
+              unlocked={Boolean(ticket?.owner && isProtected)}
+              onChange={id => {
+                setTicket(null);
+                setLookupError('');
+                setSearchInput(id);
+                setIsLoading(!!id);
+                if (id === trimmedQueryParam) setStoreVersion(v => v + 1);
+                else onNavigateTicket(id);
+              }} />
+          )}
           <TrackerStatusPanel
             searchInput={searchInput}
             onSearchInputChange={setSearchInput}

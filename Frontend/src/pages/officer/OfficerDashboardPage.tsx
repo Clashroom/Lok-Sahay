@@ -34,7 +34,9 @@ import {
   getEvalMetrics,
   getHistoryCases,
   getIncidentGroups,
+  isReviewerDesk,
 } from '../../services/dataRepo';
+import { getSession } from '../../services/authSession';
 import type { CaseStatus, HistoryCaseRow, PriorityLevel } from '../../types/domain';
 
 const PAGE_SIZE = 20;
@@ -117,7 +119,14 @@ export default function OfficerDashboardPage() {
     searchParams,
   ]);
 
-  const departments = useMemo(() => getDepartments(), []);
+  const session = getSession();
+  const reviewer = isReviewerDesk();
+  const department = ENABLE_BACKEND_API && !reviewer && session?.role === 'officer'
+    ? session.department_id : undefined;
+  const departments = useMemo(() => getDepartments().filter(d => !department || d.department_id === department), [department]);
+  const deskLabel = reviewer
+    ? { en: 'Protected cases only', hi: 'केवल गोपनीय शिकायतें', mr: 'फक्त गोपनीय तक्रारी' }[language]
+    : department ? getDepartmentById(department)?.department_name : undefined;
   const metrics = useMemo(() => getEvalMetrics(), []);
   const alerts = useMemo(() => getAlerts(), []);
   const incidents = useMemo(() => getIncidentGroups(), []);
@@ -334,7 +343,7 @@ export default function OfficerDashboardPage() {
     <RequireRole allowedRoles={['officer', 'admin']}>
       <OfficerLayout
         title={od.title}
-        subtitle={od.subtitle}
+        subtitle={deskLabel ?? od.subtitle}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
@@ -555,8 +564,8 @@ export default function OfficerDashboardPage() {
                             }}
                             className="w-full h-10 px-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900"
                           >
-                            <option value="ALL">{od.allDepartments}</option>
-                            {departments.map((d) => (
+                            <option value="ALL">{department ? deskLabel : od.allDepartments}</option>
+                            {!department && departments.map((d) => (
                               <option key={d.department_id} value={d.department_id}>
                                 {d.department_id} — {d.department_name}
                               </option>

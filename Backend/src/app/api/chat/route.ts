@@ -4,6 +4,10 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { structured } from '@/lib/telemetry/langchain';
 import { grievanceAgent } from '@/lib/grievanceRag';
+import { readDataset } from '@/lib/datasets';
+import { maskSensitiveText, screenIntake } from '@/lib/intakeSafety';
+import { excluded, restrictedCategory } from '@/lib/telemetry/privacy';
+import { suppressTrace } from '@/lib/telemetry/tracing';
 import { category, failed, language, observe, recordDraftStatus, withTrace } from '@/lib/telemetry/tracing';
 
 export const runtime = 'nodejs';
@@ -91,13 +95,6 @@ async function withChatSlot<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-function maskSensitiveText(value: string): string {
-  return value
-    .replace(/\b(\d{4})[\s-]?(\d{4})[\s-]?(\d{4})\b/g, 'XXXX-XXXX-$3')
-    .replace(/(?:\+91[\s-]?)?\b[6-9]\d{5}(\d{4})\b/g, 'XXXXXX$1')
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[EMAIL]');
-}
-
 function choiceSchema(values: string[]) {
   return z.enum(['none', ...values] as [string, ...string[]]);
 }
@@ -124,15 +121,29 @@ async function chat(request: Request, rawBody: unknown) {
 
   const { data } = parsed;
   language(data.language);
-  const text = maskSensitiveText(data.text);
-  const history = data.history.map((turn) => ({
-    role: turn.role,
-    text: maskSensitiveText(turn.text),
-  }));
-  const knownDetails = {
-    ...data.knownDetails,
-    description: maskSensitiveText(data.knownDetails.description ?? ''),
-  };
+  const known = data.knownDetails;
+  const screening = await screenIntake([data.text, known.description ?? '', known.landmark ?? '',
+    known.taluka ?? '', known.locality ?? '', ...data.history.map(turn => turn.text)],
+    await excluded(request, rawBody));
+  const [text, description, landmark, taluka, locality, ...turns] = screening.fields;
+  if (screening.protectedFiling || screening.unavailable) suppressTrace();
+  if (screening.manualOnly) {
+    return respond({ data: {
+      reply: { en: 'Please review the text and file manually for staff review.',
+        hi: 'कृपया विवरण जाँचें और अधिकारी की समीक्षा के लिए शिकायत स्वयं दर्ज करें।',
+        mr: 'कृपया मजकूर तपासून अधिकाऱ्यांच्या तपासणीसाठी स्वतः तक्रार नोंदवा.' }[data.language],
+      description: [description, text].filter(Boolean).join(' '), categoryId: known.categoryId ?? null,
+      taluka, locality, landmark, safetyFlagged: screening.safetyFlagged, requiresHumanReview: true,
+      protectedFiling: screening.protectedFiling, reasonCodes: screening.reasonCodes,
+    } });
+  }
+  const history = data.history.map((turn, index) => ({ role: turn.role, text: turns[index] }));
+  const knownDetails = { description, landmark: landmark || undefined, taluka: taluka || undefined, locality: locality || undefined };
+  // The browser supplies options for presentation, not arbitrary prompt text.
+  const directory = await readDataset('history');
+  data.talukaOptions = data.talukaOptions.filter(t => directory.some(row => row.broad_location_taluka === t));
+  data.localityOptions = data.localityOptions.filter(item => /^[A-Z]?\d+$/.test(item.id) &&
+    directory.some(row => row.broad_location_taluka === item.taluka && row.broad_location_locality === item.locality));
   const modelName = process.env.CHAT_MODEL ?? 'qwen3.5:2b';
   const baseUrl = process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434';
   const languageName = { en: 'English', hi: 'Hindi', mr: 'Marathi' }[data.language];
@@ -376,7 +387,7 @@ async function chat(request: Request, rawBody: unknown) {
 
       recordDraftStatus(Boolean(effectiveCategory), Boolean(currentLocality));
       return {
-        reply: finalReply,
+        reply: maskSensitiveText(finalReply),
         description: effectiveDescription,
         categoryId: effectiveCategory?.category_id ?? null,
         taluka: currentTaluka,
@@ -389,8 +400,10 @@ async function chat(request: Request, rawBody: unknown) {
     return respond({
       data: {
         ...result,
-        safetyFlagged: false,
-        requiresHumanReview: false,
+        safetyFlagged: screening.safetyFlagged,
+        requiresHumanReview: screening.requiresHumanReview || !result.categoryId || await restrictedCategory(result.categoryId),
+        protectedFiling: await restrictedCategory(result.categoryId),
+        reasonCodes: screening.reasonCodes,
         model: modelName,
       },
     });

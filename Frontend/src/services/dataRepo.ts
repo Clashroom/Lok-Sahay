@@ -1,5 +1,5 @@
 import { ENABLE_BACKEND_API } from '../config/siteConfig';
-import { api } from './api';
+import { api, ApiError } from './api';
 import aggregatesJson from '../data/seed/aggregates.json';
 import categoriesJson from '../data/seed/categories.json';
 import departmentsJson from '../data/seed/departments.json';
@@ -97,6 +97,7 @@ const DEPARTMENT_BY_ID = new Map<string, DepartmentDirectoryRow>(
 );
 
 interface Workspace {
+  reviewer?: boolean;
   duplicateWindowDays?: number;
   grievances: HistoryCaseRow[];
   incidents?: IncidentGroup[];
@@ -104,6 +105,10 @@ interface Workspace {
 }
 
 let workspace: Workspace = { grievances: [] };
+
+export function isReviewerDesk() {
+  return ENABLE_BACKEND_API && workspace.reviewer === true;
+}
 
 export async function loadDirectory() {
   const [categories, departments, locations] = await Promise.all([
@@ -133,10 +138,18 @@ async function caseAction(id: string, action: string, fields = {}) {
   const current = workspace;
   try {
     const incidentId = getCaseById(id)?.incident_id ?? null;
-    const { grievance, updated } = await api<{ grievance: HistoryCaseRow; updated: HistoryCaseRow[] }>(
+    const { grievance, updated, removedId } = await api<{
+      grievance: HistoryCaseRow | null; updated: HistoryCaseRow[]; removedId?: string;
+    }>(
       'grievances/action', { id, action, incidentId, ...fields }
     );
     if (current !== workspace) return null;
+    if (removedId === id) {
+      // A transfer or protected reclassification revoked access, including cached evidence and incidents.
+      clearWorkspace();
+      window.location.replace('/officer');
+      return null;
+    }
     const changes = new Map(updated.map(item => [item.grievance_id, item]));
     workspace.grievances = workspace.grievances.map(row => {
       const saved = changes.get(row.grievance_id);
@@ -144,6 +157,12 @@ async function caseAction(id: string, action: string, fields = {}) {
     });
     return grievance;
   } catch (error) {
+    if (current === workspace && !action.startsWith('CITIZEN_') && error instanceof ApiError &&
+      (error.status === 403 || error.status === 404)) {
+      clearWorkspace();
+      window.location.replace('/officer');
+      return null;
+    }
     window.alert(error instanceof Error ? error.message : 'Update failed');
     return null;
   }

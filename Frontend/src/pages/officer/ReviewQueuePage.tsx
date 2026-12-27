@@ -375,6 +375,11 @@ export default function ReviewQueuePage() {
                         <p className="text-sm text-slate-800 leading-relaxed line-clamp-2">
                           {row.complaint_text}
                         </p>
+                        {row.ai_rationale && (
+                          <p className="text-xs font-medium text-amber-900">
+                            Review reason: {row.ai_rationale.replaceAll('_', ' ')}
+                          </p>
+                        )}
 
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                           <span>

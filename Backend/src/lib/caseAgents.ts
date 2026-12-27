@@ -2,10 +2,8 @@ import type { Grievance, Prisma } from '@prisma/client';
 import { parseCsvBoolean, readDataset } from './datasets';
 import { prisma } from './db';
 import { workflowOf } from './portal';
-
-export function restricted(row: Grievance) {
-  return row.protectedFiling || row.sensitive || row.identityHiding;
-}
+import { restricted, routineCases } from './caseAccess';
+import { readLandmark } from './dataProtection';
 
 function normalize(text: string) {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
@@ -27,7 +25,7 @@ function numbers(tokens: Set<string>) {
 }
 
 function landmark(row: Grievance) {
-  return row.landmarkEnc ? normalize(Buffer.from(row.landmarkEnc).toString()) : '';
+  return normalize(readLandmark(row) ?? '');
 }
 
 export function duplicateWindowDays() {
@@ -39,7 +37,7 @@ export function duplicateWindowDays() {
 // Caller holds the same transaction lock as officer actions, splits and merges.
 // Join one best existing ticket; never re-cluster existing cases on a read.
 export async function duplicateAgent(tx: Prisma.TransactionClient, row: Grievance) {
-  if (restricted(row)) return row;
+  if (restricted(row) || workflowOf(row).retrievalEligible !== true) return row;
   const cutoff = new Date(+row.submittedAt - duplicateWindowDays() * 86400000);
   const peers = await tx.grievance.findMany({
     where: {
@@ -47,7 +45,8 @@ export async function duplicateAgent(tx: Prisma.TransactionClient, row: Grievanc
       submittedAt: { gte: cutoff, lte: row.submittedAt },
       taluka: { equals: row.taluka, mode: 'insensitive' },
       locality: { equals: row.locality, mode: 'insensitive' },
-      protectedFiling: false, sensitive: false, identityHiding: false,
+      ...routineCases, departmentId: row.departmentId,
+      workflow: { path: ['retrievalEligible'], equals: true },
       status: { notIn: ['CLOSED', 'RESOLVED'] },
     },
     orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
@@ -87,18 +86,20 @@ export async function duplicateAgent(tx: Prisma.TransactionClient, row: Grievanc
     }
   }
   if (!best) return row;
-  const incidentId = best.incidentId ?? 'INC-' + best.id;
+  // A ticket can later transfer departments or become protected. Don't embed its ID in the group ID.
+  const incidentId = best.incidentId ?? 'INC-' + crypto.randomUUID().toUpperCase();
   if (!best.incidentId) await tx.grievance.update({ where: { id: best.id }, data: { incidentId } });
   return tx.grievance.update({ where: { id: row.id }, data: { incidentId } });
 }
 
 export async function memoryAgent(row: Grievance) {
-  if (restricted(row)) return [];
-  const earlier = { categoryId: row.categoryId, sensitive: false, identityHiding: false,
+  if (restricted(row) || workflowOf(row).retrievalEligible !== true) return [];
+  // All sources must respect the authorized ticket's department, including reassigned cases.
+  const earlier = { categoryId: row.categoryId, departmentId: row.departmentId, sensitive: false, identityHiding: false,
     submittedAt: { lt: row.submittedAt } };
   const [portal, archive, examples] = await Promise.all([
     prisma.grievance.findMany({ where: {
-      ...earlier, protectedFiling: false,
+      ...earlier, protectedFiling: false, workflow: { path: ['retrievalEligible'], equals: true },
     }, select: { id: true, incidentId: true, descriptionMasked: true, taluka: true, locality: true,
       workflow: true, status: true, submittedAt: true } }),
     prisma.historicalCase.findMany({ where: earlier }),
@@ -118,7 +119,8 @@ export async function memoryAgent(row: Grievance) {
   const filingDate = row.submittedAt.toISOString().slice(0, 10);
   for (const item of examples) {
     if (!item.submission_date || item.submission_date >= filingDate) continue;
-    if (item.category_id !== row.categoryId || parseCsvBoolean(item.sensitive) || parseCsvBoolean(item.identity_hiding)) continue;
+    if (item.department_id !== row.departmentId || item.category_id !== row.categoryId ||
+        parseCsvBoolean(item.sensitive) || parseCsvBoolean(item.identity_hiding)) continue;
     records.set(item.grievance_id, match(item.grievance_id, 'Demo', item.complaint_text,
       item.broad_location_taluka, item.broad_location_locality, item.status, item.resolution_text, item.submission_date));
   }
@@ -126,9 +128,17 @@ export async function memoryAgent(row: Grievance) {
     records.set(item.id, match(item.id, 'Archive', item.complaintText, item.taluka, item.locality,
       item.status, item.resolutionText ?? '', item.submittedAt.toISOString().slice(0, 10)));
   }
+  // A current portal row supersedes any old copy, even if the current row was
+  // excluded above because it moved departments or became protected.
+  if (records.size) {
+    const current = await prisma.grievance.findMany({
+      where: { id: { in: [...records.keys()] } }, select: { id: true },
+    });
+    for (const item of current) records.delete(item.id);
+  }
   for (const item of portal) {
     if (row.incidentId && item.incidentId === row.incidentId) continue;
-    const workflow = item.workflow as Prisma.JsonObject;
+    const workflow = workflowOf(item);
     const status = item.status.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
     const action = item.status === 'RESOLVED' || item.status === 'CLOSED'
       ? workflow.resolution_text : workflow.partial_closure;
