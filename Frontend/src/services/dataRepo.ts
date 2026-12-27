@@ -906,17 +906,6 @@ export interface HistoryCaseFilters {
   search?: string;
 }
 
-export function officerTickets(rows: HistoryCaseRow[]) {
-  if (!ENABLE_BACKEND_API) return rows;
-  const primary = new Map(workspace.incidents?.map(group => [group.incident_id, group.primary_id]));
-  const selected = new Map<string, HistoryCaseRow>();
-  for (const row of rows) {
-    const key = row.incident_id || row.grievance_id;
-    if (!selected.has(key) || row.grievance_id === primary.get(key)) selected.set(key, row);
-  }
-  return [...selected.values()];
-}
-
 export function savePartialClosure(id: string, note: string) {
   return caseAction(id, 'PARTIAL_CLOSURE', { note });
 }

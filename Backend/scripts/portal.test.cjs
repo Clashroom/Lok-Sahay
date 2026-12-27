@@ -31,7 +31,7 @@ require('@next/env').loadEnvConfig(process.cwd(), true);
 const { prisma } = require('../src/lib/db.ts');
 const { POST } = require('../src/app/api/citizen/otp/request/route.ts');
 // Vite may listen on ::1 (npm run dev) or 127.0.0.1 (PowerShell launcher).
-const origin = 'http://localhost:5173';
+const origin = 'http://localhost:' + (process.env.PORTAL_TEST_PORT || '5173');
 async function call(path, body, cookie = '', status = 200, method = body ? 'POST' : 'GET') {
   const response = await fetch(origin + '/api/' + path, {
     method, headers: { origin, cookie, ...(!(body instanceof FormData) && { 'content-type': 'application/json' }) },
@@ -56,9 +56,11 @@ test('frontend proxy serves health and linked intake directories', async () => {
 test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', async t => {
   const aadhaar = '00' + String(Date.now()).slice(-10);
   const marker = 'Portal test ' + crypto.randomUUID();
+  const roadsId = 'TEST-ROADS-' + crypto.randomUUID().toUpperCase();
   const tickets = [];
   const incidents = [];
   t.after(async () => {
+    await prisma.user.deleteMany({ where: { id: roadsId } });
     await prisma.callback.deleteMany({ where: { topic: marker } });
     await prisma.portalEvent.deleteMany({ where: { target: { in: [...tickets, ...incidents] } } });
     await prisma.grievance.deleteMany({ where: { id: { in: tickets } } });
@@ -95,7 +97,12 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   assert.equal((await call('track?id=' + id)).grievance.complaint_text, '');
   assert.equal((await call('track?id=' + protectedId)).grievance.broad_location_locality, '');
   assert.equal((await call('track?id=' + id, null, citizen)).grievance.complaint_text, marker);
-  const staff = (await call('auth/login', { officerId: 'PMC-JE-1042', password: 'demo' })).cookie;
+  // The seed has only a water officer. Add a roads officer for this test's C001 filings.
+  const waterId = 'OFF-NANDED-01';
+  const seeded = await prisma.user.findUniqueOrThrow({ where: { id: waterId } });
+  await prisma.user.create({ data: { id: roadsId, displayName: 'Test roads officer',
+    role: 'OFFICER', departmentId: 'D001', passwordHash: seeded.passwordHash } });
+  const staff = (await call('auth/login', { officerId: roadsId, password: 'demo' })).cookie;
   assert.equal((await call('auth/me', null, staff)).user.role, 'officer');
   await call('admin/callbacks', null, staff, 403);
   const admin = (await call('auth/login', { officerId: 'ADM-NANDED-01', password: 'demo' })).cookie;
@@ -107,7 +114,7 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   assert.equal(first.items[0].grievanceId, id);
   assert.equal(first.items[0].delivery, undefined);
   assert.equal(first.items[0].action, 'INTAKE_SUBMIT');
-  const water = (await call('auth/login', { officerId: 'OFF-NANDED-01', password: 'demo' })).cookie;
+  const water = (await call('auth/login', { officerId: waterId, password: 'demo' })).cookie;
   assert.ok(!(await notices(water)).items.some(item => item.grievanceId === id));
   await mark(water, 'read', first.items[0].id, 404);
   await mark(staff, 'retry', first.items[0].id, 403);
@@ -160,18 +167,24 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   await call('grievances/action', partial, citizen, 403);
   await call('grievances/action', { ...partial, incidentId: null }, staff, 409);
   const saved = await call('grievances/action', partial, staff);
-  assert.equal(saved.updated.length, 2);
+  assert.deepEqual(saved.updated.map(row => row.grievance_id), [id]);
   const latest = (await call('grievances', form, citizen, 201)).grievance;
   tickets.push(latest.id);
-  assert.equal(latest.status, 'IN_PROGRESS');
+  assert.equal(latest.status, 'RECEIVED');
   const refreshed = await desk();
   const linked = refreshed.incidents.find(g => g.member_ids.includes(id));
   assert.equal(linked.primary_id, id);
   assert.equal(linked.member_ids.length, 3);
   for (const report of refreshed.grievances.filter(g => linked.member_ids.includes(g.grievance_id))) {
-    assert.equal(report.status, 'In Progress');
-    assert.equal(report.partial_closure, partial.note);
-    assert.equal(report.timeline_events.at(-1).detail, partial.note);
+    if (report.grievance_id === id) {
+      assert.equal(report.status, 'In Progress');
+      assert.equal(report.partial_closure, partial.note);
+      assert.equal(report.timeline_events.at(-1).detail, partial.note);
+    } else {
+      assert.equal(report.status, 'Received');
+      assert.equal(report.partial_closure, undefined);
+      assert.equal(report.timeline_events, undefined);
+    }
   }
   const unrelated = (await call('grievances', { ...form, description: 'Broken pavement at a distant school' }, citizen, 201)).grievance;
   tickets.push(unrelated.id);
@@ -205,42 +218,69 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
     assert.equal(afterWindow.grievances.find(g => g.grievance_id === ticket).incident_id, null);
   }
   const solution = 'Filled the pothole and resurfaced the school entrance.';
-  await call('grievances/action', { id: original, action: 'RESOLVE_CASE', resolutionText: solution }, staff);
+  // T06: neither a client-supplied member list nor a matching incident ID authorizes bulk writes.
+  const resolveRoad = { id: original, incidentId: roadGroup.incident_id, action: 'RESOLVE_CASE', resolutionText: solution };
+  await call('grievances/action', { ...resolveRoad, memberIds: [original, paraphrase], confirmed: true }, staff, 400);
+  const resolution = await call('grievances/action', resolveRoad, staff);
+  assert.deepEqual(resolution.updated.map(row => row.grievance_id), [original]);
+  await call('grievances/action', resolveRoad, staff, 409);
+  assert.equal((await mine()).find(row => row.grievance_id === paraphrase).status, 'Received');
+  const targets = { in: [original, paraphrase] };
+  assert.deepEqual(await prisma.notification.findMany({ where: { grievanceId: targets, action: 'RESOLVE_CASE' },
+    select: { grievanceId: true } }), [{ grievanceId: original }]);
+  assert.deepEqual(await prisma.portalEvent.findMany({ where: { target: targets, action: 'RESOLVE_CASE' },
+    select: { target: true } }), [{ target: original }]);
   const fresh = await fileRoad({ locality: marker + ' D' });
   const past = (await call('officer/memory?id=' + fresh, null, staff)).matches;
   assert.equal(past[0].source, 'Portal');
   assert.equal(past[0].solved, true);
   assert.equal(past[0].resolution, solution);
   assert.ok(past.some(m => m.grievance_id === original), 'memory is not limited to the duplicate window');
-  const change = (action, target) => call('officer/workspace', { id: incidents[0], action, target }, staff, 200, 'PATCH');
+  // Confirming a cluster alone does not authorize updates to a future member list.
+  await call('officer/workspace', { id: linked.incident_id, action: 'CONFIRM_INCIDENT' }, staff, 200, 'PATCH');
+  const source = groups.find(g => g.member_ids.includes(tickets[3]));
+  const change = (action, target) => call('officer/workspace', { id: source.incident_id, action, target }, staff, 200, 'PATCH');
   await change('CONFIRM_INCIDENT');
   assert.ok((await notices(citizen)).items.some(item => item.action === 'CONFIRM_INCIDENT'));
-  await change('SPLIT_INCIDENT', groups[0].member_ids[0]);
-  await change('MERGE_INCIDENT', incidents[1]);
-  const splitId = groups[0].member_ids[0];
+  const splitId = tickets[3];
+  await change('SPLIT_INCIDENT', splitId);
+  await change('MERGE_INCIDENT', linked.incident_id);
+  await call('grievances/action', { id: tickets[4], incidentId: source.incident_id,
+    action: 'RESOLVE_CASE', resolutionText: 'Stale update' }, staff, 409);
   const lateId = (await call('grievances', { ...form, locality: marker + ' B' }, citizen, 201)).grievance.id;
   tickets.push(lateId);
   const afterMerge = await desk();
   assert.equal(afterMerge.grievances.find(g => g.grievance_id === splitId).incident_id, null);
-  assert.equal(afterMerge.grievances.find(g => g.grievance_id === lateId).partial_closure, partial.note);
-  assert.equal((await desk()).incidents.find(i => i.incident_id === incidents[1]).member_ids.length, 5);
+  for (const ticket of [tickets[4], lateId]) {
+    const report = afterMerge.grievances.find(g => g.grievance_id === ticket);
+    assert.equal(report.partial_closure, undefined);
+    assert.equal(report.status, 'Received');
+  }
+  assert.equal((await desk()).incidents.find(i => i.incident_id === linked.incident_id).member_ids.length, 5);
   const act = (cookie, action, fields = {}, status) => call('grievances/action', { id, action, ...fields }, cookie, status);
   await act(citizen, 'RESOLVE_CASE', { resolutionText: 'done' }, 403);
   await act(staff, 'OVERRIDE_CLASSIFICATION', { category_id: 'C003', reason: 'Test reclassification' });
   await act(staff, 'REASSIGN_DEPT', { department_id: 'D001', assignee: 'Test desk' });
   assert.equal((await mine()).find(row => row.grievance_id === id).assigned_officer, 'Test desk');
   await act(staff, 'APPROVE_ROUTING', { note: 'reviewed' });
-  await act(staff, 'RESOLVE_CASE', { resolutionText: 'completed repairs' });
+  const resultAfterMerge = await act(staff, 'RESOLVE_CASE', { incidentId: linked.incident_id, resolutionText: 'completed repairs' });
+  assert.deepEqual(resultAfterMerge.updated.map(row => row.grievance_id), [id]);
   assert.equal((await mine()).find(row => row.grievance_id === id).status, 'Resolved');
+  const peer = (await mine()).find(g => g.grievance_id === latest.id);
+  assert.equal(peer.status, 'Received');
+  assert.equal(peer.category_id, 'C001');
+  assert.notEqual(peer.assigned_officer, 'Test desk');
+  await act(staff, 'RESOLVE_CASE', { id: latest.id, resolutionText: 'Separate repair' });
   await act(citizen, 'CITIZEN_REOPEN_CASE', { comment: 'Needs further repairs' });
   assert.equal((await mine()).find(g => g.grievance_id === latest.id).status, 'Resolved');
   assert.equal((await mine()).find(g => g.grievance_id === id).partial_closure, partial.note);
   await act(staff, 'PARTIAL_CLOSURE', { note: 'Second lane in progress' });
   await act(citizen, 'CITIZEN_REOPEN_CASE', { id: latest.id, comment: 'Also needs repair' });
-  assert.equal((await mine()).find(g => g.grievance_id === latest.id).partial_closure, 'Second lane in progress');
+  assert.equal((await mine()).find(g => g.grievance_id === latest.id).partial_closure, undefined);
   await act(staff, 'RESOLVE_CASE', { resolutionText: 'Fixed' });
   await act(citizen, 'CITIZEN_CONFIRM_CLOSURE');
   assert.equal((await call('track?id=' + id, null, citizen)).grievance.status, 'Closed');
+  assert.equal((await mine()).find(g => g.grievance_id === latest.id).status, 'Reopened');
   await act(citizen, 'CITIZEN_FEEDBACK', { score: 8 });
   const updates = (await notices(citizen)).items;
   assert.equal(updates.filter(item => item.grievanceId === id && item.action === 'RESOLVE_CASE').length, 2);

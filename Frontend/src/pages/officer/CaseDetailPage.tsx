@@ -39,7 +39,6 @@ import {
   reassignCase,
   resolveCase,
   savePartialClosure,
-  getIncidentById,
 } from '../../services/dataRepo';
 import { getSession } from '../../services/authSession';
 import type { PriorityLevel } from '../../types/domain';
@@ -122,11 +121,6 @@ export default function CaseDetailPage() {
     );
   }
 
-  const incident = caseRow.incident_id ? getIncidentById(caseRow.incident_id) : null;
-  const activeCount = incident?.member_ids.filter(id => {
-    const member = getCaseById(id);
-    return member && member.status !== 'Closed' && member.status !== 'Resolved';
-  }).length ?? 1;
   const effectiveCatId = overrideCatId ?? caseRow.category_id;
   const effectivePriority = overridePriority ?? caseRow.priority;
   const effectiveDeptId = overrideDeptId ?? caseRow.department_id;
@@ -363,7 +357,7 @@ export default function CaseDetailPage() {
                   <span>
                     {ENABLE_BACKEND_API ? 'Duplicate Agent · ' : 'Linked to Incident Cluster '}<strong className="font-mono">{caseRow.incident_id}</strong>
                     {ENABLE_BACKEND_API && !isTerminalStatus && (
-                      <span className="block mt-1">Officer actions apply to all {activeCount} active reports. Split unrelated reports first. Do not include personal details in shared notes.</span>
+                      <span className="block mt-1">Actions here affect only ticket {caseRow.grievance_id}. Other linked reports stay unchanged.</span>
                     )}
                   </span>
                 </div>
@@ -826,7 +820,7 @@ export default function CaseDetailPage() {
                   disabled={isTerminalStatus}
                   className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
                 >
-                  {ENABLE_BACKEND_API && activeCount > 1 ? 'Mark all ' + activeCount + ' active reports resolved' : 'Mark Resolved (Human Officer)'}
+                  Mark this ticket resolved
                 </button>
               </form>
             </aside>

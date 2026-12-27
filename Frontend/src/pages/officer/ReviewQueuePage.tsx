@@ -23,7 +23,6 @@ import {
   getDepartmentById,
   getDepartments,
   getHistoryCases,
-  officerTickets,
   reassignCase,
 } from '../../services/dataRepo';
 import { getSession } from '../../services/authSession';
@@ -60,9 +59,9 @@ export default function ReviewQueuePage() {
       typeof row.ai_confidence === 'number' && row.ai_confidence < 0.75;
     const isReopened = (row: HistoryCaseRow) => row.status === 'Reopened';
 
-    const needsReview = officerTickets(openOrReview.filter(
+    const needsReview = openOrReview.filter(
       (row) => isSensitive(row) || isLowConf(row) || isReopened(row) || row.status === 'Submitted' || row.status === 'Received'
-    ));
+    );
 
     if (activeTab === 'sensitive') return needsReview.filter(isSensitive);
     if (activeTab === 'low_confidence') return needsReview.filter(isLowConf);
@@ -74,7 +73,7 @@ export default function ReviewQueuePage() {
     const openOrReview = allCases.filter(
       (row) => row.status !== 'Closed' && row.status !== 'Resolved'
     );
-    const needsReview = officerTickets(openOrReview.filter(
+    const needsReview = openOrReview.filter(
       (row) =>
         row.sensitive ||
         row.identity_hiding ||
@@ -82,7 +81,7 @@ export default function ReviewQueuePage() {
         row.status === 'Reopened' ||
         row.status === 'Submitted' ||
         row.status === 'Received'
-    ));
+    );
     return {
       all: needsReview.length,
       sensitive: needsReview.filter((r) => r.sensitive || r.identity_hiding).length,
@@ -360,7 +359,7 @@ export default function ReviewQueuePage() {
                           </Link>
                           {row.incident_id && (
                             <Link className="text-xs font-bold underline text-blue-800" to={'/officer/incidents/' + encodeURIComponent(row.incident_id)}>
-                              {row.incident_id} · Actions affect all active reports
+                              {row.incident_id} · Actions apply to this ticket only
                             </Link>
                           )}
                           <StatusBadge status={row.status} size="sm" />

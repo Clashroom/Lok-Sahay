@@ -30,30 +30,6 @@ function landmark(row: Grievance) {
   return row.landmarkEnc ? normalize(Buffer.from(row.landmarkEnc).toString()) : '';
 }
 
-export function latestPartial(rows: Grievance[]) {
-  return rows.filter(item => item.status !== 'CLOSED' && item.status !== 'RESOLVED' && workflowOf(item).partial_closure)
-    .sort((a, b) => String(workflowOf(b).partial_closure_at).localeCompare(String(workflowOf(a).partial_closure_at)))[0];
-}
-
-// Only share officer progress. Never copy another citizen's feedback, identity or full timeline.
-export function inheritProgress(source: Grievance, target: Grievance): Prisma.GrievanceUpdateInput {
-  const from = workflowOf(source);
-  const workflow = { ...workflowOf(target) };
-  if (typeof from.partial_closure === 'string') {
-    workflow.partial_closure = from.partial_closure;
-    workflow.partial_closure_at = from.partial_closure_at;
-    const events = Array.isArray(workflow.timeline_events) ? workflow.timeline_events : [];
-    workflow.timeline_events = [...events, {
-      id: 'partial-' + target.id + '-' + from.partial_closure_at, timestamp: new Date().toISOString(),
-      actor: 'officer', title: 'Incident partial closure', detail: from.partial_closure, status: 'completed',
-    }];
-  }
-  return {
-    workflow, assignee: source.assignee, departmentId: source.departmentId,
-    status: source.status === 'REOPENED' ? 'IN_PROGRESS' : source.status,
-  };
-}
-
 export function duplicateWindowDays() {
   const days = Number(process.env.DUPLICATE_WINDOW_DAYS);
   return Number.isInteger(days) && days > 0 && Number.isFinite(+new Date(Date.now() - days * 86400000))
@@ -113,7 +89,7 @@ export async function duplicateAgent(tx: Prisma.TransactionClient, row: Grievanc
   if (!best) return row;
   const incidentId = best.incidentId ?? 'INC-' + best.id;
   if (!best.incidentId) await tx.grievance.update({ where: { id: best.id }, data: { incidentId } });
-  return tx.grievance.update({ where: { id: row.id }, data: { incidentId, ...inheritProgress(best, row) } });
+  return tx.grievance.update({ where: { id: row.id }, data: { incidentId } });
 }
 
 export async function memoryAgent(row: Grievance) {

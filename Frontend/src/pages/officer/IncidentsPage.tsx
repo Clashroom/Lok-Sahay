@@ -285,7 +285,7 @@ export default function IncidentsPage() {
                     {selectedIncident.primary_id && (
                       <Link to={'/officer/cases/' + encodeURIComponent(selectedIncident.primary_id)}
                         className="inline-flex rounded-xl bg-[#0B2545] px-4 py-3 text-sm font-bold text-white">
-                        {selectedIncident.status === 'Resolved' ? 'View resolved ticket' : 'Manage all active reports'} · {selectedIncident.primary_id}
+                        {selectedIncident.status === 'Resolved' ? 'View resolved ticket' : 'Manage ticket'} · {selectedIncident.primary_id}
                       </Link>
                     )}
 
