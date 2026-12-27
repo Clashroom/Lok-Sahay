@@ -4,12 +4,20 @@ import { prisma } from '../../../lib/db';
 import { initialDelivery } from '@/lib/webhooks';
 import { categoryFor, failure, recordEvent, session } from '@/lib/portal';
 import { parseCsvBoolean } from '@/lib/datasets';
-import { duplicateAgent } from '@/lib/caseAgents';
+import { canonicalPairKey, duplicateWindowDays, findDuplicateProposal } from '@/lib/caseAgents';
+import { cosineSimilarity, embedText } from '@/lib/embeddings';
 import { screenIntake } from '@/lib/intakeSafety';
 import { encryptField } from '@/lib/dataProtection';
 import { issueReceipt } from '@/lib/privateReceipt';
 import { recordAgentResult, withTrace } from '@/lib/telemetry/tracing';
 import { validateEvidenceContent } from '@/lib/evidenceValidation';
+import { enqueueIndexJob, grievanceContentRevision } from '@/lib/vectorStore';
+import {
+  calculateDueDate,
+  classifyProtectedAllegation,
+  evaluateRoutingDecision,
+  isProtectedCategoryRow,
+} from '@/lib/policyAgent';
 
 const schema = z.object({
   description: z.string().trim().min(10).max(5000),
@@ -51,26 +59,111 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const category = await categoryFor(parsed.data.categoryId);
-    if (!category) return failure('Unknown category', 400);
+    const requestedCategory = await categoryFor(parsed.data.categoryId);
+    if (!requestedCategory) return failure('Unknown category', 400);
     const { description, taluka, locality, landmark = '' } = parsed.data;
-    const screening = await screenIntake([description, taluka, locality, landmark],
-      parsed.data.protectedFiling || parseCsvBoolean(category.identity_hiding) || parseCsvBoolean(category.sensitive));
-    const { protectedFiling, reasonCodes, safetyFlagged } = screening;
+    const allegationCategoryId = classifyProtectedAllegation([description, taluka, locality, landmark].join('\n'));
+    const category = allegationCategoryId
+      ? (await categoryFor(allegationCategoryId)) ?? requestedCategory
+      : requestedCategory;
+    const categoryProtected = isProtectedCategoryRow(requestedCategory) || isProtectedCategoryRow(category);
+    const reroutedFromRoutine = !!allegationCategoryId && requestedCategory.category_id !== category.category_id;
+    const screening = await screenIntake(
+      [description, taluka, locality, landmark],
+      parsed.data.protectedFiling || categoryProtected || !!allegationCategoryId,
+    );
+    // Stop before issuing any receipt, tracking ID, or opening a database transaction.
+    if (screening.unavailable) {
+      return NextResponse.json(
+        {
+          error: {
+            code: 'PRIVACY_SERVICE_UNAVAILABLE',
+            message: 'We could not check your complaint for personal details. Your complaint has not been filed. Please retry.',
+            retryable: true,
+          },
+        },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+
+    const { protectedFiling: screenedProtected, reasonCodes: baseReasons, safetyFlagged } = screening;
+    const protectedFiling = screenedProtected || categoryProtected || !!allegationCategoryId;
     const [summary, safeTaluka, safeLocality, safeLandmark] = screening.fields;
-    const receipt = protectedFiling ? issueReceipt() : null;
     const user = await session(request);
     if (!protectedFiling && (user?.role !== 'citizen' || !user.phone_hash)) {
       return failure('Verify your Aadhaar OTP before filing', 401);
     }
+    const receipt = protectedFiling ? issueReceipt() : null;
     const phoneHash = protectedFiling ? null : user!.phone_hash;
+    const actor = protectedFiling ? 'PROTECTED_CITIZEN' : user!.id;
+    const citizenUrgency = parsed.data.priority ?? null;
+    const sensitive = parseCsvBoolean(category.sensitive) || parseCsvBoolean(requestedCategory.sensitive) || !!allegationCategoryId;
+    const identityHiding = protectedFiling || parseCsvBoolean(category.identity_hiding) || parseCsvBoolean(requestedCategory.identity_hiding);
+
+    // P2-01 authoritative policy decision (browser priority/confidence/review flags are untrusted).
+    const decision = evaluateRoutingDecision({
+      categoryId: category.category_id,
+      departmentId: category.responsible_department_id,
+      masterMinimum: category.default_priority,
+      slaDays: Number(category.sla_days),
+      sensitive,
+      identityHiding,
+      protectedFiling,
+      citizenUrgency,
+      approvedEscalation: undefined,
+      priorityRule: 'CATEGORY_MASTER_MINIMUM',
+      actor,
+      privacyUnavailable: screening.unavailable,
+      reroutedFromRoutine,
+      instructionDetected: screening.instructionDetected,
+      guardVerdict: screening.guardVerdict,
+      screeningReasonCodes: baseReasons,
+      missingDetails: !safeTaluka.trim() || !safeLocality.trim(),
+      categoryAutoResolutionAllowed: parseCsvBoolean(category.auto_resolution_allowed),
+    });
+
+    const suppressAutomation = screening.manualOnly || decision.protectedFiling;
+
+    // P2-03: run embedding inference OUTSIDE the grievance transaction and table lock.
+    const semanticScores = new Map<string, number>();
+    if (!suppressAutomation) {
+      try {
+        const queryVec = await embedText(summary, 'query');
+        if (queryVec) {
+          const cutoff = new Date(Date.now() - duplicateWindowDays() * 86400000);
+          const prePeers = await prisma.grievance.findMany({
+            where: {
+              categoryId: decision.categoryId,
+              departmentId: decision.departmentId,
+              taluka: { equals: safeTaluka, mode: 'insensitive' },
+              locality: { equals: safeLocality, mode: 'insensitive' },
+              protectedFiling: false,
+              sensitive: false,
+              identityHiding: false,
+              status: { notIn: ['CLOSED', 'RESOLVED'] },
+              submittedAt: { gte: cutoff },
+              workflow: { path: ['retrievalEligible'], equals: true },
+            },
+            select: { id: true, descriptionMasked: true },
+            take: 50,
+          });
+          for (const peer of prePeers) {
+            const peerVec = await embedText(peer.descriptionMasked, 'document');
+            if (peerVec && peerVec.modelId === queryVec.modelId && peerVec.dimension === queryVec.dimension) {
+              semanticScores.set(peer.id, cosineSimilarity(queryVec.vector, peerVec.vector));
+            }
+          }
+        }
+      } catch {
+        // Optional semantic matching failure must never block a screened filing (T04).
+      }
+    }
+
     const save = () => prisma.$transaction(async tx => {
-      // Serialize quarterly ticket allocation and cluster membership.
+      // Serialize quarterly ticket allocation.
       await tx.$executeRaw`LOCK TABLE "grievances" IN SHARE ROW EXCLUSIVE MODE`;
       const submittedAt = new Date();
-      const slaDays = Number(category.sla_days);
-      const dueAt = new Date(submittedAt);
-      dueAt.setTime(+submittedAt + slaDays * 86400000);
+      const dueAt = calculateDueDate(submittedAt, decision.slaDays);
 
       const yy = String(submittedAt.getFullYear()).slice(-2);
       const quarter = (['A', 'B', 'C', 'D'] as const)[Math.floor(submittedAt.getMonth() / 3)];
@@ -84,12 +177,29 @@ export async function POST(request: NextRequest) {
         ? Number.parseInt(latest.id.slice(idPrefix.length), 10)
         : 0;
       const ticketId = `${idPrefix}${String(lastSeq + 1).padStart(5, '0')}`;
+      const workflow = {
+        screeningVersion: 1,
+        policy_version: decision.policyVersion,
+        safetyFlagged,
+        manualOnly: screening.manualOnly,
+        requiresHumanReview: decision.requiresHumanReview,
+        reasonCodes: decision.reasonCodes,
+        review_reason: decision.reviewReason,
+        retrievalEligible: !suppressAutomation,
+        citizen_urgency: citizenUrgency,
+        priority_audit: [decision.priorityAudit],
+        ...(reroutedFromRoutine && {
+          classification_status: 'PENDING_PROTECTED_REVIEW',
+          original_category_id: requestedCategory.category_id,
+          original_department_id: requestedCategory.responsible_department_id,
+        }),
+      };
       const grievance = await tx.grievance.create({
         data: {
           id: ticketId,
-          categoryId: parsed.data.categoryId,
-          departmentId: category.responsible_department_id,
-          priority: parsed.data.priority ?? category.default_priority,
+          categoryId: decision.categoryId,
+          departmentId: decision.departmentId,
+          priority: decision.priority,
           descriptionMasked: summary,
           descriptionEnc: encryptField(summary, ticketId + ':description'),
           language: parsed.data.language,
@@ -97,9 +207,10 @@ export async function POST(request: NextRequest) {
           locality: safeLocality,
           landmarkEnc: safeLandmark ? encryptField(safeLandmark, ticketId + ':landmark') : null,
           dueAt,
-          sensitive: parseCsvBoolean(category.sensitive),
-          identityHiding: protectedFiling,
-          protectedFiling, submittedAt,
+          sensitive: decision.sensitive,
+          identityHiding: decision.identityHiding,
+          protectedFiling: decision.protectedFiling,
+          submittedAt,
           attachments: { create: attachments.map((file, index) => {
             const id = crypto.randomUUID();
             const suffix = file.name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? '';
@@ -108,27 +219,115 @@ export async function POST(request: NextRequest) {
           }) },
           phoneHash,
           trackingCodeHash: receipt?.verifier,
-          status: screening.requiresHumanReview ? 'PENDING_REVIEW' : 'RECEIVED',
-          gateOutcome: 'HUMAN_REVIEW',
-          gateReason: reasonCodes.join(', ') || 'Submitted for human review',
-          workflow: { screeningVersion: 1, safetyFlagged, requiresHumanReview: true, reasonCodes,
-            retrievalEligible: !screening.manualOnly },
+          status: decision.requiresHumanReview ? 'PENDING_REVIEW' : 'RECEIVED',
+          confidence: null,
+          gateOutcome: decision.gateOutcome,
+          gateReason: decision.reasonCodes.join(', ') || decision.reviewReason,
+          workflow,
         },
       });
 
-      const linked = screening.manualOnly ? grievance : await duplicateAgent(tx, grievance);
-      await recordEvent(tx, protectedFiling ? 'PROTECTED_CITIZEN' : user!.id, 'citizen',
-        'INTAKE_SUBMIT', ticketId, 'Submitted for human review');
+      // P2-05: create pending IncidentProposal suggestions WITHOUT mutating any ticket's incidentId/status.
+      let proposalId: string | null = null;
+      if (!suppressAutomation) {
+        const declinedRows = await tx.incidentProposal.findMany({
+          where: { state: 'DECLINED', incidentKey: { startsWith: `${grievance.departmentId}::${grievance.categoryId}::` } },
+          select: { candidateIds: true },
+        });
+        const declinedPairs = new Set<string>();
+        for (const item of declinedRows) {
+          const ids = Array.isArray(item.candidateIds)
+            ? item.candidateIds.filter((v): v is string => typeof v === 'string')
+            : [];
+          for (let i = 0; i < ids.length; i++) {
+            for (let j = i + 1; j < ids.length; j++) {
+              declinedPairs.add(canonicalPairKey(ids[i], ids[j]));
+            }
+          }
+        }
+        const suggestion = await findDuplicateProposal(tx, grievance, { declinedPairs, semanticScores });
+        if (suggestion) {
+          // Supersede any older PENDING proposals for the same site/key whose candidates are a subset.
+          const existingPending = await tx.incidentProposal.findMany({
+            where: { state: 'PENDING', incidentKey: suggestion.incidentKey },
+            select: { id: true, candidateIds: true },
+          });
+          const nextSet = new Set(suggestion.candidateIds);
+          const supersededIds = existingPending
+            .filter(item => {
+              const ids = Array.isArray(item.candidateIds)
+                ? item.candidateIds.filter((v): v is string => typeof v === 'string')
+                : [];
+              return ids.length > 0 && ids.length <= nextSet.size && ids.every(cid => nextSet.has(cid));
+            })
+            .map(item => item.id);
+          if (supersededIds.length) {
+            await tx.incidentProposal.updateMany({
+              where: { id: { in: supersededIds } },
+              data: { state: 'SUPERSEDED' },
+            });
+          }
+          const proposal = await tx.incidentProposal.create({
+            data: {
+              incidentKey: suggestion.incidentKey,
+              candidateIds: suggestion.candidateIds,
+              reasonCodes: suggestion.reasonCodes,
+              conflicts: suggestion.conflicts,
+              score: suggestion.score,
+              state: 'PENDING',
+              candidateRevision: 1,
+            },
+          });
+          proposalId = proposal.id;
+        }
+        // Enqueue narrative-free index job for eligible cases only (inference runs outside the tx).
+        await enqueueIndexJob(tx, 'grievance', ticketId, grievanceContentRevision(grievance));
+      }
+
+      await recordEvent(
+        tx,
+        actor,
+        'citizen',
+        'INTAKE_SUBMIT',
+        ticketId,
+        `${decision.reviewReason} (${decision.priorityDetail}) policy=${decision.policyVersion}`,
+      );
       await tx.notification.create({ data: {
-        grievanceId: ticketId, departmentId: linked.departmentId, action: 'INTAKE_SUBMIT', delivery: initialDelivery(),
+        grievanceId: ticketId, departmentId: grievance.departmentId, action: 'INTAKE_SUBMIT', delivery: initialDelivery(),
       } });
-      return { id: ticketId, status: linked.status, dueAt, linked: !!linked.incidentId };
+      return {
+        id: ticketId,
+        status: grievance.status,
+        priority: grievance.priority,
+        categoryId: grievance.categoryId,
+        departmentId: grievance.departmentId,
+        gateOutcome: decision.gateOutcome,
+        requiresHumanReview: decision.requiresHumanReview,
+        confidence: null,
+        reasonCodes: decision.reasonCodes,
+        reviewReason: decision.reviewReason,
+        policyVersion: decision.policyVersion,
+        dueAt,
+        proposalId,
+        linked: false,
+      };
     });
-    return await withTrace('duplicate-agent', request, { protectedFiling, knownDetails: { categoryId: category.category_id } }, async () => {
+    return await withTrace('duplicate-agent', request, {
+      protectedFiling: decision.protectedFiling,
+      sensitive: decision.sensitive,
+      knownDetails: { categoryId: decision.categoryId },
+    }, async () => {
       const { linked, ...saved } = await save();
-      recordAgentResult(Number(linked), 'linked');
-      return NextResponse.json({ data: { grievance: saved, privateReceipt: receipt?.receipt, safetyFlagged,
-        requiresHumanReview: true, reasonCodes } }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
+      if (!decision.protectedFiling) recordAgentResult(Number(saved.proposalId ? 1 : linked), 'linked');
+      return NextResponse.json({ data: {
+        grievance: saved,
+        privateReceipt: receipt?.receipt,
+        safetyFlagged,
+        requiresHumanReview: decision.requiresHumanReview,
+        confidence: null,
+        policyVersion: decision.policyVersion,
+        reasonCodes: decision.reasonCodes,
+      } }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
     }, Date.now());
   } catch {
     return NextResponse.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Could not save the grievance' } }, { status: 503 });

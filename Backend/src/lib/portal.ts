@@ -4,6 +4,7 @@ import { AUTH_COOKIE_NAME, verifyAuthToken } from './authJwt';
 import { readDataset } from './datasets';
 import { readLandmark } from './dataProtection';
 import { decryptWorkflow } from './protectedWorkflow';
+import { POLICY_VERSION } from './policyAgent';
 export { recordEvent } from './audit';
 
 export function failure(message: string, status = 503) {
@@ -36,6 +37,9 @@ export async function caseView(row: Grievance, full = true) {
   const category = await categoryFor(row.categoryId);
   const hideLocation = !full && (row.identityHiding || row.sensitive);
   const workflow = full ? protectedWorkflowOf(row) : {};
+  const reasonCodes = Array.isArray(workflow.reasonCodes)
+    ? workflow.reasonCodes.filter((code): code is string => typeof code === 'string')
+    : [];
   return {
     ...workflow,
     partial_closure: full ? workflow.partial_closure : undefined,
@@ -51,7 +55,16 @@ export async function caseView(row: Grievance, full = true) {
     sensitive: row.sensitive, identity_hiding: row.identityHiding || row.protectedFiling,
     assigned_officer: row.assignee ?? category?.default_assignee.replace(/\s*\(Demo\)/gi, ''),
     incident_id: full ? row.incidentId : undefined,
-    ai_confidence: row.confidence ?? undefined, ai_rationale: row.gateReason,
+    ai_confidence: typeof row.confidence === 'number' ? row.confidence : null,
+    ai_rationale: row.gateReason,
+    gate_outcome: full ? (row.gateOutcome ?? 'HUMAN_REVIEW') : undefined,
+    requires_human_review: full
+      ? (typeof workflow.requiresHumanReview === 'boolean' ? workflow.requiresHumanReview : row.gateOutcome !== 'AUTO_ROUTED')
+      : undefined,
+    policy_version: full ? (typeof workflow.policy_version === 'string' ? workflow.policy_version : POLICY_VERSION) : undefined,
+    reason_codes: full ? reasonCodes : undefined,
+    review_reason: full ? (typeof workflow.review_reason === 'string' ? workflow.review_reason : row.gateReason ?? '') : undefined,
+    agreement_label: full && typeof workflow.agreement_label === 'string' ? workflow.agreement_label : undefined,
     data_origin: 'PORTAL', ai_auto_closed: false,
     resolution_text: full ? workflow.resolution_text ?? '' : '',
     resolution_date: full ? workflow.resolution_date ?? null : null,

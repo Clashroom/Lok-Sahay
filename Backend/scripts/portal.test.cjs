@@ -328,6 +328,7 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   assert.ok(audit.some(e => e.target_id === id && e.action === 'CITIZEN_FEEDBACK'));
   assert.ok(audit.filter(e => e.target_id === id).every(e => e.integrity === 'verified'));
   const altered = audit.find(e => e.target_id === id && e.action === 'APPROVE_ROUTING');
+  assert.ok(altered, 'expected APPROVE_ROUTING audit record for integrity check');
   await prisma.portalEvent.update({ where: { id: altered.audit_id }, data: { actor: 'EDITED' } });
   const checked = (await call('officer/workspace', null, admin)).audit;
   assert.equal(checked.find(e => e.audit_id === altered.audit_id).integrity, 'invalid');

@@ -15,11 +15,28 @@ export async function GET(request: NextRequest) {
     if (!scope) return failure('Staff session required', 403);
     const row = await prisma.grievance.findFirst({ where: { id, ...scope.where } });
     if (!row) return failure('Ticket not found', 404);
-    if (restricted(row)) return NextResponse.json({ data: { matches: [], restricted: true } });
+    if (restricted(row)) {
+      return NextResponse.json({
+        data: {
+          matches: [],
+          restricted: true,
+          empty_message: 'No reliable previous repair found.',
+          retrieval_mode: 'suppressed-protected',
+        },
+      });
+    }
     return await withTrace('memory-agent', request, { knownDetails: { categoryId: row.categoryId } }, async () => {
       const matches = await memoryAgent(row);
       recordAgentResult(matches.length, 'matches');
-      return NextResponse.json({ data: { matches } });
+      return NextResponse.json({
+        data: {
+          matches,
+          retrieval_mode: matches[0]?.retrieval_mode ?? 'lexical-multilingual-fallback',
+          empty_message: matches.length ? undefined : 'No reliable previous repair found.',
+          operational_count: matches.filter(m => m.source_kind === 'Operational').length,
+          demo_count: matches.filter(m => m.source_kind === 'Demo').length,
+        },
+      });
     }, Date.now());
   } catch {
     return failure('Similar cases unavailable');

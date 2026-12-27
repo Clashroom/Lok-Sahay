@@ -219,3 +219,91 @@ model NotificationRead {
   @@id([notificationId, viewer])
   @@map("notification_reads")
 }
+
+// Phase 2: versioned vector storage, narrative-free index jobs, and confirmed incident workflow.
+model SearchDocument {
+  id                   String   @id @default(cuid())
+  sourceKind           String
+  sourceId             String
+  contentRevision      Int
+  modelId              String
+  modelRevision        String
+  preprocessingVersion String
+  dimension            Int
+  embedding            Json
+  indexedAt            DateTime @default(now())
+
+  @@unique([sourceKind, sourceId, modelId, modelRevision])
+  @@index([sourceKind, modelId, modelRevision])
+  @@index([sourceKind, sourceId])
+  @@map("search_documents")
+}
+
+model IndexJob {
+  id              String   @id @default(cuid())
+  sourceKind      String
+  sourceId        String
+  contentRevision Int
+  state           String   @default("pending")
+  retryCount      Int      @default(0)
+  lastErrorCode   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([sourceKind, sourceId, contentRevision])
+  @@index([state, updatedAt])
+  @@map("index_jobs")
+}
+
+model Incident {
+  id                 String    @id
+  title              String
+  categoryId         String
+  departmentId       String
+  taluka             String
+  locality           String
+  landmark           String?
+  membershipRevision Int       @default(1)
+  confirmedRevision  Int?
+  confirmedBy        String?
+  confirmedAt        DateTime?
+  status             String    @default("PROPOSED")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([departmentId, categoryId, status])
+  @@map("incidents")
+}
+
+model IncidentProposal {
+  id                String    @id @default(cuid())
+  incidentKey       String
+  candidateIds      Json
+  reasonCodes       Json
+  conflicts         Json
+  score             Float
+  state             String    @default("PENDING")
+  candidateRevision Int       @default(1)
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([incidentKey, state])
+  @@index([state, updatedAt])
+  @@map("incident_proposals")
+}
+
+model IncidentAction {
+  id          String   @id @default(cuid())
+  incidentId  String
+  revision    Int
+  requestId   String   @unique
+  payloadHash String
+  actor       String
+  result      Json
+  createdAt   DateTime @default(now())
+
+  @@index([incidentId, createdAt])
+  @@map("incident_actions")
+}

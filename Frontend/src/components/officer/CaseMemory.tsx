@@ -1,67 +1,277 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { HandThumbDownIcon, HandThumbUpIcon } from '@heroicons/react/24/outline';
 import { api } from '../../services/api';
-import { EvidenceCard } from '../shared';
+import type { CaseMemoryMatch, CaseMemoryOutcomeLabel } from '../../types/domain';
 
-interface Match {
-  grievance_id: string;
-  source: 'Portal' | 'Archive' | 'Demo';
-  complaint: string;
-  taluka: string;
-  locality: string;
-  status: string;
-  resolution: string;
-  solved: boolean;
-  date: string;
-  similarity_score: number;
+const MAX_EVIDENCE_CARDS = 4;
+
+const OUTCOME_STYLE: Record<CaseMemoryOutcomeLabel, { cls: string; note: string }> = {
+  'Citizen-confirmed repair': {
+    cls: 'bg-emerald-50 text-emerald-900 border-emerald-300',
+    note: 'Verified fix',
+  },
+  'Repair reported': {
+    cls: 'bg-blue-50 text-[#0B2545] border-blue-300',
+    note: 'Not yet confirmed',
+  },
+  'Inspection pending': {
+    cls: 'bg-amber-50 text-amber-950 border-amber-300',
+    note: 'Not a repair',
+  },
+  Reopened: {
+    cls: 'bg-red-50 text-red-900 border-red-300',
+    note: 'Issue recurred',
+  },
+  'Outcome unverified': {
+    cls: 'bg-slate-100 text-slate-800 border-slate-300',
+    note: 'No proof recorded',
+  },
+};
+
+function deriveOutcomeLabel(match: CaseMemoryMatch): CaseMemoryOutcomeLabel {
+  if (match.outcome_label && match.outcome_label in OUTCOME_STYLE) {
+    return match.outcome_label;
+  }
+  if (match.status === 'Reopened') return 'Reopened';
+  if (match.verified_fix || match.solved) return 'Citizen-confirmed repair';
+  if (/inspect/i.test(match.resolution || '')) return 'Inspection pending';
+  if (match.resolution?.trim()) return 'Repair reported';
+  return 'Outcome unverified';
 }
 
 export default function CaseMemory({ id }: { id: string }) {
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [message, setMessage] = useState('Finding similar cases…');
-  const [limit, setLimit] = useState(4);
+  const [matches, setMatches] = useState<CaseMemoryMatch[]>([]);
+  const [message, setMessage] = useState('Finding reliable prior incidents…');
+  const [retrievalMode, setRetrievalMode] = useState<string | null>(null);
+  const [modelVersion, setModelVersion] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  const [helpfulVotes, setHelpfulVotes] = useState<Record<string, 'yes' | 'no'>>({});
+
   useEffect(() => {
     let active = true;
-    api<{ matches: Match[]; restricted?: boolean }>('officer/memory?id=' + encodeURIComponent(id))
-      .then(data => {
+    api<{
+      matches: CaseMemoryMatch[];
+      restricted?: boolean;
+      retrieval_mode?: string;
+      retrievalMode?: string;
+      modelVersion?: string;
+      empty_message?: string;
+    }>('officer/memory?id=' + encodeURIComponent(id))
+      .then((data) => {
         if (!active) return;
-        setMatches(data.matches);
-        setMessage(data.restricted ? 'Lookup disabled for protected cases.'
-          : data.matches.length ? '' : 'No similar cases found.');
+        const distinct = (data.matches ?? []).slice(0, MAX_EVIDENCE_CARDS);
+        setMatches(distinct);
+        setRetrievalMode(
+          data.retrieval_mode ?? data.retrievalMode ?? distinct[0]?.retrieval_mode ?? null,
+        );
+        setModelVersion(data.modelVersion ?? distinct[0]?.model_version ?? null);
+        setMessage(
+          data.restricted
+            ? 'Lookup disabled for protected cases.'
+            : distinct.length
+              ? ''
+              : data.empty_message || 'No reliable previous repair found.',
+        );
       })
-      .catch(() => { if (active) setMessage('Similar cases unavailable.'); });
-    return () => { active = false; };
+      .catch(() => {
+        if (active) setMessage('Similar cases unavailable.');
+      });
+    return () => {
+      active = false;
+    };
   }, [id, retry]);
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-      <h2 className="text-base font-extrabold text-[#0B2545]">
-        Memory Agent · Similar cases {matches.length > 0 && '(' + matches.length + ')'}
-      </h2>
-      <p role="status" className="text-sm text-slate-600">
-        {message || 'Earlier reports in this category, with recorded solutions first. Demo examples are synthetic.'}
-      </p>
-      {message === 'Similar cases unavailable.' && (
-        <button className="text-sm font-semibold underline" onClick={() => {
-          setMessage('Finding similar cases…');
-          setRetry(value => value + 1);
-        }}>Retry</button>
-      )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {matches.slice(0, limit).map(match => (
-          <EvidenceCard key={match.grievance_id} caseId={match.grievance_id}
-            title={match.complaint} category={match.source + ' · ' + match.date}
-            location={match.locality + ', ' + match.taluka} status={match.status}
-            similarityScore={match.similarity_score} className="break-words min-w-0"
-            summary={match.solved ? 'Previous solution: ' + match.resolution
-              : match.resolution ? 'Work recorded: ' + match.resolution : 'No solution recorded.'}
-            to={match.source === 'Portal' ? '/officer/cases/' + encodeURIComponent(match.grievance_id) : undefined} />
-        ))}
+    <section
+      aria-labelledby="case-memory-heading"
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3.5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 id="case-memory-heading" className="text-base font-extrabold text-[#0B2545]">
+            Strength of Repair Evidence · Case Memory{' '}
+            {matches.length > 0 && `(${matches.length})`}
+          </h2>
+          <p className="text-xs text-slate-600 mt-0.5">
+            Up to 4 distinct prior incidents with recorded evidence. Similarity indicates topic overlap only — not the probability a repair will work.
+          </p>
+        </div>
+        {(retrievalMode || modelVersion) && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {retrievalMode && (
+              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono font-semibold text-slate-800">
+                Mode: {retrievalMode}
+              </span>
+            )}
+            {modelVersion && (
+              <span className="px-2 py-0.5 rounded bg-slate-50 border border-slate-200 font-mono text-slate-700">
+                {modelVersion}
+              </span>
+            )}
+          </div>
+        )}
       </div>
-      {limit < matches.length && (
-        <button className="text-sm font-bold text-[#0B2545] underline" onClick={() => setLimit(n => n + 8)}>
-          Show more ({matches.length - limit} remaining)
-        </button>
+
+      {message && (
+        <div
+          role="status"
+          className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm font-medium text-slate-700 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>{message}</span>
+          {message === 'Similar cases unavailable.' && (
+            <button
+              type="button"
+              className="text-xs font-bold text-[#0B2545] underline cursor-pointer"
+              onClick={() => {
+                setMessage('Finding reliable prior incidents…');
+                setRetry((value) => value + 1);
+              }}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      {matches.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {matches.map((match) => {
+            const outcome = deriveOutcomeLabel(match);
+            const outcomeStyle = OUTCOME_STYLE[outcome];
+            const tier =
+              match.source_kind ??
+              match.evidence_tier ??
+              (match.source === 'Demo' ? 'Demo' : 'Operational');
+            const isPortalLink = match.source === 'Portal' || match.source === 'Operational';
+            const vote = helpfulVotes[match.grievance_id];
+            const recordedAction = match.recorded_action || match.resolution;
+
+            return (
+              <article
+                key={match.grievance_id}
+                className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 flex flex-col justify-between gap-3 min-w-0 break-words"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isPortalLink ? (
+                        <Link
+                          to={'/officer/cases/' + encodeURIComponent(match.grievance_id)}
+                          className="font-mono text-xs font-extrabold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+                        >
+                          {match.grievance_id}
+                        </Link>
+                      ) : (
+                        <span className="font-mono text-xs font-extrabold text-slate-800">
+                          {match.grievance_id}
+                        </span>
+                      )}
+                      <span
+                        className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${
+                          tier === 'Demo'
+                            ? 'bg-amber-50 border-amber-300 text-amber-950'
+                            : 'bg-white border-slate-300 text-[#0B2545]'
+                        }`}
+                      >
+                        {tier}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${outcomeStyle.cls}`}
+                    >
+                      {outcome}
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-bold text-slate-900 leading-snug line-clamp-2">
+                    {match.complaint}
+                  </p>
+
+                  <p className="text-[11px] text-slate-600">
+                    {match.locality}, {match.taluka} • {match.date} •{' '}
+                    <span className="font-semibold text-slate-800">{outcomeStyle.note}</span>
+                  </p>
+
+                  <div className="rounded-lg bg-white border border-slate-200 p-2.5 space-y-1 text-xs">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      Recorded Action
+                    </p>
+                    <p className="text-slate-800 leading-relaxed">
+                      {recordedAction || 'No repair action recorded.'}
+                    </p>
+                    {match.evidence_event && (
+                      <p className="text-[11px] text-slate-600 border-t border-slate-100 pt-1">
+                        Evidence: {match.evidence_event}
+                      </p>
+                    )}
+                  </div>
+
+                  {match.match_reasons && match.match_reasons.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {match.match_reasons.map((reason, idx) => (
+                        <span
+                          key={`${match.grievance_id}-mr-${idx}`}
+                          className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] text-slate-700"
+                        >
+                          {reason.replaceAll('_', ' ')}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-slate-200 pt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="text-slate-600">
+                    Topic similarity:{' '}
+                    <strong className="font-mono text-slate-800">
+                      {Math.round(match.similarity_score * 100)}%
+                    </strong>
+                  </span>
+                  <div className="flex items-center gap-1.5" role="group" aria-label={`Was ${match.grievance_id} helpful?`}>
+                    <span className="text-slate-600">Helpful?</span>
+                    <button
+                      type="button"
+                      aria-pressed={vote === 'yes'}
+                      onClick={() =>
+                        setHelpfulVotes((prev) => ({
+                          ...prev,
+                          [match.grievance_id]: prev[match.grievance_id] === 'yes' ? undefined! : 'yes',
+                        }))
+                      }
+                      className={`min-h-[30px] px-2 rounded-lg border inline-flex items-center gap-1 font-semibold cursor-pointer ${
+                        vote === 'yes'
+                          ? 'bg-emerald-700 border-emerald-700 text-white'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <HandThumbUpIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                      Yes
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={vote === 'no'}
+                      onClick={() =>
+                        setHelpfulVotes((prev) => ({
+                          ...prev,
+                          [match.grievance_id]: prev[match.grievance_id] === 'no' ? undefined! : 'no',
+                        }))
+                      }
+                      className={`min-h-[30px] px-2 rounded-lg border inline-flex items-center gap-1 font-semibold cursor-pointer ${
+                        vote === 'no'
+                          ? 'bg-red-700 border-red-700 text-white'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <HandThumbDownIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                      No
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
     </section>
   );

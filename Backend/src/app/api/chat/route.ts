@@ -3,9 +3,9 @@ import { ChatOllama } from '@langchain/ollama';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { structured } from '@/lib/telemetry/langchain';
-import { grievanceAgent } from '@/lib/grievanceRag';
+import { grievanceAgentDetailed } from '@/lib/grievanceRag';
 import { readDataset } from '@/lib/datasets';
-import { maskSensitiveText, screenIntake } from '@/lib/intakeSafety';
+import { maskSensitiveText, PRIVACY_SERVICE_UNAVAILABLE_ERROR, screenIntake } from '@/lib/intakeSafety';
 import { excluded, restrictedCategory } from '@/lib/telemetry/privacy';
 import { suppressTrace } from '@/lib/telemetry/tracing';
 import { category, failed, language, observe, recordDraftStatus, withTrace } from '@/lib/telemetry/tracing';
@@ -127,14 +127,52 @@ async function chat(request: Request, rawBody: unknown) {
     await excluded(request, rawBody));
   const [text, description, landmark, taluka, locality, ...turns] = screening.fields;
   if (screening.protectedFiling || screening.unavailable) suppressTrace();
+  if (screening.unavailable) {
+    return respond(
+      {
+        error: PRIVACY_SERVICE_UNAVAILABLE_ERROR,
+        data: {
+          reply: {
+            en: PRIVACY_SERVICE_UNAVAILABLE_ERROR.message,
+            hi: 'हम आपकी शिकायत में व्यक्तिगत विवरण की जाँच नहीं कर सके। आपकी शिकायत दर्ज नहीं की गई है। कृपया पुनः प्रयास करें।',
+            mr: 'आम्ही तुमच्या तक्रारीतील वैयक्तिक माहिती तपासू शकलो नाही. तुमची तक्रार नोंदवली गेली नाही. कृपया पुन्हा प्रयत्न करा.',
+          }[data.language],
+          description: '',
+          categoryId: known.categoryId ?? null,
+          taluka: '',
+          locality: '',
+          landmark: '',
+          safetyFlagged: screening.safetyFlagged,
+          requiresHumanReview: true,
+          protectedFiling: screening.protectedFiling,
+          reasonCodes: screening.reasonCodes,
+          privacyUnavailable: true,
+          manualOnly: true,
+          retryable: true,
+          guardVerdict: screening.guardVerdict,
+        },
+      },
+      { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } },
+    );
+  }
   if (screening.manualOnly) {
+    const manualReply = screening.protectedFiling
+      ? {
+          en: 'This report will be routed for restricted staff review without automated processing.',
+          hi: 'इस शिकायत को स्वचालित प्रसंस्करण के बिना सीमित अधिकारी समीक्षा के लिए भेजा जाएगा।',
+          mr: 'ही तक्रार स्वयंचलित प्रक्रियेशिवाय मर्यादित अधिकारी तपासणीसाठी पाठवली जाईल.',
+        }[data.language]
+      : {
+          en: 'Please review the text and file manually for staff review.',
+          hi: 'कृपया विवरण जाँचें और अधिकारी की समीक्षा के लिए शिकायत स्वयं दर्ज करें।',
+          mr: 'कृपया मजकूर तपासून अधिकाऱ्यांच्या तपासणीसाठी स्वतः तक्रार नोंदवा.',
+        }[data.language];
     return respond({ data: {
-      reply: { en: 'Please review the text and file manually for staff review.',
-        hi: 'कृपया विवरण जाँचें और अधिकारी की समीक्षा के लिए शिकायत स्वयं दर्ज करें।',
-        mr: 'कृपया मजकूर तपासून अधिकाऱ्यांच्या तपासणीसाठी स्वतः तक्रार नोंदवा.' }[data.language],
+      reply: manualReply,
       description: [description, text].filter(Boolean).join(' '), categoryId: known.categoryId ?? null,
       taluka, locality, landmark, safetyFlagged: screening.safetyFlagged, requiresHumanReview: true,
       protectedFiling: screening.protectedFiling, reasonCodes: screening.reasonCodes,
+      manualOnly: true, guardVerdict: screening.guardVerdict,
     } });
   }
   const history = data.history.map((turn, index) => ({ role: turn.role, text: turns[index] }));
@@ -342,8 +380,12 @@ async function chat(request: Request, rawBody: unknown) {
         });
         return description;
       });
-      const effectiveCategory = await grievanceAgent(effectiveDescription,
-        new Set(data.categoryOptions.map(option => option.id)), model, signal);
+      const { category: effectiveCategory, retrieval } = await grievanceAgentDetailed(
+        effectiveDescription,
+        new Set(data.categoryOptions.map(option => option.id)),
+        model,
+        signal,
+      );
       const categoryAndLocalityPresent = Boolean(effectiveCategory && currentLocality);
       const missingDetails = [
         !effectiveCategory && 'civic issue category',
@@ -371,7 +413,9 @@ async function chat(request: Request, rawBody: unknown) {
           : new HumanMessage(turn.text)),
         new HumanMessage(`${replyContext}\n\nLatest citizen message: ${text}`),
       ];
-      const finalReply = categoryAndLocalityPresent && effectiveCategory && currentLocality
+      const finalReply = retrieval.multiIssueDetected && retrieval.clarificationPrompt
+        ? retrieval.clarificationPrompt
+        : categoryAndLocalityPresent && effectiveCategory && currentLocality
         ? (await structured('response-generation', chatResponder,
           [
             new SystemMessage([
@@ -394,6 +438,15 @@ async function chat(request: Request, rawBody: unknown) {
         locality: currentLocality ?? null,
         landmark: currentLandmark ?? null,
         clearLocality,
+        agreementLabel: retrieval.agreementLabel,
+        confidence: null,
+        retrievalMode: retrieval.retrievalMode,
+        embeddingMode: retrieval.embeddingMode,
+        modelId: retrieval.modelId,
+        modelRevision: retrieval.modelRevision,
+        multiIssueDetected: retrieval.multiIssueDetected,
+        secondaryIssues: retrieval.secondaryIssues,
+        clarificationPrompt: retrieval.clarificationPrompt,
       };
     });
 

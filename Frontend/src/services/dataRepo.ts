@@ -31,8 +31,11 @@ import type {
   HistoryCaseRow,
   HotspotItem,
   IncidentGroup,
+  IncidentProposal,
   PriorityLevel,
   RecurrenceItem,
+  ResolveIncidentRequest,
+  ResolveIncidentResult,
   SeedMeta,
   SlaAlertItem,
 } from '../types/domain';
@@ -99,12 +102,22 @@ const DEPARTMENT_BY_ID = new Map<string, DepartmentDirectoryRow>(
 interface Workspace {
   reviewer?: boolean;
   duplicateWindowDays?: number;
+  retrievalMode?: string;
+  modelVersion?: string;
   grievances: HistoryCaseRow[];
   incidents?: IncidentGroup[];
+  proposals?: IncidentProposal[];
   audit?: AuditLogEntry[];
 }
 
 let workspace: Workspace = { grievances: [] };
+
+export function getWorkspaceRetrievalMeta(): { retrievalMode?: string; modelVersion?: string } {
+  return {
+    retrievalMode: workspace.retrievalMode,
+    modelVersion: workspace.modelVersion,
+  };
+}
 
 export function isReviewerDesk() {
   return ENABLE_BACKEND_API && workspace.reviewer === true;
@@ -611,7 +624,65 @@ function createDefaultAuditLog(): AuditLogEntry[] {
 
 let memoryOverrides: Record<string, Partial<HistoryCaseRow>> | null = null;
 let memoryIncidents: IncidentGroup[] | null = null;
+let memoryProposals: IncidentProposal[] | null = null;
 let memoryAuditLog: AuditLogEntry[] | null = null;
+
+function createDefaultProposals(): IncidentProposal[] {
+  const today = getTodayIso();
+  return [
+    {
+      proposal_id: 'PROP-DEMO-01',
+      incident_key: 'C003::Nanded::Itwara::water-tank',
+      title: 'Itwara Water Tank — Possible Multilingual Pipe Burst Match',
+      category_id: 'C003',
+      category: 'Water Supply',
+      subcategory: 'Pipeline leakage',
+      department_id: 'D002',
+      taluka: 'Nanded',
+      locality: 'Itwara',
+      landmark: 'Water tank',
+      candidate_ids: ['GRV-DEMO-CLUSTER-01', 'GRV-DEMO-CLUSTER-02', 'GRV-DEMO-CLUSTER-03'],
+      reason_codes: ['SAME_DEPARTMENT', 'SAME_LOCALITY', 'SEMANTIC_MATCH', 'WITHIN_14D_WINDOW'],
+      conflicts: [],
+      score: 0.89,
+      state: 'PENDING',
+      candidate_revision: 1,
+      time_span: { earliest: addDaysToIso(today, -1), latest: today },
+      created_at: today,
+      summary:
+        '3 reports in English, Marathi, and Hindi describe a leaking water pipe near Itwara water tank.',
+    },
+    {
+      proposal_id: 'PROP-DEMO-02',
+      incident_key: 'C003::Nanded::CIDCO::pipe-conflict',
+      title: 'CIDCO Pipeline Reports — Review Asset Number Conflict',
+      category_id: 'C003',
+      category: 'Water Supply',
+      subcategory: 'Pipeline leakage',
+      department_id: 'D002',
+      taluka: 'Nanded',
+      locality: 'CIDCO',
+      landmark: 'Main water line',
+      candidate_ids: ['GRV-DEMO-CLUSTER-01', 'GRV-DEMO-CLUSTER-03'],
+      reason_codes: ['SAME_DEPARTMENT', 'SAME_LOCALITY', 'ASSET_CONFLICT_BLOCKED'],
+      conflicts: ['Conflicting asset IDs detected: Pipe 12 vs Pipe 21'],
+      score: 0.62,
+      state: 'PENDING',
+      candidate_revision: 1,
+      time_span: { earliest: addDaysToIso(today, -1), latest: today },
+      created_at: today,
+      summary:
+        'Suggested match paused for manual inspection because reports mention different asset identifiers.',
+    },
+  ];
+}
+
+function readProposals(): IncidentProposal[] {
+  if (ENABLE_BACKEND_API) return workspace.proposals ?? [];
+  if (memoryProposals) return memoryProposals;
+  memoryProposals = createDefaultProposals();
+  return memoryProposals;
+}
 
 function readOverrides(): Record<string, Partial<HistoryCaseRow>> {
   if (memoryOverrides) return memoryOverrides;
@@ -1014,13 +1085,26 @@ export function getDuplicateWindowDays() {
 }
 
 export function getIncidentGroups(): IncidentGroup[] {
-  return readIncidents();
+  return readIncidents().map((inc) => ({
+    ...inc,
+    membership_revision: inc.membership_revision ?? 1,
+    confirmed_revision:
+      inc.confirmed_revision !== undefined
+        ? inc.confirmed_revision
+        : inc.status === 'Confirmed Incident' || inc.status === 'Resolved'
+          ? (inc.membership_revision ?? 1)
+          : null,
+  }));
+}
+
+export function getIncidentProposals(): IncidentProposal[] {
+  return readProposals();
 }
 
 export function getIncidentById(incidentId: string): IncidentGroup | null {
   const normalized = incidentId.trim().toUpperCase();
   return (
-    readIncidents().find((inc) => inc.incident_id.toUpperCase() === normalized) ?? null
+    getIncidentGroups().find((inc) => inc.incident_id.toUpperCase() === normalized) ?? null
   );
 }
 
@@ -1039,6 +1123,214 @@ export function appendAuditLog(
 
 export function getAuditLog(): AuditLogEntry[] {
   return readAuditLog();
+}
+
+export async function confirmProposal(
+  proposalId: string,
+  actor = 'OFF-NANDED-01',
+): Promise<{ ok: true; incident?: IncidentGroup; message: string } | { ok: false; message: string }> {
+  if (ENABLE_BACKEND_API) {
+    const current = workspace;
+    try {
+      await api('officer/workspace', { action: 'CONFIRM_PROPOSAL', id: proposalId }, 'PATCH');
+      const next = await api<Workspace>('officer/workspace');
+      if (current === workspace) workspace = next;
+      return { ok: true, message: `Proposal ${proposalId} confirmed.` };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : 'Could not confirm proposal.',
+      };
+    }
+  }
+  const proposals = readProposals();
+  const idx = proposals.findIndex((p) => p.proposal_id === proposalId);
+  if (idx === -1) return { ok: false, message: `Proposal ${proposalId} not found.` };
+  const target = proposals[idx];
+  const updatedProposals = proposals.map((p, i) =>
+    i === idx ? { ...p, state: 'CONFIRMED', reviewed_by: actor, reviewed_at: getTodayIso() } : p,
+  );
+  memoryProposals = updatedProposals;
+
+  const incidents = readIncidents();
+  const newIncident: IncidentGroup = {
+    incident_id: `INC-CONF-${incidents.length + 1}`,
+    title: target.title ?? `Confirmed Incident (${proposalId})`,
+    category_id: target.category_id ?? 'C003',
+    category: target.category ?? 'Civic Service',
+    subcategory: target.subcategory ?? 'Grouped issue',
+    department_id: target.department_id ?? 'D002',
+    taluka: target.taluka ?? 'Nanded',
+    locality: target.locality ?? 'Central',
+    landmark: target.landmark,
+    priority: 'HIGH',
+    sla_days: 3,
+    status: 'Confirmed Incident',
+    member_ids: [...target.candidate_ids],
+    created_at: getTodayIso(),
+    summary: target.summary ?? 'Officer-confirmed incident group.',
+    confirmed_by: actor,
+    confirmed_at: getTodayIso(),
+    membership_revision: 1,
+    confirmed_revision: 1,
+    conflicts: target.conflicts,
+    reason_codes: target.reason_codes,
+    time_span: target.time_span,
+  };
+  writeIncidents([newIncident, ...incidents]);
+  return {
+    ok: true,
+    incident: newIncident,
+    message: `Confirmed proposal ${proposalId} as ${newIncident.incident_id} (${newIncident.member_ids.length} members, rev 1).`,
+  };
+}
+
+export async function declineProposal(
+  proposalId: string,
+  reason = '',
+  actor = 'OFF-NANDED-01',
+): Promise<{ ok: true; message: string } | { ok: false; message: string }> {
+  if (ENABLE_BACKEND_API) {
+    const current = workspace;
+    try {
+      await api(
+        'officer/workspace',
+        { action: 'DECLINE_PROPOSAL', id: proposalId, ...(reason.trim() && { reason: reason.trim() }) },
+        'PATCH',
+      );
+      const next = await api<Workspace>('officer/workspace');
+      if (current === workspace) workspace = next;
+      return { ok: true, message: `Proposal ${proposalId} declined and pair suppressed.` };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : 'Could not decline proposal.',
+      };
+    }
+  }
+  const proposals = readProposals();
+  const idx = proposals.findIndex((p) => p.proposal_id === proposalId);
+  if (idx === -1) return { ok: false, message: `Proposal ${proposalId} not found.` };
+  memoryProposals = proposals.map((p, i) =>
+    i === idx ? { ...p, state: 'DECLINED', reviewed_by: actor, reviewed_at: getTodayIso() } : p,
+  );
+  appendAuditLog({
+    actor_id: actor,
+    actor_role: 'officer',
+    action: 'SPLIT_INCIDENT',
+    target_id: proposalId,
+    target_type: 'incident',
+    sensitive_flag: false,
+    details_summary: `Declined duplicate proposal ${proposalId}.${reason.trim() ? ` Reason: ${reason.trim()}` : ''}`,
+  });
+  return { ok: true, message: `Proposal ${proposalId} declined. Suggested pair stays suppressed.` };
+}
+
+export async function resolveConfirmedIncident(
+  payload: ResolveIncidentRequest,
+  actor = 'OFF-NANDED-01',
+): Promise<ResolveIncidentResult> {
+  if (ENABLE_BACKEND_API) {
+    const current = workspace;
+    try {
+      const result = await api<{
+        incidentId?: string;
+        resolvedCount?: number;
+        requestId?: string;
+        idempotentReplay?: boolean;
+        replayed?: boolean;
+        revision?: number;
+      }>('officer/incidents/resolve', payload, 'POST');
+      const next = await api<Workspace>('officer/workspace').catch(() => null);
+      if (next && current === workspace) workspace = next;
+      return {
+        ok: true,
+        incidentId: result.incidentId ?? payload.incidentId,
+        resolvedCount: typeof result.resolvedCount === 'number' ? result.resolvedCount : 0,
+        requestId: result.requestId ?? payload.requestId,
+        replayed: Boolean(result.idempotentReplay ?? result.replayed),
+        revision: result.revision,
+      };
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 0;
+      const code = error instanceof ApiError ? error.code : undefined;
+      return {
+        ok: false,
+        status,
+        conflict: status === 409,
+        code,
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Could not resolve confirmed incident. No changes were confirmed.',
+      };
+    }
+  }
+
+  const incident = getIncidentById(payload.incidentId);
+  if (!incident) {
+    return {
+      ok: false,
+      status: 404,
+      conflict: false,
+      message: `Incident ${payload.incidentId} not found.`,
+    };
+  }
+  const activeRevision = incident.confirmed_revision ?? incident.membership_revision ?? 1;
+  if (incident.status !== 'Confirmed Incident' || activeRevision !== payload.expectedRevision) {
+    return {
+      ok: false,
+      status: 409,
+      conflict: true,
+      message: `Incident revision changed (expected rev ${payload.expectedRevision}, current rev ${activeRevision}). Refresh and reconfirm before resolving.`,
+    };
+  }
+
+  const today = getTodayIso();
+  const overrides = readOverrides();
+  const nextOverrides = { ...overrides };
+  for (const memberId of incident.member_ids) {
+    const key = memberId.toUpperCase();
+    nextOverrides[key] = {
+      ...(nextOverrides[key] ?? {}),
+      status: 'Resolved',
+      resolution_date: today,
+      resolution_text: payload.resolutionText,
+      resolution_actor: 'HUMAN_OFFICER',
+      ai_auto_closed: false,
+    };
+  }
+  writeOverrides(nextOverrides);
+
+  const incidents = readIncidents().map((inc) =>
+    inc.incident_id === incident.incident_id
+      ? {
+          ...inc,
+          status: 'Resolved' as const,
+          resolved_count: inc.member_ids.length,
+        }
+      : inc,
+  );
+  writeIncidents(incidents);
+  appendAuditLog({
+    actor_id: actor,
+    actor_role: 'officer',
+    action: 'RESOLVE_CASE',
+    target_id: incident.incident_id,
+    target_type: 'incident',
+    category_id: incident.category_id,
+    department_id: incident.department_id,
+    sensitive_flag: false,
+    details_summary: `Resolved confirmed incident ${incident.incident_id} rev ${activeRevision} (${incident.member_ids.length} members, req ${payload.requestId}).`,
+  });
+
+  return {
+    ok: true,
+    incidentId: incident.incident_id,
+    resolvedCount: incident.member_ids.length,
+    requestId: payload.requestId,
+    revision: activeRevision,
+  };
 }
 
 export async function confirmIncidentGroup(
@@ -1740,6 +2032,15 @@ export function getCaseExplainability(id: string): ExplainabilityData | null {
     category: row.category,
     subcategory: row.subcategory,
     confidence_score: row.ai_confidence ?? (ENABLE_BACKEND_API ? 0 : sensitive ? 0.96 : 0.91),
+    calibrated_confidence: row.ai_confidence ?? null,
+    policy_version: row.policy_version ?? 'phase2-v1',
+    reason_codes: row.reason_codes,
+    review_reason: row.review_reason,
+    agreement_label: row.agreement_label,
+    priority_floor: row.priority_floor ?? catRule?.default_priority,
+    sla_days: row.sla_days,
+    retrieval_mode: workspace.retrievalMode,
+    model_version: workspace.modelVersion,
     recommended_department_id: row.department_id,
     recommended_department_name: dept?.department_name ?? catRule?.responsible_department ?? row.department_id,
     recommended_priority: row.priority,
@@ -1855,6 +2156,7 @@ export function getEvalMetrics(): EvaluationMetrics {
 export function resetDemoData(): void {
   memoryOverrides = null;
   memoryIncidents = null;
+  memoryProposals = null;
   memoryAuditLog = null;
   try {
     localStorage.removeItem(OVERRIDES_STORAGE_KEY);

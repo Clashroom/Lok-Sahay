@@ -11,9 +11,10 @@ test('PII masking covers Indian phone, Aadhaar, email and address patterns', () 
     'My email is citizen@example.com, phone 9876543210, Aadhaar 1234 5678 9012, address Flat 12 Station Road'
   );
   assert.match(masked, /\[EMAIL\]/);
-  assert.match(masked, /\[PHONE\]|\[NUMBER\]/);
+  assert.match(masked, /\[PHONE\]/);
   assert.match(masked, /\[AADHAAR\]/);
   assert.match(masked, /\[ADDRESS\]/);
+  assert.doesNotMatch(masked, /citizen@example\.com|9876543210|1234 5678 9012/);
 });
 
 test('workflow follow-up text is authenticated and round-trips', () => {
@@ -37,7 +38,12 @@ test('workflow follow-up text is authenticated and round-trips', () => {
 test('tampering workflow ciphertext fails integrity verification', () => {
   const { encryptWorkflow, decryptWorkflow } = require('../src/lib/protectedWorkflow.ts');
   const encrypted = encryptWorkflow({ resolution_text: 'Original resolution' }, 'GRV26A00002');
-  const tampered = encrypted.resolution_text.replace(/.$/, 'A');
+  const prefix = 'lsenc:';
+  assert.ok(encrypted.resolution_text.startsWith(prefix));
+  const bytes = Buffer.from(encrypted.resolution_text.slice(prefix.length), 'base64');
+  bytes[bytes.length - 1] ^= 0x01;
+  const tampered = prefix + bytes.toString('base64');
+  assert.notEqual(tampered, encrypted.resolution_text);
   assert.match(decryptWorkflow({ resolution_text: tampered }, 'GRV26A00002').resolution_text,
     /WITHHELD/);
 });

@@ -14,6 +14,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE, CIVIC_SPRING } from '../lib/motion';
 import {
+  ArrowPathIcon,
   ChatBubbleLeftRightIcon,
   CheckIcon,
   ClipboardDocumentCheckIcon,
@@ -46,7 +47,7 @@ import {
   MapPinGovIcon,
 } from '../components/icons/GovIcons';
 import { useApp, type Language } from '../context/AppContext';
-import { ENABLE_BACKEND_API } from '../config/siteConfig';
+import { API_BASE_URL, ENABLE_BACKEND_API } from '../config/siteConfig';
 import {
   INTAKE_FEATURE_FLAGS,
   INTAKE_LIMITS,
@@ -131,6 +132,12 @@ function formatTimeStamp(): string {
 }
 
 const ENABLE_THREE_STEP_FORM = false;
+const PRIVACY_UNAVAILABLE_MESSAGE =
+  'We could not check your complaint for personal details. Your complaint has not been filed. Please retry.';
+
+function isPrivacyUnavailableError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'PRIVACY_SERVICE_UNAVAILABLE';
+}
 
 export default function IntakePage() {
   const { language, t } = useApp();
@@ -190,6 +197,8 @@ export default function IntakePage() {
   const [preparing, setPreparing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
+  const [retryingPrivacy, setRetryingPrivacy] = useState(false);
 
   useEffect(() => {
     if (!ENABLE_THREE_STEP_FORM && state.mode !== 'chat') {
@@ -588,7 +597,7 @@ export default function IntakePage() {
       formData.append('lang', langHint);
       formData.append('excludeTelemetry', String(privateDraft));
 
-      const response = await fetch('/api/asr', {
+      const response = await fetch(`${API_BASE_URL}/asr`, {
         method: 'POST',
         headers: intakeSession ? { 'X-Session-Id': intakeSession } : undefined,
         body: formData,
@@ -613,8 +622,14 @@ export default function IntakePage() {
           model?: string;
           isSilent?: boolean;
         };
-        error?: { message?: string };
+        error?: { code?: string; message?: string; retryable?: boolean };
       } | null;
+
+      if (response.status === 503 && payload?.error?.code === 'PRIVACY_SERVICE_UNAVAILABLE') {
+        const msg = payload.error.message || PRIVACY_UNAVAILABLE_MESSAGE;
+        setPrivacyError(msg);
+        throw new Error(msg);
+      }
 
       if (!response.ok) {
         throw new Error(payload?.error?.message ?? 'Speech-to-text transcription failed.');
@@ -812,7 +827,7 @@ export default function IntakePage() {
       let replyText = '';
       try {
         if (!ENABLE_BACKEND_API) throw new Error('Chat requires the local backend.');
-        const response = await fetch('/api/chat', {
+        const response = await fetch(`${API_BASE_URL}/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...(intakeSession && { 'X-Session-Id': intakeSession }) },
           signal: AbortSignal.timeout(180_000),
@@ -843,7 +858,7 @@ export default function IntakePage() {
             })),
           }),
         });
-        const payload = await response.json() as {
+        const payload = await response.json().catch(() => null) as {
           data?: {
             reply?: string;
             safetyFlagged?: boolean;
@@ -855,8 +870,18 @@ export default function IntakePage() {
             locality?: string | null;
             landmark?: string | null;
           };
-        };
-        if (!response.ok || !payload.data?.reply) {
+          error?: {
+            code?: string;
+            message?: string;
+            retryable?: boolean;
+          };
+        } | null;
+        if (response.status === 503 && payload?.error?.code === 'PRIVACY_SERVICE_UNAVAILABLE') {
+          const msg = payload.error.message || PRIVACY_UNAVAILABLE_MESSAGE;
+          setPrivacyError(msg);
+          throw new Error(msg);
+        }
+        if (!response.ok || !payload?.data?.reply) {
           throw new Error('Chat model response was unavailable.');
         }
 
@@ -1083,15 +1108,36 @@ export default function IntakePage() {
     }
     if (ENABLE_BACKEND_API && !Object.keys(errs).length) {
       setPreparing(true);
-      const safe = await prepareDraft(state).catch(() => null);
-      setPreparing(false);
-      setReviewText(safe);
-      if (safe?.protectedFiling && !state.anonymous) {
-        setAnonymous(true);
-        setStepErrors({});
+      try {
+        const safe = await prepareDraft(state);
+        if (!safe || safe.unavailable) {
+          setReviewText(null);
+          setSaveError(null);
+          setPrivacyError(PRIVACY_UNAVAILABLE_MESSAGE);
+          setReviewDialogOpen(true);
+          return;
+        }
+        setPrivacyError(null);
+        setReviewText(safe);
+        if (safe.protectedFiling && !state.anonymous) {
+          setAnonymous(true);
+          setStepErrors({});
+          setSaveError(null);
+          setReviewDialogOpen(true);
+          return;
+        }
+      } catch (error) {
+        setReviewText(null);
         setSaveError(null);
+        setPrivacyError(
+          isPrivacyUnavailableError(error)
+            ? (error as ApiError).message || PRIVACY_UNAVAILABLE_MESSAGE
+            : PRIVACY_UNAVAILABLE_MESSAGE,
+        );
         setReviewDialogOpen(true);
         return;
+      } finally {
+        setPreparing(false);
       }
     }
     if (
@@ -1114,9 +1160,45 @@ export default function IntakePage() {
     setReviewDialogOpen(true);
   };
 
+  // Retry privacy screening while keeping the unsent draft strictly in React memory.
+  const handleRetryPrivacyCheck = async () => {
+    if (!ENABLE_BACKEND_API || retryingPrivacy || preparing) return;
+    setRetryingPrivacy(true);
+    try {
+      const safe = await prepareDraft(state);
+      if (!safe || safe.unavailable) {
+        setReviewText(null);
+        setPrivacyError(PRIVACY_UNAVAILABLE_MESSAGE);
+        return;
+      }
+      setReviewText(safe);
+      setPrivacyError(null);
+      setSaveError(null);
+      if (safe.protectedFiling && !state.anonymous) {
+        setAnonymous(true);
+        setStepErrors({});
+        return;
+      }
+      const isProtected = Boolean(safe.protectedFiling || state.anonymous || selectedCategory?.identity_hiding);
+      if (!isProtected && !verified) {
+        setReviewDialogOpen(false);
+        setStepErrors((errs) => ({ ...errs, otp: p2.otpRequiredError }));
+      }
+    } catch (error) {
+      setReviewText(null);
+      setPrivacyError(
+        isPrivacyUnavailableError(error)
+          ? (error as ApiError).message || PRIVACY_UNAVAILABLE_MESSAGE
+          : PRIVACY_UNAVAILABLE_MESSAGE,
+      );
+    } finally {
+      setRetryingPrivacy(false);
+    }
+  };
+
   // Final Confirmation inside Summary Dialog -> creates Grievance & shows Tracking ID
   const handleConfirmGrievance = async () => {
-    if (submittingGrievanceRef.current) return;
+    if (submittingGrievanceRef.current || (ENABLE_BACKEND_API && privacyError)) return;
     submittingGrievanceRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -1181,13 +1263,17 @@ export default function IntakePage() {
       }
 
       clearPersistedDraft();
+      setPrivacyError(null);
       setReviewDialogOpen(false);
       setSubmittedCategoryRow(selectedCategory);
       setSubmittedRecord(created);
       setSubmissionSuccess(true);
     } catch (error) {
       if (!ENABLE_BACKEND_API) setSaveError(filing.storage);
-      else if (error instanceof ApiError && error.status === 401) setSaveError(filing.expired);
+      else if (isPrivacyUnavailableError(error)) {
+        setSaveError(null);
+        setPrivacyError((error as ApiError).message || PRIVACY_UNAVAILABLE_MESSAGE);
+      } else if (error instanceof ApiError && error.status === 401) setSaveError(filing.expired);
       else if (error instanceof ApiError && error.status >= 400 && error.status < 500) setSaveError(error.message);
       else if (error instanceof ApiError && error.status >= 500) setSaveError(filing.failed);
       else setSaveError(filing.unknown);
@@ -3255,14 +3341,38 @@ export default function IntakePage() {
                     </p>
                   )}
 
+                  {privacyError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-start gap-2">
+                        <ExclamationTriangleIcon className="w-4 h-4 text-[#C2410C] shrink-0 mt-0.5" aria-hidden="true" />
+                        <p className="font-semibold leading-relaxed">{privacyError}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRetryPrivacyCheck()}
+                        disabled={retryingPrivacy}
+                        className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#0B2545] hover:bg-[#102E54] disabled:opacity-60 text-white font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <ArrowPathIcon
+                          className={`w-3.5 h-3.5 shrink-0 ${retryingPrivacy ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{retryingPrivacy ? 'Retrying…' : 'Retry'}</span>
+                      </button>
+                    </div>
+                  )}
+
                   <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
                     {draftControl}
 
                     <button
                       type="button"
                       onClick={handleFinalSubmit}
-                      disabled={preparing}
-                      className="min-h-[42px] flex-1 py-2.5 px-5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-xs sm:text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                      disabled={preparing || retryingPrivacy}
+                      className="min-h-[42px] flex-1 py-2.5 px-5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-60 text-white font-bold text-xs sm:text-sm shadow-xs transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                     >
                       <span>
                         {language === 'hi'
@@ -3428,10 +3538,13 @@ export default function IntakePage() {
          ======================================================== */}
       <IntakeReviewModal
         open={reviewDialogOpen}
-        onClose={() => { if (!submittingGrievanceRef.current) setReviewDialogOpen(false); }}
+        onClose={() => { if (!submittingGrievanceRef.current && !retryingPrivacy) setReviewDialogOpen(false); }}
         onConfirm={handleConfirmGrievance}
         saving={saving}
         error={saveError}
+        privacyError={privacyError}
+        retryingPrivacy={retryingPrivacy}
+        onRetryPrivacy={() => void handleRetryPrivacyCheck()}
         language={language}
         labels={t.intake.reviewModal}
         description={reviewText?.description ?? state.description}

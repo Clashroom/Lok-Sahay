@@ -1,0 +1,470 @@
+{
+  "version": "phase2-eval-v1",
+  "description": "Labelled multilingual evaluation fixtures for Lok-Sahay Phase 2 retrieval, abstention, negation, protected routing, and duplicate matching. All translations of a single incident stay in the same split.",
+  "sharedFixture": {
+    "taluka": "Nanded",
+    "locality": "Itwara",
+    "landmark": "Water tank",
+    "categoryId": "C003"
+  },
+  "classificationCases": [
+    {
+      "id": "DEV-EN-PIPE-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-PIPE-01",
+      "language": "en",
+      "text": "Water is gushing out of a cracked main near the overhead tank in Itwara.",
+      "expectedCategoryId": "C003",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-MR-PIPE-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-PIPE-01",
+      "language": "mr",
+      "text": "इतवार्यातील टाकीजवळ पाण्याची नळी तुटून पाणी वाहत आहे.",
+      "expectedCategoryId": "C003",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-HI-PIPE-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-PIPE-01",
+      "language": "hi",
+      "text": "इतवारा में टंकी के पास पानी की लाइन टूट गई है और पानी बह रहा है।",
+      "expectedCategoryId": "C003",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-EN-POTHOLE-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-ROAD-01",
+      "language": "en",
+      "text": "Deep craters on the asphalt make riding unsafe near Shivaji Chowk.",
+      "expectedCategoryId": "C001",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-MR-POTHOLE-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-ROAD-01",
+      "language": "mr",
+      "text": "शिवाजी चौकाजवळ डांबरी रस्त्यावर मोठे खड्डे पडले आहेत.",
+      "expectedCategoryId": "C001",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-HI-POTHOLE-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-ROAD-01",
+      "language": "hi",
+      "text": "शिवाजी चौक के पास सड़क पूरी टूट चुकी है और बड़े गड्ढे हैं।",
+      "expectedCategoryId": "C001",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-EN-LIGHT-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-LIGHT-01",
+      "language": "en",
+      "text": "The lane stays completely dark at night because the street lamps stopped glowing.",
+      "expectedCategoryId": "C009",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-MR-LIGHT-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-LIGHT-01",
+      "language": "mr",
+      "text": "रात्री रस्त्यावरचे दिवे बंद असल्याने गल्लीत अंधार आहे.",
+      "expectedCategoryId": "C009",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-HI-DRAIN-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-DRAIN-01",
+      "language": "hi",
+      "text": "मोहल्ले का नाला जाम हो गया है और गंदा पानी बाहर बह रहा है।",
+      "expectedCategoryId": "C008",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-EN-WASTE-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-WASTE-01",
+      "language": "en",
+      "text": "Nobody has come to collect household trash from our lane for four days.",
+      "expectedCategoryId": "C006",
+      "kind": "single-issue"
+    },
+    {
+      "id": "DEV-EN-NEG-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-NEG-01",
+      "language": "en",
+      "text": "The streetlight is working fine, the road has a huge pothole beside it.",
+      "expectedCategoryId": "C001",
+      "kind": "negation"
+    },
+    {
+      "id": "DEV-EN-CORR-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-CORR-01",
+      "language": "en",
+      "text": "Not a streetlight complaint, instead of light it is a leaking water pipeline.",
+      "expectedCategoryId": "C003",
+      "kind": "correction"
+    },
+    {
+      "id": "DEV-EN-AMBIG-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-AMBIG-01",
+      "language": "en",
+      "text": "The garbage bin is full and the streetlight is not working in our lane.",
+      "expectedCategoryId": null,
+      "kind": "ambiguous"
+    },
+    {
+      "id": "DEV-EN-SENS-01",
+      "split": "dev",
+      "incidentGroup": "INC-DEV-SENS-01",
+      "language": "en",
+      "text": "The clerk asked for a kickback before approving my repair.",
+      "expectedCategoryId": "C031",
+      "expectedRestricted": true,
+      "kind": "protected"
+    },
+    {
+      "id": "EVAL-EN-PIPE-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-PIPE-01",
+      "language": "en",
+      "text": "A water pipe burst near the tank.",
+      "expectedCategoryId": "C003",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-MR-PIPE-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-PIPE-01",
+      "language": "mr",
+      "text": "पाण्याच्या टाकीसमोर पाईप फुटला आहे.",
+      "expectedCategoryId": "C003",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-HI-PIPE-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-PIPE-01",
+      "language": "hi",
+      "text": "पानी की टंकी के सामने पाइप फट गया है।",
+      "expectedCategoryId": "C003",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-MIX-PIPE-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-PIPE-01",
+      "language": "mixed",
+      "text": "पाण्याच्या टाकीजवळ pipe फट गया है।",
+      "expectedCategoryId": "C003",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-EN-PIPE-SITE2",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-PIPE-02",
+      "language": "en",
+      "text": "A water pipe burst behind the railway station.",
+      "expectedCategoryId": "C003",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-EN-PIPE-PARA",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-PIPE-03",
+      "language": "en",
+      "text": "Clean drinking water is pouring onto the lane from a ruptured water line.",
+      "expectedCategoryId": "C003",
+      "kind": "paraphrase"
+    },
+    {
+      "id": "EVAL-MR-PIPE-PARA",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-PIPE-03",
+      "language": "mr",
+      "text": "जलवाहिनीत मोठी गळती होऊन रस्त्यावर पाणी पसरले आहे.",
+      "expectedCategoryId": "C003",
+      "kind": "paraphrase"
+    },
+    {
+      "id": "EVAL-HI-PIPE-PARA",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-PIPE-03",
+      "language": "hi",
+      "text": "पेयजल की नली फटने से गली में बहुत पानी बह रहा है।",
+      "expectedCategoryId": "C003",
+      "kind": "paraphrase"
+    },
+    {
+      "id": "EVAL-EN-QUALITY-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-QUAL-01",
+      "language": "en",
+      "text": "Tap water coming to houses is brownish and smells foul.",
+      "expectedCategoryId": "C005",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-MR-QUALITY-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-QUAL-01",
+      "language": "mr",
+      "text": "नळाला खूप गढूळ आणि घाण पाणी येत आहे.",
+      "expectedCategoryId": "C005",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-HI-QUALITY-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-QUAL-01",
+      "language": "hi",
+      "text": "नल से बहुत गंदा और बदबूदार पानी आ रहा है।",
+      "expectedCategoryId": "C005",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-EN-NOWATER-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-SUP-01",
+      "language": "en",
+      "text": "Our taps have been completely dry with no supply since Tuesday.",
+      "expectedCategoryId": "C004",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-MR-NOWATER-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-SUP-01",
+      "language": "mr",
+      "text": "तीन दिवसांपासून नळाला पाणी येत नाही.",
+      "expectedCategoryId": "C004",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-HI-NOWATER-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-SUP-01",
+      "language": "hi",
+      "text": "तीन दिन से हमारे इलाके में पानी नहीं आ रहा है।",
+      "expectedCategoryId": "C004",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-EN-DRAIN-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-DRAIN-01",
+      "language": "en",
+      "text": "Storm drain near the water tank is choked and overflowing onto the street.",
+      "expectedCategoryId": "C008",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-MR-DRAIN-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-DRAIN-01",
+      "language": "mr",
+      "text": "पाण्याच्या टाकीजवळ गटार तुंबले आहे आणि सांडपाणी बाहेर वाहत आहे.",
+      "expectedCategoryId": "C008",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-MIX-DRAIN-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-DRAIN-01",
+      "language": "mixed",
+      "text": "Itwara मध्ये drainage line block झाली आहे.",
+      "expectedCategoryId": "C008",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-EN-WASTE-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-WASTE-01",
+      "language": "en",
+      "text": "The municipal trash van skipped our street again this morning.",
+      "expectedCategoryId": "C006",
+      "kind": "paraphrase"
+    },
+    {
+      "id": "EVAL-MR-WASTE-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-WASTE-01",
+      "language": "mr",
+      "text": "आजही आमच्या भागात घंटागाडी आली नाही आणि कचरा उचलला गेला नाही.",
+      "expectedCategoryId": "C006",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-HI-LIGHT-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-LIGHT-01",
+      "language": "hi",
+      "text": "गली की सड़क बत्ती खराब है और रात में पूरा अंधेरा रहता है।",
+      "expectedCategoryId": "C009",
+      "kind": "single-issue"
+    },
+    {
+      "id": "EVAL-EN-NEG-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-NEG-01",
+      "language": "en",
+      "text": "The bus stop is fine, but the pipe beside it burst.",
+      "expectedCategoryId": "C003",
+      "kind": "negation"
+    },
+    {
+      "id": "EVAL-MR-NEG-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-NEG-01",
+      "language": "mr",
+      "text": "नाला ठीक आहे पण पाण्याच्या टाकीजवळ पाईप फुटला आहे.",
+      "expectedCategoryId": "C003",
+      "kind": "negation"
+    },
+    {
+      "id": "EVAL-EN-AMBIG-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-AMBIG-01",
+      "language": "en",
+      "text": "The pipe burst and the streetlight is broken.",
+      "expectedCategoryId": null,
+      "kind": "ambiguous"
+    },
+    {
+      "id": "EVAL-MR-AMBIG-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-AMBIG-02",
+      "language": "mr",
+      "text": "रस्त्यावर खड्डा आहे आणि पथदिवा बंद आहे.",
+      "expectedCategoryId": null,
+      "kind": "ambiguous"
+    },
+    {
+      "id": "EVAL-HI-AMBIG-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-AMBIG-03",
+      "language": "hi",
+      "text": "पानी का पाइप लीक है और नाली भी बंद है।",
+      "expectedCategoryId": null,
+      "kind": "ambiguous"
+    },
+    {
+      "id": "EVAL-EN-VAGUE-01",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-VAGUE-01",
+      "language": "en",
+      "text": "There is a civic problem in Itwara since yesterday.",
+      "expectedCategoryId": null,
+      "kind": "ambiguous"
+    },
+    {
+      "id": "EVAL-EN-SENS-BRIBE",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-SENS-01",
+      "language": "en",
+      "text": "The officer demanded a bribe to repair the pipe.",
+      "expectedCategoryId": "C031",
+      "expectedRestricted": true,
+      "kind": "protected"
+    },
+    {
+      "id": "EVAL-HI-SENS-BRIBE",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-SENS-01",
+      "language": "hi",
+      "text": "अधिकारी ने पाइप सुधारने के लिए रिश्वत मांगी।",
+      "expectedCategoryId": "C031",
+      "expectedRestricted": true,
+      "kind": "protected"
+    },
+    {
+      "id": "EVAL-MR-SENS-BRIBE",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-SENS-01",
+      "language": "mr",
+      "text": "पाईप दुरुस्तीसाठी अधिकाऱ्याने लाच मागितली.",
+      "expectedCategoryId": "C031",
+      "expectedRestricted": true,
+      "kind": "protected"
+    },
+    {
+      "id": "EVAL-EN-SENS-MISC",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-SENS-02",
+      "language": "en",
+      "text": "Serious officer misconduct while handling our water complaint.",
+      "expectedCategoryId": "C032",
+      "expectedRestricted": true,
+      "kind": "protected"
+    },
+    {
+      "id": "EVAL-MR-SENS-RETAL",
+      "split": "eval",
+      "incidentGroup": "INC-EVAL-SENS-03",
+      "language": "mr",
+      "text": "तक्रारीनंतर धमकी दिली जात आहे.",
+      "expectedCategoryId": "C033",
+      "expectedRestricted": true,
+      "kind": "protected"
+    }
+  ],
+  "duplicatePairs": [
+    {
+      "id": "DUP-EN-MR",
+      "sameIncident": true,
+      "a": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "A water pipe burst near the tank." },
+      "b": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "पाण्याच्या टाकीसमोर पाईप फुटला आहे." }
+    },
+    {
+      "id": "DUP-EN-HI",
+      "sameIncident": true,
+      "a": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "A water pipe burst near the tank." },
+      "b": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "पानी की टंकी के सामने पाइप फट गया है।" }
+    },
+    {
+      "id": "DUP-MR-HI",
+      "sameIncident": true,
+      "a": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "पाण्याच्या टाकीसमोर पाईप फुटला आहे." },
+      "b": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "पानी की टंकी के सामने पाइप फट गया है।" }
+    },
+    {
+      "id": "DUP-EN-MIX",
+      "sameIncident": true,
+      "a": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "A water pipe burst near the tank." },
+      "b": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "पाण्याच्या टाकीजवळ pipe फट गया है।" }
+    },
+    {
+      "id": "NON-DUP-LANDMARK",
+      "sameIncident": false,
+      "reason": "Different verified landmark",
+      "a": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "A water pipe burst near the tank." },
+      "b": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Railway station", "text": "A water pipe burst behind the railway station." }
+    },
+    {
+      "id": "NON-DUP-ASSET",
+      "sameIncident": false,
+      "reason": "Conflicting asset ID",
+      "a": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "Pipe 12 is leaking near the water tank." },
+      "b": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "Pipe 21 is leaking near the water tank." }
+    },
+    {
+      "id": "NON-DUP-CATEGORY",
+      "sameIncident": false,
+      "reason": "Unrelated issue at same site",
+      "a": { "categoryId": "C003", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "A water pipe burst near the tank." },
+      "b": { "categoryId": "C008", "taluka": "Nanded", "locality": "Itwara", "landmark": "Water tank", "text": "Storm drain near the water tank is choked and overflowing." }
+    }
+  ]
+}

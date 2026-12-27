@@ -1,4 +1,6 @@
 import { ENABLE_BACKEND_API } from '../../config/siteConfig';
+import { getSession } from '../../services/authSession';
+import SystemHealth from '../../components/admin/SystemHealth';
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE } from '../../lib/motion';
@@ -30,6 +32,7 @@ export default function AdminTracesPage() {
   const scenarios = useMemo(() => getDemoScenarioIds(), []);
   const evalMetrics = useMemo(() => getEvalMetrics(), []);
   const seedMeta = useMemo(() => getSeedMeta(), []);
+  const isAdmin = getSession()?.role === 'admin';
 
   const [selectedId, setSelectedId] = useState<string>(ENABLE_BACKEND_API ? records[0]?.grievance_id ?? '' : scenarios.sensitive);
   const [searchInput, setSearchInput] = useState<string>(ENABLE_BACKEND_API ? records[0]?.grievance_id ?? '' : scenarios.sensitive);
@@ -72,6 +75,8 @@ export default function AdminTracesPage() {
         title="Case Evaluation & Workflow"
         subtitle="Policy compliance and recorded case actions"
       >
+        {isAdmin && <SystemHealth />}
+
         {/* Evaluation Metrics Grid — Numbers aligned to the right */}
         <section aria-label="Evaluation Metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-col justify-between gap-3">

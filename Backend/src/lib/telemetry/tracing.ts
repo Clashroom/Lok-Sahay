@@ -6,7 +6,8 @@ import { draftSummary, excluded, extractSessionIdFromRequest, resolveAuthenticat
 type Stage = 'request-validation' | 'queue-wait' | 'response-serialization' | 'speech-transcription'
   | 'location-extraction' | 'taluka-resolution' | 'locality-resolution' | 'locality-match-validation'
   | 'intake-agent' | 'description-generation' | 'grievance-rag-agent' | 'category-retrieval' | 'grounded-selection'
-  | 'response-generation' | 'qwen-generation';
+  | 'response-generation' | 'qwen-generation'
+  | 'embedding-generation' | 'vector-search' | 'incident-proposal' | 'incident-resolve' | 'memory-ranking';
 type Failure = 'validation' | 'busy' | 'timeout' | 'cancelled' | 'model' | 'processing' | 'structured-output';
 
 export function category(error: unknown): Failure {
@@ -32,8 +33,9 @@ export function startChildObservation(name: Stage, parent?: Span) {
   if (!state || state.excluded) return;
   try {
     const kind = name === 'qwen-generation' ? 'LLM'
+      : name === 'embedding-generation' ? 'EMBEDDING'
       : name === 'speech-transcription' ? 'TOOL'
-      : name === 'category-retrieval' ? 'RETRIEVER'
+      : (name === 'category-retrieval' || name === 'vector-search' || name === 'memory-ranking') ? 'RETRIEVER'
       : name.endsWith('-agent') ? 'AGENT' : 'CHAIN';
     return initialize()?.tracer.startSpan(name, {
       startTime: performance.timeOrigin + performance.now(),
@@ -85,6 +87,52 @@ export function recordAgentResult(count: number, kind: 'matches' | 'linked') {
   if (!state || state.excluded) return;
   state.draftStatus = kind === 'matches' ? count + ' similar cases' : count ? 'Linked to existing report' : 'Standalone report';
   state.root.setAttribute('agent.' + kind, count);
+}
+
+export interface RetrievalTelemetryMeta {
+  mode?: string;
+  modelId?: string;
+  modelRevision?: string;
+  policyVersion?: string;
+  reasonCodes?: string[];
+  durationMs?: number;
+  candidateCount?: number;
+  restrictedExcluded?: number;
+  agreementLabel?: string;
+}
+
+// Eligible-only aggregate metadata: zero raw text, PII, receipts, or protected case details.
+export function recordRetrievalMetadata(meta: RetrievalTelemetryMeta, span?: Span) {
+  const state = current();
+  if (!state || state.excluded) return;
+  const target = span ?? state.root;
+  try {
+    if (meta.mode) target.setAttribute('retrieval.mode', meta.mode.slice(0, 64));
+    if (meta.modelId) target.setAttribute('embedding.model_id', meta.modelId.slice(0, 96));
+    if (meta.modelRevision) target.setAttribute('embedding.model_revision', meta.modelRevision.slice(0, 64));
+    if (meta.policyVersion) target.setAttribute('policy.version', meta.policyVersion.slice(0, 64));
+    if (Array.isArray(meta.reasonCodes) && meta.reasonCodes.length > 0) {
+      target.setAttribute(
+        'policy.reason_codes',
+        meta.reasonCodes.filter(c => /^[A-Z0-9_:-]{1,64}$/.test(c)).slice(0, 12).join(','),
+      );
+    }
+    if (typeof meta.durationMs === 'number' && Number.isFinite(meta.durationMs)) {
+      target.setAttribute('retrieval.duration_ms', Math.max(0, Math.round(meta.durationMs)));
+    }
+    if (typeof meta.candidateCount === 'number' && Number.isFinite(meta.candidateCount)) {
+      target.setAttribute('retrieval.candidate_count', Math.max(0, Math.floor(meta.candidateCount)));
+    }
+    if (typeof meta.restrictedExcluded === 'number' && Number.isFinite(meta.restrictedExcluded)) {
+      target.setAttribute('retrieval.restricted_excluded', Math.max(0, Math.floor(meta.restrictedExcluded)));
+    }
+    if (meta.agreementLabel) {
+      const safeLabels = new Set(['Both methods agree', 'Phrase guide only', 'Semantic match only', 'Needs review']);
+      if (safeLabels.has(meta.agreementLabel)) {
+        target.setAttribute('rag.agreement_label', meta.agreementLabel);
+      }
+    }
+  } catch { /* Telemetry metadata is optional. */ }
 }
 
 export function recordDraftStatus(hasCategory: boolean, hasLocality: boolean) {

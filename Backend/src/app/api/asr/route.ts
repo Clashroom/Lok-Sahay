@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAsrHealth, transcribeAudioBuffer } from '@/lib/asr/engine';
 import { failed, language as recordLanguage, observe, suppressTrace, withTrace } from '@/lib/telemetry/tracing';
-import { screenIntake } from '@/lib/intakeSafety';
+import { PRIVACY_SERVICE_UNAVAILABLE_ERROR, screenIntake } from '@/lib/intakeSafety';
 import { excluded } from '@/lib/telemetry/privacy';
 
 export const runtime = 'nodejs';
@@ -66,10 +66,19 @@ async function transcribe(formData: FormData, privateAudio: boolean) {
     const { rawText: _raw, text, ...metadata } = result;
     const screened = await screenIntake([text], privateAudio);
     if (screened.protectedFiling || screened.unavailable) suppressTrace();
+    if (screened.unavailable) {
+      return observe('response-serialization', () => NextResponse.json(
+        {
+          error: PRIVACY_SERVICE_UNAVAILABLE_ERROR,
+        },
+        { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } },
+      ));
+    }
     return observe('response-serialization', () => NextResponse.json({ data: {
       ...metadata, text: screened.maskedText, reasonCodes: screened.reasonCodes,
       safetyFlagged: screened.safetyFlagged, requiresHumanReview: screened.requiresHumanReview,
-      protectedFiling: screened.protectedFiling,
+      protectedFiling: screened.protectedFiling, manualOnly: screened.manualOnly,
+      guardVerdict: screened.guardVerdict,
     } }));
   } catch (error) {
     return asrError(error);

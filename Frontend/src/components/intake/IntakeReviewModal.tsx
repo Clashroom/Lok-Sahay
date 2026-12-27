@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { XMarkIcon } from '@heroicons/react/24/outline';
+import { ExclamationTriangleIcon, ArrowPathIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { ArrowRightGovIcon } from '../icons/GovIcons';
 import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import { filingCopy } from '../../config/filingCopy';
@@ -12,6 +12,9 @@ export interface IntakeReviewModalProps {
   onConfirm: () => void;
   saving: boolean;
   error: string | null;
+  privacyError?: string | null;
+  retryingPrivacy?: boolean;
+  onRetryPrivacy?: () => void;
   language: 'en' | 'hi' | 'mr';
   labels: {
     title: string;
@@ -42,6 +45,9 @@ export default function IntakeReviewModal({
   onConfirm,
   saving,
   error,
+  privacyError = null,
+  retryingPrivacy = false,
+  onRetryPrivacy,
   language,
   labels,
   description,
@@ -55,10 +61,29 @@ export default function IntakeReviewModal({
 }: IntakeReviewModalProps) {
   const prefersReduced = useReducedMotion();
   const copy = filingCopy[language];
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const privacyBlocked = Boolean(privacyError);
+  const retryLabel =
+    language === 'hi'
+      ? retryingPrivacy
+        ? 'जाँच हो रही है…'
+        : 'पुनः प्रयास करें'
+      : language === 'mr'
+        ? retryingPrivacy
+          ? 'तपासणी सुरू आहे…'
+          : 'पुन्हा प्रयत्न करा'
+        : retryingPrivacy
+          ? 'Retrying…'
+          : 'Retry';
+  const draftMemoryNote =
+    language === 'hi'
+      ? 'आपका अस्थायी मसौदा केवल इस खुले टैब में सुरक्षित है और ब्राउज़र स्टोरेज में सहेजा नहीं गया है।'
+      : language === 'mr'
+        ? 'तुमचा मसुदा फक्त या उघड्या टॅबमध्ये सुरक्षित आहे आणि ब्राउझर स्टोरेजमध्ये जतन केलेला नाही.'
+        : 'Your unsent draft is kept only in memory in this open tab and has not been filed or saved to browser storage.';
   useEffect(() => {
-    if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [error]);
+    if (error || privacyError) errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error, privacyError]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -83,12 +108,12 @@ export default function IntakeReviewModal({
           transition={{ duration: 0.2, ease: CIVIC_EASE }}
           className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50"
           onClick={(e) => {
-            if (e.target === e.currentTarget) {
+            if (e.target === e.currentTarget && !saving && !retryingPrivacy) {
               onClose();
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') {
+            if (e.key === 'Escape' && !saving && !retryingPrivacy) {
               onClose();
             }
           }}
@@ -121,9 +146,9 @@ export default function IntakeReviewModal({
           <button
             type="button"
             onClick={onClose}
-            disabled={saving}
+            disabled={saving || retryingPrivacy}
             aria-label="Close summary dialog"
-            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50 cursor-pointer"
           >
             <XMarkIcon className="w-5 h-5" />
           </button>
@@ -135,7 +160,13 @@ export default function IntakeReviewModal({
               {labels.descLabel}
             </dt>
             <dd className="text-slate-900 whitespace-pre-wrap leading-relaxed">
-              {description.trim() || labels.notSpecified}
+              {privacyBlocked
+                ? language === 'hi'
+                  ? 'गोपनीयता जाँच लंबित है। जाँच पूरी होने तक असत्यापित विवरण यहाँ नहीं दिखाया जा रहा है।'
+                  : language === 'mr'
+                    ? 'गोपनीयता तपासणी प्रलंबित आहे. तपासणी पूर्ण होईपर्यंत मजकूर येथे दाखवला जात नाही.'
+                    : 'Privacy screening is pending. Unchecked complaint text is held safely in memory and is hidden here until screening succeeds.'
+                : description.trim() || labels.notSpecified}
             </dd>
           </div>
 
@@ -154,7 +185,13 @@ export default function IntakeReviewModal({
                 {labels.locationLabel}
               </dt>
               <dd className="font-semibold text-[#0B2545]">
-                {locationDisplay || labels.notSpecified}
+                {privacyBlocked
+                  ? language === 'hi'
+                    ? 'जाँच लंबित'
+                    : language === 'mr'
+                      ? 'तपासणी प्रलंबित'
+                      : 'Pending privacy check'
+                  : locationDisplay || labels.notSpecified}
               </dd>
             </div>
 
@@ -193,17 +230,55 @@ export default function IntakeReviewModal({
           </div>
         </dl>
 
-        {error && (
-          <p ref={errorRef} role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
-            {error}
-          </p>
+        {privacyError && (
+          <div
+            ref={errorRef}
+            role="alert"
+            aria-live="assertive"
+            className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs sm:text-sm text-amber-950 space-y-2.5"
+          >
+            <div className="flex items-start gap-2.5">
+              <ExclamationTriangleIcon className="w-5 h-5 text-[#C2410C] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="font-bold text-[#0B2545]">{privacyError}</p>
+                <p className="text-xs text-amber-900 leading-relaxed">{draftMemoryNote}</p>
+              </div>
+            </div>
+            {onRetryPrivacy && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={onRetryPrivacy}
+                  disabled={retryingPrivacy || saving}
+                  aria-busy={retryingPrivacy}
+                  className="min-h-[40px] px-4 py-1.5 rounded-lg bg-[#0B2545] hover:bg-[#102E54] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowPathIcon
+                    className={`w-4 h-4 shrink-0 ${retryingPrivacy ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{retryLabel}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!privacyError && error && (
+          <div
+            ref={errorRef}
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"
+          >
+            <p>{error}</p>
+          </div>
         )}
         <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
           <button
             type="button"
             onClick={onClose}
-            disabled={saving}
-            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm transition-colors cursor-pointer"
+            disabled={saving || retryingPrivacy}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 font-bold text-xs sm:text-sm transition-colors cursor-pointer"
           >
             {language === 'hi'
               ? 'संपादन पर वापस जाएं'
@@ -214,12 +289,13 @@ export default function IntakeReviewModal({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={saving}
+            disabled={saving || retryingPrivacy || privacyBlocked}
             aria-busy={saving}
-            className="min-h-[44px] px-5 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-xs sm:text-sm shadow-xs transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            aria-disabled={saving || retryingPrivacy || privacyBlocked}
+            className="min-h-[44px] px-5 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm shadow-xs transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <span aria-live="polite">
-              {saving ? copy.saving : error ? copy.retry : !ENABLE_BACKEND_API ? copy.previewAction : language === 'hi'
+              {saving ? copy.saving : error && !privacyBlocked ? copy.retry : !ENABLE_BACKEND_API ? copy.previewAction : language === 'hi'
                 ? 'शिकायत की पुष्टि करें'
                 : language === 'mr'
                   ? 'तक्रार निश्चित करा'

@@ -1,10 +1,27 @@
 export type SiteLanguage = 'en' | 'hi' | 'mr';
 export type SiteFontSize = 'sm' | 'md' | 'lg';
+export type AppMode = 'local' | 'connected' | 'preview';
 
-// Never contact a backend from a published build or a non-loopback host.
-export const ENABLE_BACKEND_API = import.meta.env.DEV
-  && (import.meta.env.VITE_APP_MODE ?? 'local') === 'local'
-  && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const rawAppMode = (import.meta.env.VITE_APP_MODE ?? '').trim().toLowerCase();
+const isLoopbackHost =
+  typeof location !== 'undefined' &&
+  ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+
+// Default to public preview on non-connected production builds; allow explicit connected demo mode
+// and loopback-only local development mode.
+export const APP_MODE: AppMode =
+  rawAppMode === 'connected'
+    ? 'connected'
+    : (rawAppMode === 'local' || (rawAppMode === '' && import.meta.env.DEV)) &&
+        import.meta.env.DEV &&
+        isLoopbackHost
+      ? 'local'
+      : 'preview';
+
+export const ENABLE_BACKEND_API = APP_MODE === 'local' || APP_MODE === 'connected';
+
+const rawApiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').trim();
+export const API_BASE_URL = (rawApiBaseUrl || '/api').replace(/\/+$/, '');
 
 export interface FaqConfigItem {
   q: string;

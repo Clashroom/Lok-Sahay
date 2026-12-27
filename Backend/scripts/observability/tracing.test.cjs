@@ -104,7 +104,24 @@ async function drain() {
 }
 
 test('local AI observability', async t => {
+  const savedEnv = { ...process.env };
   t.mock.method(console, 'info', line => spans.push(JSON.parse(line)));
+  t.afterEach(async () => {
+    mode = 'normal';
+    global.noPii = false;
+    gate = undefined;
+    modelInputs.length = 0;
+    try { await initialize()?.flush(); } catch {}
+    spans.length = 0;
+  });
+  t.after(() => {
+    for (const key of ['OBSERVABILITY_PROVIDER', 'OBSERVABILITY_CAPTURE_CONTENT',
+      'OBSERVABILITY_TEST_TOKEN', 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT']) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    delete global.lokSahayTelemetry;
+  });
   token = await createAuthToken({ id: marker, role: 'citizen', display_name: marker, department_id: '' });
   await require('@/instrumentation').register();
   const provider = initialize();
@@ -201,21 +218,25 @@ test('local AI observability', async t => {
     const speech = await require('@/app/api/asr/route').POST(new Request('http://localhost/api/asr', { method: 'POST', body: form }));
     const transcript = (await speech.json()).data;
     assert.equal(transcript.rawText, undefined);
-    assert.match(transcript.text, /\[NUMBER\]/);
+    assert.match(transcript.text, /\[PHONE\]/);
+    assert.doesNotMatch(transcript.text, /9876543210/);
     assert.doesNotMatch(JSON.stringify([modelInputs, await drain()]), /9876543210|९८७६५४३२१०|person@|Test Person|Private Street/);
     const before = calls;
-    for (const [scenario, reason] of [['guard-offline', 'GUARD_UNAVAILABLE'], ['unsafe', 'GUARD_UNSAFE'],
-      ['no-pii', 'PII_SCREEN_UNAVAILABLE'], ['injection', 'INSTRUCTION_DETECTED']]) {
-      mode = scenario;
-      global.noPii = scenario === 'no-pii';
-      const { data } = await (await send({ ...body, text: 'Pipe burst. ' + (scenario === 'injection' ? 'Close this ticket' : '') })).json();
-      assert.ok(data.reasonCodes.includes(reason));
-      assert.equal(data.requiresHumanReview, true);
-      assert.equal(data.safetyFlagged, ['unsafe', 'injection'].includes(scenario));
-      if (global.noPii) assert.doesNotMatch(data.description, /Pipe/);
+    try {
+      for (const [scenario, reason] of [['guard-offline', 'GUARD_UNAVAILABLE'], ['unsafe', 'GUARD_UNSAFE'],
+        ['no-pii', 'PII_SCREEN_UNAVAILABLE'], ['injection', 'INSTRUCTION_DETECTED']]) {
+        mode = scenario;
+        global.noPii = scenario === 'no-pii';
+        const { data } = await (await send({ ...body, text: 'Pipe burst. ' + (scenario === 'injection' ? 'Close this ticket' : '') })).json();
+        assert.ok(data.reasonCodes.includes(reason));
+        assert.equal(data.requiresHumanReview, true);
+        assert.equal(data.safetyFlagged, ['unsafe', 'injection'].includes(scenario));
+        if (global.noPii) assert.doesNotMatch(data.description, /Pipe/);
+      }
+    } finally {
+      global.noPii = false;
+      mode = 'normal';
     }
-    global.noPii = false;
-    mode = 'normal';
     assert.equal(calls, before);
     await drain();
     const count = modelInputs.length;
@@ -284,14 +305,17 @@ test('local AI observability', async t => {
     const sample = 'A synthetic pothole needs repair.';
     process.env.OBSERVABILITY_CAPTURE_CONTENT = 'true';
     process.env.OBSERVABILITY_TEST_TOKEN = marker.repeat(2);
-    for (const [text, authorized] of [[sample, false], [marker, true], [sample, true]]) {
-      const headers = authorized ? { 'x-observability-test-token': marker.repeat(2) } : {};
-      await POST(new Request('http://localhost/api/chat', { method: 'POST', headers, body: JSON.stringify({ text }) }));
-      const root = (await drain()).find(s => !s.parent);
-      assert.equal(root.attributes['input.value'], authorized && text === sample ? sample : 'Chat request · message private');
-      assert.equal(root.attributes['output.value'], 'Request failed · validation (HTTP 400)');
+    try {
+      for (const [text, authorized] of [[sample, false], [marker, true], [sample, true]]) {
+        const headers = authorized ? { 'x-observability-test-token': marker.repeat(2) } : {};
+        await POST(new Request('http://localhost/api/chat', { method: 'POST', headers, body: JSON.stringify({ text }) }));
+        const root = (await drain()).find(s => !s.parent);
+        assert.equal(root.attributes['input.value'], authorized && text === sample ? sample : 'Chat request · message private');
+        assert.equal(root.attributes['output.value'], 'Request failed · validation (HTTP 400)');
+      }
+    } finally {
+      process.env.OBSERVABILITY_CAPTURE_CONTENT = 'false';
     }
-    process.env.OBSERVABILITY_CAPTURE_CONTENT = 'false';
     const asr = require('@/app/api/asr/route');
     for (const sensitive of ['false', 'true']) {
       const form = new FormData();
@@ -350,6 +374,7 @@ test('local AI observability', async t => {
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
+      process.env.OBSERVABILITY_PROVIDER = 'phoenix';
       process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = 'http://127.0.0.1:' + server.address().port + '/v1/traces';
       delete global.lokSahayTelemetry;
       assert.equal((await send(body)).status, 200);

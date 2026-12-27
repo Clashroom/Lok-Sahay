@@ -58,6 +58,93 @@ export interface CaseTimelineEvent {
   channelNote?: string;
 }
 
+export type RetrievalMode =
+  | 'pgvector'
+  | 'postgres-json-cosine'
+  | 'in-memory-fallback'
+  | 'phrase-only';
+
+export type CaseMemoryOutcomeLabel =
+  | 'Inspection pending'
+  | 'Repair reported'
+  | 'Citizen-confirmed repair'
+  | 'Reopened'
+  | 'Outcome unverified';
+
+export interface CaseMemoryMatch {
+  grievance_id: string;
+  incident_id?: string | null;
+  source: 'Portal' | 'Archive' | 'Demo' | 'Operational';
+  source_kind?: 'Demo' | 'Operational';
+  evidence_tier?: 'Demo' | 'Operational';
+  complaint: string;
+  taluka: string;
+  locality: string;
+  status: string;
+  resolution: string;
+  recorded_action?: string;
+  outcome_label?: CaseMemoryOutcomeLabel;
+  evidence_event?: string;
+  match_reasons?: string[];
+  verified_fix?: boolean;
+  solved?: boolean;
+  date: string;
+  similarity_score: number;
+  retrieval_mode?: RetrievalMode | string;
+  model_version?: string;
+}
+
+export interface IncidentProposal {
+  proposal_id: string;
+  incident_key?: string;
+  title?: string;
+  common_issue?: string;
+  category_id?: string;
+  category?: string;
+  subcategory?: string;
+  department_id?: string;
+  taluka?: string;
+  locality?: string;
+  landmark?: string;
+  site?: { taluka?: string; locality?: string; landmark?: string | null };
+  candidate_ids: string[];
+  candidate_count?: number;
+  reason_codes: string[];
+  conflicts: string[];
+  score: number;
+  state: 'PENDING' | 'CONFIRMED' | 'DECLINED' | string;
+  candidate_revision: number;
+  time_span?: { earliest?: string; latest?: string };
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  created_at?: string;
+  summary?: string;
+}
+
+export interface ResolveIncidentRequest {
+  incidentId: string;
+  expectedRevision: number;
+  requestId: string;
+  resolutionText: string;
+}
+
+export type ResolveIncidentResult =
+  | {
+      ok: true;
+      incidentId: string;
+      resolvedCount: number;
+      requestId: string;
+      replayed?: boolean;
+      revision?: number;
+    }
+  | {
+      ok: false;
+      status: number;
+      conflict: boolean;
+      code?: string;
+      message: string;
+    };
+
 export interface HistoryCaseRow {
   grievance_id: string;
   attachments?: { id: string; name: string }[];
@@ -83,8 +170,15 @@ export interface HistoryCaseRow {
   incident_id?: string;
   landmark?: string;
   language?: 'en' | 'hi' | 'mr';
-  ai_confidence?: number;
+  ai_confidence?: number | null;
   ai_rationale?: string;
+  policy_version?: string;
+  reason_codes?: string[];
+  review_reason?: string;
+  agreement_label?: string;
+  gate_outcome?: string;
+  requires_human_review?: boolean;
+  priority_floor?: PriorityLevel;
   assigned_officer?: string;
   contact_masked?: string;
   aadhaar_masked?: string;
@@ -146,6 +240,17 @@ export interface IncidentGroup {
   created_at: string;
   summary: string;
   confirmed_by?: string;
+  confirmed_at?: string | null;
+  membership_revision?: number;
+  confirmed_revision?: number | null;
+  conflicts?: string[];
+  reason_codes?: string[];
+  landmark?: string;
+  time_span?: { earliest?: string; latest?: string };
+  affected_count?: number;
+  resolved_count?: number;
+  closed_count?: number;
+  reopened_count?: number;
 }
 
 export interface AuditLogEntry {
@@ -244,6 +349,15 @@ export interface ExplainabilityData {
   category: string;
   subcategory: string;
   confidence_score: number;
+  calibrated_confidence?: number | null;
+  policy_version?: string;
+  reason_codes?: string[];
+  review_reason?: string;
+  agreement_label?: string;
+  priority_floor?: PriorityLevel;
+  sla_days?: number;
+  retrieval_mode?: RetrievalMode | string;
+  model_version?: string;
   recommended_department_id: string;
   recommended_department_name: string;
   recommended_priority: PriorityLevel;

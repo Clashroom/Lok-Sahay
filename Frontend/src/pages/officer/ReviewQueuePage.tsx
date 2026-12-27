@@ -20,6 +20,7 @@ import {
 } from '../../components/shared';
 import {
   approveCase,
+  getCategoryById,
   getDepartmentById,
   getDepartments,
   getHistoryCases,
@@ -322,9 +323,22 @@ export default function ReviewQueuePage() {
             <div className="space-y-4">
               {queueItems.slice(0, visibleLimit).map((row) => {
                 const dept = getDepartmentById(row.department_id);
+                const catRule = getCategoryById(row.category_id);
                 const isProtected = row.sensitive || row.identity_hiding;
-                const confidence = row.ai_confidence ?? (isProtected ? 0.84 : 0.72);
+                const hasCalibratedConfidence =
+                  !ENABLE_BACKEND_API && typeof row.ai_confidence === 'number';
                 const isReassigning = reassignTargetId === row.grievance_id;
+                const priorityFloor = row.priority_floor ?? catRule?.default_priority ?? row.priority;
+                const agreementLabel =
+                  row.agreement_label ??
+                  (row.reason_codes?.includes('PROTECTED_POLICY_RULE') || isProtected
+                    ? 'Protected policy rule'
+                    : row.reason_codes?.includes('ROUTINE_CATEGORY_MATCH')
+                      ? 'Needs review'
+                      : undefined);
+                const formattedReasons = (row.reason_codes ?? []).map((code) =>
+                  code.toLowerCase().replaceAll('_', ' '),
+                );
 
                 return (
                   <article
@@ -375,9 +389,52 @@ export default function ReviewQueuePage() {
                         <p className="text-sm text-slate-800 leading-relaxed line-clamp-2">
                           {row.complaint_text}
                         </p>
-                        {row.ai_rationale && (
+
+                        {/* Phase 2 Policy, Agreement & Review Reason Strip */}
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          {row.policy_version && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-300 font-mono font-semibold text-slate-800">
+                              Rule: {row.policy_version}
+                            </span>
+                          )}
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 font-semibold text-[#0B2545]">
+                            Priority floor: {priorityFloor}
+                          </span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 font-semibold text-slate-700 tabular-nums">
+                            {row.sla_days}d SLA
+                          </span>
+                          {agreementLabel && (
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md border font-semibold ${
+                                agreementLabel === 'Both methods agree'
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                  : isProtected
+                                    ? 'bg-orange-50 border-orange-300 text-[#9A3412]'
+                                    : 'bg-amber-50 border-amber-200 text-amber-950'
+                              }`}
+                            >
+                              {agreementLabel}
+                            </span>
+                          )}
+                          {row.gate_outcome && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 font-mono text-[11px] font-semibold text-slate-700">
+                              {row.gate_outcome.replaceAll('_', ' ')}
+                            </span>
+                          )}
+                          {formattedReasons.map((reason, idx) => (
+                            <span
+                              key={`${row.grievance_id}-rc-${idx}`}
+                              className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50/70 border border-amber-200 text-[11px] font-medium text-amber-950 capitalize"
+                            >
+                              {reason}
+                            </span>
+                          ))}
+                        </div>
+
+                        {(row.review_reason || row.ai_rationale) && (
                           <p className="text-xs font-medium text-amber-900">
-                            Review reason: {row.ai_rationale.replaceAll('_', ' ')}
+                            Review reason:{' '}
+                            {(row.review_reason || row.ai_rationale || '').replaceAll('_', ' ')}
                           </p>
                         )}
 
@@ -398,12 +455,21 @@ export default function ReviewQueuePage() {
                       </div>
 
                       <div className="w-full lg:w-64 shrink-0 space-y-3">
-                        {!ENABLE_BACKEND_API && <ConfidenceMeter
-                          confidence={confidence}
-                          label="AI Suggestion Confidence"
-                          threshold={75}
-                          compact
-                        />}
+                        {hasCalibratedConfidence ? (
+                          <ConfidenceMeter
+                            confidence={row.ai_confidence as number}
+                            label="Category Confidence (Demo)"
+                            threshold={75}
+                            compact
+                          />
+                        ) : (
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs space-y-0.5">
+                            <p className="font-bold text-[#0B2545]">Category Confidence</p>
+                            <p className="text-slate-600">
+                              {row.agreement_label ?? 'Not calibrated · Human review'}
+                            </p>
+                          </div>
+                        )}
                         <SlaProgress
                           slaHours={row.sla_days * 24}
                           createdIso={row.submission_date}

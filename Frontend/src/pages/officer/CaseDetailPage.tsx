@@ -458,23 +458,81 @@ export default function CaseDetailPage() {
                     />}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-                    {!ENABLE_BACKEND_API && <ConfidenceMeter
-                      confidence={explainability.confidence_score}
-                      label="AI Suggestion Confidence"
-                      threshold={75}
-                    />}
-                    <div className="text-xs text-slate-700 space-y-1">
-                      <p>
-                        <strong className="text-slate-900">Department:</strong>{' '}
-                        {explainability.recommended_department_name}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
+                    {/* 1. Category Confidence / Method Agreement */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        Category Confidence &amp; Agreement
                       </p>
-                      <p>
-                        <strong className="text-slate-900">Priority:</strong>{' '}
-                        {explainability.recommended_priority}
+                      {!ENABLE_BACKEND_API && typeof explainability.calibrated_confidence === 'number' ? (
+                        <ConfidenceMeter
+                          confidence={explainability.calibrated_confidence}
+                          label="Category Confidence (Demo)"
+                          threshold={75}
+                          compact
+                        />
+                      ) : (
+                        <p className="text-xs font-bold text-[#0B2545]">
+                          {explainability.agreement_label ?? 'Not calibrated · Human review'}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        {explainability.policy_version && (
+                          <span className="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono font-semibold text-slate-800">
+                            {explainability.policy_version}
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 font-semibold text-[#0B2545]">
+                          Floor: {explainability.priority_floor ?? explainability.recommended_priority}
+                        </span>
+                        {explainability.sla_days != null && (
+                          <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-semibold text-slate-700">
+                            {explainability.sla_days}d SLA
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 2. Duplicate Similarity (kept distinct from category confidence & repair evidence) */}
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        Duplicate Link Status
+                      </p>
+                      <p className="text-xs font-semibold text-slate-800">
+                        {caseRow.incident_id
+                          ? `Linked to incident ${caseRow.incident_id} — actions here apply to this ticket only.`
+                          : 'Standalone ticket — no confirmed incident link.'}
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        Duplicate similarity is reviewed separately under{' '}
+                        <Link
+                          to={
+                            caseRow.incident_id
+                              ? `/officer/incidents/${encodeURIComponent(caseRow.incident_id)}`
+                              : '/officer/incidents'
+                          }
+                          className="font-bold text-[#0B2545] underline"
+                        >
+                          Incidents
+                        </Link>
+                        . Historical repair evidence appears in Case Memory below.
                       </p>
                     </div>
                   </div>
+
+                  {explainability.reason_codes && explainability.reason_codes.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-600 mr-1">Policy Reasons:</span>
+                      {explainability.reason_codes.map((code) => (
+                        <span
+                          key={code}
+                          className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 font-mono text-[11px] font-semibold text-amber-950"
+                        >
+                          {code.replaceAll('_', ' ')}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3">
                     {explainability.rationale}
