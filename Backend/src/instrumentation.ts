@@ -7,5 +7,15 @@ export async function register() {
     initialize();
     const { startNotificationWorker } = await import('./lib/notificationWorker');
     startNotificationWorker();
+    if (process.env.NEXT_PHASE !== 'phase-production-build' && process.env.ASR_PRELOAD !== 'false') {
+      try {
+        const { getIndicTranscribeEngine } = await import('./lib/asr/engine');
+        const engine = await getIndicTranscribeEngine();
+        console.info(`[ASR] Indic-Transcribe ready: ${engine.executionProvider} (${engine.tokenizer.supportedLanguages.join(', ')})`);
+      } catch (error) {
+        // Keep text intake available on machines without the offline model.
+        console.warn('[ASR] Preload failed; will retry on voice input.', error);
+      }
+    }
   }
 }

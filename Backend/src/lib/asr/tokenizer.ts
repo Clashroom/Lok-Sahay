@@ -16,28 +16,6 @@ export const LANGUAGE_LABELS: Record<string, string> = {
   en: 'English',
   hi: 'Hindi (हिन्दी)',
   mr: 'Marathi (मराठी)',
-  as: 'Assamese',
-  bhb: 'Bhili',
-  bho: 'Bhojpuri',
-  bn: 'Bengali',
-  brx: 'Bodo',
-  doi: 'Dogri',
-  gu: 'Gujarati',
-  kn: 'Kannada',
-  kok: 'Konkani',
-  ks: 'Kashmiri',
-  mai: 'Maithili',
-  ml: 'Malayalam',
-  mni: 'Manipuri',
-  ne: 'Nepali',
-  or: 'Odia',
-  pa: 'Punjabi',
-  sa: 'Sanskrit',
-  sat: 'Santali',
-  sd: 'Sindhi',
-  ta: 'Tamil',
-  te: 'Telugu',
-  ur: 'Urdu',
 };
 
 export class IndicTranscribeTokenizer {
@@ -73,14 +51,14 @@ export class IndicTranscribeTokenizer {
     this.padId = Number(raw.pad_id ?? 2);
     this.prompts = raw.prompts;
     this.languageTokens = raw.language_tokens ?? {};
-    this.supportedLanguages = Object.keys(this.prompts).sort();
-
+    this.supportedLanguages = Object.keys(LANGUAGE_LABELS);
     this.promptTokenIdToLang = new Map<number, string>();
-    for (const lang of this.supportedLanguages) {
-      const tokenId = this.prompts[lang]?.[3];
-      if (typeof tokenId === 'number') {
-        this.promptTokenIdToLang.set(tokenId, lang);
+    for (const code of this.supportedLanguages) {
+      const prompt = this.prompts[code];
+      if (!Array.isArray(prompt) || prompt.length !== 10 || !Number.isInteger(prompt[3])) {
+        throw new Error(`Missing or invalid ASR prompt for ${code}.`);
       }
+      this.promptTokenIdToLang.set(prompt[3], code);
     }
   }
 
@@ -89,7 +67,7 @@ export class IndicTranscribeTokenizer {
   }
 
   public isSupported(lang: string): boolean {
-    return Object.prototype.hasOwnProperty.call(this.prompts, lang);
+    return this.supportedLanguages.includes(lang);
   }
 
   public getPrompt(lang: string): number[] {
