@@ -38,8 +38,15 @@ async function transcribe(formData: FormData, privateAudio: boolean) {
       );
     }
 
-    const langField = formData.get('lang');
-    const language = typeof langField === 'string' && /^(mr|hi|en)$/.test(langField) ? langField : 'auto';
+    const langField = formData.get('lang') ?? process.env.ASR_DEFAULT_LANG ?? 'auto';
+    const language = typeof langField === 'string' ? langField.trim().toLowerCase() : '';
+    if (!/^(auto|mr|hi|en)$/.test(language)) {
+      failed('validation');
+      return NextResponse.json(
+        { error: { code: 'VALIDATION_ERROR', message: 'Use lang=auto, en, hi or mr.' } },
+        { status: 400 },
+      );
+    }
 
     const chunkField = formData.get('chunkSeconds');
     const chunkSeconds =

@@ -48,6 +48,7 @@ import {
 } from '../components/icons/GovIcons';
 import { useApp, type Language } from '../context/AppContext';
 import { API_BASE_URL, ENABLE_BACKEND_API } from '../config/siteConfig';
+import { transcribeRecording, type Transcript, type SpeechLanguage } from '../services/asr';
 import {
   INTAKE_FEATURE_FLAGS,
   INTAKE_LIMITS,
@@ -228,19 +229,10 @@ export default function IntakePage() {
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [asrError, setAsrError] = useState<string | null>(null);
   const [copiedTranscript, setCopiedTranscript] = useState(false);
-  const [asrMeta, setAsrMeta] = useState<{
-    model: string;
-    language: string;
-    selectedLanguage?: string;
-    languageTokenId?: number | null;
-    autoDetected?: boolean;
-    confidence?: number | null;
-    lidUncertain?: boolean;
-    lidCandidates?: Array<{ lang: string; tokenId: number; logit: number; probability: number }>;
-    executionProvider?: string;
-    latencyMs?: number;
-  } | null>(null);
-  const voiceAppendedToDescRef = useRef<string | null>(null);
+  const [asrMeta, setAsrMeta] = useState<Transcript | null>(null);
+  const [autoSpeech, setAutoSpeech] = useState(true);
+  const speechLanguage: SpeechLanguage = autoSpeech ? 'auto' : state.detectedLanguage || language;
+  const [openingMic, setOpeningMic] = useState(false);
   const submittingGrievanceRef = useRef(false);
 
   // Mock OTP preview states
@@ -325,6 +317,7 @@ export default function IntakePage() {
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceRequestRef = useRef<AbortController | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const audioUrlRef = useRef<string | null>(null);
@@ -391,7 +384,9 @@ export default function IntakePage() {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       if (chatThinkTimerRef.current) clearTimeout(chatThinkTimerRef.current);
       if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      voiceRequestRef.current?.abort();
+      if (mediaRecorderRef.current) {
+        mediaRecorderRef.current.onstop = null;
         try {
           mediaRecorderRef.current.stop();
         } catch {
@@ -575,111 +570,20 @@ export default function IntakePage() {
     }
   };
 
-  const transcribeAudioBlob = async (blob: Blob, langHint: Language) => {
+  const transcribeAudioBlob = async (blob: Blob, signal: AbortSignal) => {
     setIsTranscribing(true);
-    setAsrError(null);
-    setAsrMeta(null);
     setCopiedTranscript(false);
-    voiceAppendedToDescRef.current = null;
     try {
-      if (!ENABLE_BACKEND_API) throw new Error('Voice transcription requires the local backend.');
-      const formData = new FormData();
-      const ext = blob.type.includes('wav')
-        ? 'wav'
-        : blob.type.includes('mpeg') || blob.type.includes('mp3')
-          ? 'mp3'
-          : blob.type.includes('mp4') || blob.type.includes('m4a')
-            ? 'm4a'
-            : blob.type.includes('ogg')
-              ? 'ogg'
-              : 'webm';
-      formData.append('audio', blob, `recording.${ext}`);
-      formData.append('lang', langHint);
-      formData.append('excludeTelemetry', String(privateDraft));
-
-      const response = await fetch(`${API_BASE_URL}/asr`, {
-        method: 'POST',
-        headers: intakeSession ? { 'X-Session-Id': intakeSession } : undefined,
-        body: formData,
+      const data = await transcribeRecording(blob, speechLanguage, {
+        privateAudio: privateDraft,
+        session: intakeSession,
+        signal,
       });
-      const payload = (await response.json().catch(() => null)) as {
-        data?: {
-          text?: string;
-          protectedFiling?: boolean;
-          requiresHumanReview?: boolean;
-          selectedLanguage?: string;
-          language?: string;
-          detectedLanguage?: string;
-          languageTokenId?: number | null;
-          promptTokenIds?: number[];
-          autoDetected?: boolean;
-          confidence?: number | null;
-          lidMargin?: number | null;
-          lidUncertain?: boolean;
-          lidCandidates?: Array<{ lang: string; tokenId: number; logit: number; probability: number }>;
-          executionProvider?: string;
-          latencyMs?: number;
-          model?: string;
-          isSilent?: boolean;
-        };
-        error?: { code?: string; message?: string; retryable?: boolean };
-      } | null;
-
-      if (response.status === 503 && payload?.error?.code === 'PRIVACY_SERVICE_UNAVAILABLE') {
-        const msg = payload.error.message || PRIVACY_UNAVAILABLE_MESSAGE;
-        setPrivacyError(msg);
-        throw new Error(msg);
-      }
-
-      if (!response.ok) {
-        throw new Error(payload?.error?.message ?? 'Speech-to-text transcription failed.');
-      }
-
-      const rawTranscript = payload?.data?.text?.trim() ?? '';
-      if (payload?.data?.protectedFiling) setAnonymous(true);
-      if (payload?.data?.requiresHumanReview) setChatSafetyFlagged(true);
-      if (!rawTranscript) {
-        setAsrError(
-          payload?.data?.isSilent
-            ? 'The recording appears silent or too short. Please try speaking closer to the microphone.'
-            : payload?.data?.lidUncertain
-              ? 'Could not detect the spoken language reliably. Please select English, हिन्दी, or मराठी and record again.'
-              : 'No clear speech detected in the recording. Please try speaking closer to the microphone.'
-        );
-        return;
-      }
-
-      const serverLang = payload?.data?.language ?? payload?.data?.detectedLanguage;
-      const detectedLang: Language =
-        serverLang === 'mr' || serverLang === 'hi' || serverLang === 'en'
-          ? serverLang
-          : langHint;
-      setDetectedLanguage(detectedLang);
-
-      const { maskedText } = maskPiiInText(rawTranscript);
-      setVoicePreviewText(maskedText);
-      setAsrMeta({
-        model: payload?.data?.model ?? 'indic-transcribe-core-fp16',
-        language: serverLang || detectedLang,
-        selectedLanguage: payload?.data?.selectedLanguage,
-        languageTokenId: payload?.data?.languageTokenId,
-        autoDetected: payload?.data?.autoDetected,
-        confidence: payload?.data?.confidence,
-        lidUncertain: payload?.data?.lidUncertain,
-        lidCandidates: payload?.data?.lidCandidates,
-        executionProvider: payload?.data?.executionProvider,
-        latencyMs: payload?.data?.latencyMs,
-      });
-
-      // Immediately append transcribed audio text to complaint description
-      const nextDesc = state.description.trim()
-        ? `${state.description.trim()}\n${maskedText}`
-        : maskedText;
-      setDescription(nextDesc);
-      voiceAppendedToDescRef.current = maskedText;
-      if (nextDesc.trim().length >= 10) {
-        setStepErrors((errs) => ({ ...errs, description: undefined }));
-      }
+      if (data.protectedFiling) setAnonymous(true);
+      if (data.requiresHumanReview) setChatSafetyFlagged(true);
+      setDetectedLanguage(data.language);
+      setVoicePreviewText(maskPiiInText(data.text).maskedText);
+      setAsrMeta(data);
     } catch (error) {
       setAsrError(
         error instanceof Error
@@ -707,7 +611,6 @@ export default function IntakePage() {
     setMicUnavailable(false);
     setAsrError(null);
     setAsrMeta(null);
-    voiceAppendedToDescRef.current = null;
     audioChunksRef.current = [];
 
     const canUseMediaRecorder =
@@ -721,7 +624,14 @@ export default function IntakePage() {
     }
 
     try {
+      setOpeningMic(true);
+      const controller = new AbortController();
+      voiceRequestRef.current = controller;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (controller.signal.aborted) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
 
       const recorder = new MediaRecorder(stream);
@@ -734,6 +644,7 @@ export default function IntakePage() {
       };
 
       recorder.onstop = () => {
+        setIsRecording(false);
         stream.getTracks().forEach((track) => track.stop());
         mediaStreamRef.current = null;
 
@@ -754,7 +665,7 @@ export default function IntakePage() {
         setHasVoiceRecording(true);
         setIsEditingVoicePreview(false);
         if (hasRealAudio) {
-          void transcribeAudioBlob(blob, state.detectedLanguage || language);
+          void transcribeAudioBlob(blob, controller.signal);
         } else {
           setVoicePreviewText(SAMPLE_VOICE_TRANSCRIPTS[state.detectedLanguage || language]);
         }
@@ -764,8 +675,11 @@ export default function IntakePage() {
       setIsSimulatedAudio(false);
       setIsRecording(true);
     } catch {
+      mediaStreamRef.current?.getTracks().forEach(track => track.stop());
       setIsRecording(false);
       setMicUnavailable(true);
+    } finally {
+      setOpeningMic(false);
     }
   };
 
@@ -937,11 +851,10 @@ export default function IntakePage() {
     const finalVoiceText = voicePreviewText.trim();
     if (!finalVoiceText) return;
 
-    const alreadyAppended = voiceAppendedToDescRef.current === finalVoiceText;
     if (state.mode === 'chat') {
       setChatVoiceOpen(false);
       sendChatTurn(finalVoiceText);
-    } else if (!alreadyAppended) {
+    } else {
       const { maskedText } = maskPiiInText(finalVoiceText);
       const nextDesc = state.description.trim()
         ? `${state.description.trim()}\n${maskedText}`
@@ -951,7 +864,6 @@ export default function IntakePage() {
         setStepErrors((errs) => ({ ...errs, description: undefined }));
       }
     }
-    voiceAppendedToDescRef.current = null;
     setVoicePreviewText('');
     setIsEditingVoicePreview(false);
   };
@@ -1389,7 +1301,8 @@ export default function IntakePage() {
     return locs.slice(0, 5);
   }, [localities]);
 
-  const langDisplayMap: Record<Language, string> = {
+  const langDisplayMap: Record<SpeechLanguage, string> = {
+    auto: { en: 'Auto-detect', hi: 'स्वतः पहचानें', mr: 'आपोआप ओळखा' }[language],
     en: 'English',
     hi: 'हिन्दी',
     mr: 'मराठी',
@@ -1403,6 +1316,7 @@ export default function IntakePage() {
           <button
             type="button"
             onClick={handleToggleVoiceRecording}
+            disabled={openingMic || isTranscribing}
             aria-label={isRecording ? t.intake.voice.stopBtn : t.intake.voice.startBtn}
             className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center text-white shrink-0 transition-colors ${
               isRecording
@@ -1423,16 +1337,32 @@ export default function IntakePage() {
             <p className="text-xs text-slate-700 mt-0.5">
               {isRecording
                 ? `${t.intake.voice.recordingActivePrefix} • ${formatSeconds(recordingSeconds)}`
-                : hasVoiceRecording
-                  ? t.intake.voice.transcribedNotice
-                  : `${t.intake.voice.speakPromptPrefix} ${langDisplayMap[state.detectedLanguage || language]}. ${t.intake.voice.speakHint}`}
+                : autoSpeech
+                  ? t.intake.voice.speakHint
+                  : `${t.intake.voice.speakPromptPrefix} ${langDisplayMap[speechLanguage]}. ${t.intake.voice.speakHint}`}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label={{ en: 'Spoken language', hi: 'बोली जाने वाली भाषा', mr: 'बोलण्याची भाषा' }[language]}
+            className="h-11 rounded-lg border border-orange-300 bg-white px-2 text-sm font-semibold text-[#0B2545]"
+            value={speechLanguage}
+            disabled={openingMic || isRecording || isTranscribing}
+            onChange={event => {
+              const code = event.target.value as SpeechLanguage;
+              setAutoSpeech(code === 'auto');
+              if (code !== 'auto') setDetectedLanguage(code);
+            }}
+          >
+            {(['auto', 'en', 'hi', 'mr'] as const).map(code => (
+              <option key={code} value={code}>{langDisplayMap[code]}</option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={handleToggleVoiceRecording}
+            disabled={openingMic || isTranscribing}
             className={`min-h-[44px] px-4 py-2.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
               isRecording
                 ? 'bg-red-700 hover:bg-red-800 text-white'
@@ -1468,6 +1398,12 @@ export default function IntakePage() {
           >
             {t.intake.voice.insertDemoVoiceBtn}
           </button>}
+        </div>
+      )}
+
+      {asrError && !isTranscribing && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-900">
+          {asrError}
         </div>
       )}
 
@@ -1525,12 +1461,6 @@ export default function IntakePage() {
             <div role="status" className="p-3 rounded-xl bg-white border border-orange-200 flex items-center gap-2.5 text-xs font-semibold text-[#0B2545]">
               <span className="w-3.5 h-3.5 rounded-full border-2 border-[#C2410C] border-t-transparent animate-spin shrink-0" />
               <span>Transcribing audio locally with Indic-Transcribe…</span>
-            </div>
-          )}
-
-          {asrError && !isTranscribing && (
-            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-900">
-              {asrError}
             </div>
           )}
 
@@ -2281,7 +2211,11 @@ export default function IntakePage() {
                       <select
                         id="chat-detected-lang"
                         value={state.detectedLanguage}
-                        onChange={(e) => setDetectedLanguage(e.target.value as Language)}
+                        disabled={openingMic || isRecording || isTranscribing}
+                        onChange={(e) => {
+                          setAutoSpeech(false);
+                          setDetectedLanguage(e.target.value as Language);
+                        }}
                         aria-label={p2.chatDetectedLangLabel}
                         className="h-9 min-w-[92px] sm:min-w-[104px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-[#0B2545] focus:outline-none focus:border-[#0B2545]"
                       >

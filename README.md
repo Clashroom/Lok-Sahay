@@ -95,13 +95,47 @@ cd Lok-Sahay
    DEMO_AUTH_ENABLED=true
    # Extract the FP16 archive from https://huggingface.co/Mvkd2k06/indic-transcribe-core-onnx
    # Keep the model files, license and notice together outside the repository.
-   INDIC_TRANSCRIBE_DIR=/path/to/indic-transcribe-core-fp16
-   # Execution provider: cpu (recommended/fastest for FP16 dynamic graphs on Windows) | dml | auto
+   INDIC_TRANSCRIBE_DIR=
+   # auto and cuda try NVIDIA first, with CPU fallback. cpu and dml are also available.
    ASR_EXECUTION_PROVIDER=cpu
-   # Default ASR language: auto | en | hi | mr (or any supported code in tokenizer.json)
+   ASR_PRELOAD=true
+   # Default ASR language: auto | en | hi | mr
    ASR_DEFAULT_LANG=auto
    ASR_CHUNK_SECONDS=25
    ASR_MAX_NEW_TOKENS=256
+   ```
+
+   **Local voice setup (Windows PowerShell, Hugging Face CLI):**
+   ```powershell
+   $dir = 'L:\Ollama\models\asr\IndicTranscribe'
+   hf download Mvkd2k06/indic-transcribe-core-onnx indic-transcribe-core-fp16.tar --local-dir $dir
+   tar -xf "$dir\indic-transcribe-core-fp16.tar" -C $dir
+   ```
+   Set `INDIC_TRANSCRIBE_DIR` to the extracted model folder or its parent. If blank, the backend checks
+   `Backend/models/indic-transcribe-core-fp16`, then on Windows the extraction location above and
+   `%LOCALAPPDATA%\Lok-Sahay\indic-transcribe-core-fp16`. Restart the backend after changing the setting.
+   In local mode, open the intake recorder and choose Auto-detect, English, हिन्दी or मराठी.
+   Stop recording, review the transcript and confirm. Tracker feedback uses the portal language.
+
+   **Optional NVIDIA acceleration:** The same FP16 weights support all three languages on CUDA.
+   With a compatible NVIDIA driver, install the CUDA 12 runtime into the repository virtual
+   environment once (PowerShell, from the repository root):
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install -r Backend/scripts/asr/requirements.txt
+   ```
+   The Windows Node binding lacks CUDA. The backend launches one local Python worker over
+   private pipes; no separate server or model download is needed. Set `ASR_PYTHON` to use a
+   different interpreter. CPU is the default to reserve GPU memory for Ollama. To opt into CUDA,
+   set `ASR_EXECUTION_PROVIDER=cuda` and restart the backend. The server warms up both graphs
+   at startup; set `ASR_PRELOAD=false` for lazy loading.
+   If CUDA fails, the backend logs a warning and uses CPU. If model files are missing,
+   text intake stays available.
+
+   Check `GET /api/asr` for `loaded: true` and the actual `executionProvider`. To verify startup,
+   manual transcription and auto-detection with three speech clips, run from `Backend`:
+   ```powershell
+   $env:EXPECT_ASR_PROVIDER = 'cuda' # omit to allow CPU
+   node scripts/check-asr.mjs english.webm hindi.webm marathi.webm
    ```
 
    **Generate a strong `AUTH_JWT_SECRET`:**
@@ -301,7 +335,7 @@ flowchart TD
 - **Production Auth**: `DEMO_AUTH_ENABLED` is strictly for local development and should be disabled in production.
 - **Origin Protection**: `Backend/src/middleware.ts` enforces same-origin checks on non-GET `/api/*` requests and JWT guards on `/api/admin/*` and `/api/officer/*`.
 - **Voice Models**: Never delete, rename, or move the `.onnx.data` companion files away from their `.onnx` files in `INDIC_TRANSCRIBE_DIR`.
-- **ASR Execution Provider**: On Windows, `ASR_EXECUTION_PROVIDER=cpu` is recommended (faster and more reliable than DirectML on the dynamic FP16 encoder graph).
+- **ASR Execution Provider**: Check the startup log for `[ASR] Indic-Transcribe ready: cuda (en, hi, mr)`. If it reports CPU instead, check GPU memory, the NVIDIA driver and the Python environment above.
 
 ---
 

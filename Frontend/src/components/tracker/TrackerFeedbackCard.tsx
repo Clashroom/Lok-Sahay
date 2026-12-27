@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Keyboard, Mic } from 'lucide-react';
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
+import { transcribeRecording } from '../../services/asr';
+import { Keyboard, Mic, LoaderCircle } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE } from '../../lib/motion';
 import type { Language } from '../../context/AppContext';
@@ -52,93 +54,72 @@ export default function TrackerFeedbackCard({
   );
   const [isListening, setIsListening] = useState(false);
   const noteInputRef = useRef<HTMLInputElement | null>(null);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    return () => {
-      recognitionRef.current?.stop();
-    };
+  useEffect(() => () => {
+    requestRef.current?.abort();
+    const recorder = recorderRef.current;
+    if (recorder) {
+      recorder.onstop = null;
+      recorder.stream.getTracks().forEach(track => track.stop());
+    }
   }, []);
 
   const stopVoiceInput = () => {
-    recognitionRef.current?.stop();
-    recognitionRef.current = null;
-    setIsListening(false);
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
   };
 
-  const handleToggleMic = () => {
+  const handleToggleMic = async () => {
     if (isListening) {
       stopVoiceInput();
       return;
     }
-
-    const SpeechRecognitionCtor =
-      (window as unknown as {
-        SpeechRecognition?: new () => {
-          lang: string;
-          interimResults: boolean;
-          continuous: boolean;
-          onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-          onerror: (() => void) | null;
-          onend: (() => void) | null;
-          start: () => void;
-          stop: () => void;
-        };
-        webkitSpeechRecognition?: new () => {
-          lang: string;
-          interimResults: boolean;
-          continuous: boolean;
-          onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-          onerror: (() => void) | null;
-          onend: (() => void) | null;
-          start: () => void;
-          stop: () => void;
-        };
-      }).SpeechRecognition ??
-      (window as unknown as { webkitSpeechRecognition?: never }).webkitSpeechRecognition;
-
-    if (!SpeechRecognitionCtor) {
-      setStatusMsg({
-        type: 'error',
-        text: 'Voice dictation is not supported in this browser. Please use the keyboard.',
-      });
-      noteInputRef.current?.focus();
-      return;
-    }
-
-    const langMap: Record<Language, string> = {
-      en: 'en-IN',
-      hi: 'hi-IN',
-      mr: 'mr-IN',
-    };
-
-    const recognition = new SpeechRecognitionCtor();
-    recognition.lang = langMap[language] ?? 'en-IN';
-    recognition.interimResults = false;
-    recognition.continuous = false;
-
-    recognition.onresult = (event) => {
-      const transcript = Array.from(event.results)
-        .map((r) => r[0]?.transcript ?? '')
-        .join(' ')
-        .trim();
-      if (transcript) {
-        setComment((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
-        if (statusMsg) setStatusMsg(null);
-      }
-    };
-    recognition.onerror = () => {
-      setIsListening(false);
-    };
-    recognition.onend = () => {
-      setIsListening(false);
-      recognitionRef.current = null;
-    };
-
-    recognitionRef.current = recognition;
-    setIsListening(true);
+    const controller = new AbortController();
+    requestRef.current = controller;
     setStatusMsg(null);
-    recognition.start();
+    setBusy(true);
+    let stream: MediaStream | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (controller.signal.aborted) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
+      recorder.onstop = async () => {
+        recorder.stream.getTracks().forEach(track => track.stop());
+        recorderRef.current = null;
+        setIsListening(false);
+        setBusy(true);
+        try {
+          const blob = new Blob(chunks, { type: recorder.mimeType });
+          const result = await transcribeRecording(blob, language, {
+            privateAudio: true, signal: controller.signal,
+          });
+          setComment(prev => [prev.trim(), result.text.trim()].filter(Boolean).join(' '));
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            setStatusMsg({ type: 'error', text: error instanceof Error ? error.message : 'Dictation failed.' });
+          }
+        } finally {
+          setBusy(false);
+        }
+      };
+      recorder.start();
+      setIsListening(true);
+    } catch {
+      stream?.getTracks().forEach(track => track.stop());
+      setStatusMsg({ type: 'error', text: 'Microphone unavailable. Please type your feedback.' });
+      noteInputRef.current?.focus();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleFocusKeyboard = () => {
@@ -160,7 +141,7 @@ export default function TrackerFeedbackCard({
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!isEligible || submitting) return;
+    if (!isEligible || submitting || isListening || busy) return;
     setSubmitting(true);
     setStatusMsg(null);
 
@@ -275,7 +256,7 @@ export default function TrackerFeedbackCard({
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || isListening || busy}
               className="w-full md:w-auto min-h-[46px] px-6 py-2.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] active:scale-[0.98] disabled:opacity-60 text-white text-sm font-bold transition-[background-color,transform] duration-[260ms] ease-in-out shadow-xs shrink-0 cursor-pointer"
             >
               {submitting ? extra.feedbackSubmittingBtn : extra.feedbackSubmitBtn}
@@ -303,6 +284,8 @@ export default function TrackerFeedbackCard({
                 <button
                   type="button"
                   onClick={handleToggleMic}
+                  hidden={!ENABLE_BACKEND_API}
+                  disabled={busy || submitting}
                   aria-pressed={isListening}
                   aria-label={isListening ? 'Stop voice dictation' : 'Dictate feedback note with microphone'}
                   title={isListening ? 'Listening… click to stop' : 'Dictate with microphone'}
@@ -312,7 +295,7 @@ export default function TrackerFeedbackCard({
                       : 'text-slate-400 hover:text-[#C2410C] hover:bg-orange-50'
                   }`}
                 >
-                  <Mic className="w-4 h-4" />
+                  {busy ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Mic className="w-4 h-4" />}
                 </button>
                 <button
                   type="button"

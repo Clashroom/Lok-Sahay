@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as ort from 'onnxruntime-node';
+import { createCudaWorker, type DecoderStep } from './cuda';
 import { chunkWaveform, decodeAudioTo16kMono, TARGET_SAMPLE_RATE } from './audio';
 import { IndicTranscribeTokenizer, LANGUAGE_LABELS } from './tokenizer';
 
-export type ExecutionProviderChoice = 'auto' | 'dml' | 'cpu';
+export type ExecutionProviderChoice = 'auto' | 'cuda' | 'dml' | 'cpu';
 
 export interface TranscribeOptions {
   language?: string;
@@ -59,12 +60,18 @@ const MAX_REPEAT_RUN = 10;
 const LID_MIN_CONFIDENCE = 0.65;
 const LID_MIN_MARGIN = 1.5;
 
+interface Runtime {
+  encode(samples: Float32Array): Promise<DecoderStep>;
+  disposeChunk?(): void;
+  close(): void;
+  readonly closed?: boolean;
+}
+
 interface EngineState {
   modelDir: string;
   tokenizer: IndicTranscribeTokenizer;
-  encoder: ort.InferenceSession;
-  decoder: ort.InferenceSession;
-  executionProvider: string;
+  runtime: Runtime;
+  executionProvider: 'cuda' | 'dml' | 'cpu';
   configuredProvider: ExecutionProviderChoice;
 }
 
@@ -77,16 +84,26 @@ type GlobalWithAsr = typeof globalThis & {
 const g = globalThis as GlobalWithAsr;
 
 function getModelDir(): string {
-  return (
-    process.env.INDIC_TRANSCRIBE_DIR?.trim() ||
-    path.join(process.cwd(), 'models', 'indic-transcribe-core-fp16')
-  );
+  const folder = 'indic-transcribe-core-fp16';
+  const configured = process.env.INDIC_TRANSCRIBE_DIR?.trim();
+  if (configured) {
+    // Accept either the extraction root or the model folder itself.
+    return fs.existsSync(path.join(configured, folder, 'tokenizer.json'))
+      ? path.join(configured, folder) : configured;
+  }
+  const local = path.join(process.cwd(), 'models', folder);
+  const candidates = [local];
+  if (process.platform === 'win32') {
+    candidates.push(path.join('L:/Ollama/models/asr/IndicTranscribe', folder));
+    if (process.env.LOCALAPPDATA) candidates.push(path.join(process.env.LOCALAPPDATA, 'Lok-Sahay', folder));
+  }
+  return candidates.find(dir => fs.existsSync(path.join(dir, 'tokenizer.json'))) ?? local;
 }
 
 function getConfiguredProvider(): ExecutionProviderChoice {
-  const raw = (process.env.ASR_EXECUTION_PROVIDER ?? 'auto').trim().toLowerCase();
-  if (raw === 'dml' || raw === 'cpu') return raw;
-  return 'auto';
+  const raw = process.env.ASR_EXECUTION_PROVIDER?.trim().toLowerCase();
+  if (raw === 'cuda' || raw === 'dml' || raw === 'auto') return raw;
+  return 'cpu';
 }
 
 function assertModelFiles(modelDir: string): {
@@ -114,16 +131,11 @@ function assertModelFiles(modelDir: string): {
   };
 }
 
-function concatKv(
-  pastData: Float32Array,
-  pastLen: number,
-  newData: Float32Array,
-  newLen: number,
-): { data: Float32Array<ArrayBuffer>; len: number } {
+function concatKv(pastData: Float32Array, newData: Float32Array) {
   const merged = new Float32Array(new ArrayBuffer((pastData.length + newData.length) * 4));
   merged.set(pastData, 0);
   merged.set(newData, pastData.length);
-  return { data: merged, len: pastLen + newLen };
+  return merged;
 }
 
 function argmax(logits: Float32Array): { index: number; value: number } {
@@ -147,11 +159,11 @@ function disposeTensor(tensor: ort.Tensor | undefined): void {
   }
 }
 
-async function createSessionPair(
+async function createNodeRuntime(
   encoderPath: string,
   decoderPath: string,
   ep: 'dml' | 'cpu',
-): Promise<{ encoder: ort.InferenceSession; decoder: ort.InferenceSession }> {
+): Promise<Runtime> {
   const options: ort.InferenceSession.SessionOptions = {
     executionProviders: [ep],
     graphOptimizationLevel: 'basic',
@@ -161,24 +173,50 @@ async function createSessionPair(
   const encoder = await ort.InferenceSession.create(encoderPath, options);
   try {
     const decoder = await ort.InferenceSession.create(decoderPath, options);
-    return { encoder, decoder };
+    let cross: Record<string, ort.Tensor> | undefined;
+    const disposeChunk = () => {
+      disposeTensor(cross?.cross_k);
+      disposeTensor(cross?.cross_v);
+      cross = undefined;
+    };
+    return {
+      async encode(samples) {
+        const audio = new ort.Tensor('float32', samples, [1, samples.length]);
+        try {
+          cross = await encoder.run({ audio });
+          return nodeDecoder(decoder, cross.cross_k, cross.cross_v);
+        } finally {
+          disposeTensor(audio);
+        }
+      },
+      disposeChunk,
+      close() {
+        disposeChunk();
+        void encoder.release();
+        void decoder.release();
+      },
+    };
   } catch (err) {
     await encoder.release();
     throw err;
   }
 }
 
-export async function getIndicTranscribeEngine(): Promise<EngineState> {
+function cachedEngine(modelDir: string, provider: ExecutionProviderChoice) {
+  const state = g.__indicTranscribeState;
+  if (!state?.runtime || state.runtime.closed || state.modelDir !== modelDir || state.configuredProvider !== provider) return;
+  // Next dev keeps sessions across reloads. Refresh the language list without reloading weights.
+  if (!(state.tokenizer instanceof IndicTranscribeTokenizer)) {
+    state.tokenizer = new IndicTranscribeTokenizer(modelDir);
+  }
+  return state;
+}
+
+export async function getIndicTranscribeEngine(cpuOnly = false): Promise<EngineState> {
   const modelDir = getModelDir();
   const configuredProvider = getConfiguredProvider();
-
-  if (
-    g.__indicTranscribeState &&
-    g.__indicTranscribeState.modelDir === modelDir &&
-    g.__indicTranscribeState.configuredProvider === configuredProvider
-  ) {
-    return g.__indicTranscribeState;
-  }
+  const cached = cachedEngine(modelDir, configuredProvider);
+  if (cached && (!cpuOnly || cached.executionProvider === 'cpu')) return cached;
 
   if (g.__indicTranscribeLoading) {
     return g.__indicTranscribeLoading;
@@ -188,28 +226,33 @@ export async function getIndicTranscribeEngine(): Promise<EngineState> {
     const { encoderPath, decoderPath } = assertModelFiles(modelDir);
     const tokenizer = new IndicTranscribeTokenizer(modelDir);
 
-    const candidates: Array<'dml' | 'cpu'> =
-      configuredProvider === 'cpu'
-        ? ['cpu']
-        : configuredProvider === 'dml'
-          ? ['dml', 'cpu']
-          : ['dml', 'cpu'];
+    const candidates: EngineState['executionProvider'][] = cpuOnly || configuredProvider === 'cpu'
+      ? ['cpu'] : configuredProvider === 'dml' ? ['dml', 'cpu'] : ['cuda', 'cpu'];
 
     let lastError: unknown = null;
     for (const ep of candidates) {
+      let runtime: Runtime | undefined;
       try {
-        const { encoder, decoder } = await createSessionPair(encoderPath, decoderPath, ep);
+        runtime = ep === 'cuda' ? createCudaWorker(modelDir)
+          : await createNodeRuntime(encoderPath, decoderPath, ep);
+        // Exercise both graphs before reporting readiness, including CUDA DLLs and kernels.
+        const step = await runtime.encode(new Float32Array(TARGET_SAMPLE_RATE));
+        const prompt = tokenizer.getPrompt('en');
+        const first = await step(prompt, 0);
+        await step([first.token], prompt.length);
+        runtime.disposeChunk?.();
         const state: EngineState = {
           modelDir,
           tokenizer,
-          encoder,
-          decoder,
+          runtime,
           executionProvider: ep,
           configuredProvider,
         };
         g.__indicTranscribeState = state;
         return state;
       } catch (err) {
+        runtime?.close();
+        if (ep !== 'cpu') console.warn(`[ASR] ${ep} initialization failed; falling back to CPU.`);
         lastError = err;
       }
     }
@@ -241,122 +284,69 @@ async function runWithMutex<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-async function detectLanguageFromCrossKv(
-  decoder: ort.InferenceSession,
-  tokenizer: IndicTranscribeTokenizer,
-  crossK: ort.Tensor,
-  crossV: ort.Tensor,
-): Promise<{
-  lang: string;
-  confidence: number;
-  margin: number;
-  uncertain: boolean;
-  candidates: LidCandidate[];
-}> {
-  const prefix = tokenizer.getLidPrefix();
-  const inputIds = new ort.Tensor(
-    'int64',
-    BigInt64Array.from(prefix.map((id) => BigInt(id))),
-    [1, prefix.length],
-  );
-  const emptyK = new ort.Tensor(
-    'float32',
-    new Float32Array(0),
-    [0, DECODER_LAYERS, DECODER_HEADS, DECODER_HEAD_DIM],
-  );
-  const emptyV = new ort.Tensor(
-    'float32',
-    new Float32Array(0),
-    [0, DECODER_LAYERS, DECODER_HEADS, DECODER_HEAD_DIM],
-  );
+async function detectLanguage(step: DecoderStep, tokenizer: IndicTranscribeTokenizer) {
+  const entries = [...tokenizer.promptTokenIdToLang];
+  const { scores } = await step(tokenizer.getLidPrefix(), 0, entries.map(([id]) => id));
+  const validEntries: Array<{ lang: string; tokenId: number; logit: number }> = [];
 
-  let outputs: Record<string, ort.Tensor> | null = null;
-  try {
-    outputs = await decoder.run({
-      input_ids: inputIds,
-      past_k: emptyK,
-      past_v: emptyV,
-      cross_k: crossK,
-      cross_v: crossV,
-    });
-    const logits = outputs.logits.data as Float32Array;
-    const validEntries: Array<{ lang: string; tokenId: number; logit: number }> = [];
-
-    for (const [tokenId, langCode] of tokenizer.promptTokenIdToLang.entries()) {
-      const rawLogit = logits[tokenId];
-      if (typeof rawLogit === 'number' && Number.isFinite(rawLogit)) {
-        validEntries.push({ lang: langCode, tokenId, logit: rawLogit });
-      }
-    }
-
-    if (validEntries.length === 0) {
-      return {
-        lang: 'unknown',
-        confidence: 0,
-        margin: 0,
-        uncertain: true,
-        candidates: [],
-      };
-    }
-
-    validEntries.sort((a, b) => b.logit - a.logit);
-    const best = validEntries[0];
-    const second = validEntries[1];
-    const margin = second ? Number((best.logit - second.logit).toFixed(3)) : Number.POSITIVE_INFINITY;
-
-    // Softmax confidence over supported language tokens only
-    let expSum = 0;
-    for (const entry of validEntries) {
-      expSum += Math.exp(entry.logit - best.logit);
-    }
-    const candidates: LidCandidate[] = validEntries.slice(0, 5).map((entry) => ({
-      lang: entry.lang,
-      tokenId: entry.tokenId,
-      logit: Number(entry.logit.toFixed(3)),
-      probability: Number((expSum > 0 ? Math.exp(entry.logit - best.logit) / expSum : 0).toFixed(3)),
-    }));
-    const confidence = candidates[0]?.probability ?? 0;
-    const uncertain =
-      confidence < LID_MIN_CONFIDENCE || (Number.isFinite(margin) && margin < LID_MIN_MARGIN);
-
-    return {
-      lang: best.lang,
-      confidence,
-      margin: Number.isFinite(margin) ? margin : 0,
-      uncertain,
-      candidates,
-    };
-  } finally {
-    disposeTensor(inputIds);
-    disposeTensor(emptyK);
-    disposeTensor(emptyV);
-    if (outputs) {
-      disposeTensor(outputs.logits);
-      disposeTensor(outputs.new_k);
-      disposeTensor(outputs.new_v);
+  for (const [index, [tokenId, langCode]] of entries.entries()) {
+    const rawLogit = scores[index];
+    if (typeof rawLogit === 'number' && Number.isFinite(rawLogit)) {
+      validEntries.push({ lang: langCode, tokenId, logit: rawLogit });
     }
   }
+
+  if (validEntries.length === 0) {
+    return {
+      lang: 'unknown',
+      confidence: 0,
+      margin: 0,
+      uncertain: true,
+      candidates: [],
+    };
+  }
+
+  validEntries.sort((a, b) => b.logit - a.logit);
+  const best = validEntries[0];
+  const second = validEntries[1];
+  const margin = second ? Number((best.logit - second.logit).toFixed(3)) : Number.POSITIVE_INFINITY;
+
+  // Softmax confidence over supported language tokens only
+  let expSum = 0;
+  for (const entry of validEntries) {
+    expSum += Math.exp(entry.logit - best.logit);
+  }
+  const candidates: LidCandidate[] = validEntries.slice(0, 5).map((entry) => ({
+    lang: entry.lang,
+    tokenId: entry.tokenId,
+    logit: Number(entry.logit.toFixed(3)),
+    probability: Number((expSum > 0 ? Math.exp(entry.logit - best.logit) / expSum : 0).toFixed(3)),
+  }));
+  const confidence = candidates[0]?.probability ?? 0;
+  const uncertain =
+    confidence < LID_MIN_CONFIDENCE || (Number.isFinite(margin) && margin < LID_MIN_MARGIN);
+
+  return {
+    lang: best.lang,
+    confidence,
+    margin: Number.isFinite(margin) ? margin : 0,
+    uncertain,
+    candidates,
+  };
 }
 
-async function decodeChunkGreedy(
+function nodeDecoder(
   decoder: ort.InferenceSession,
-  tokenizer: IndicTranscribeTokenizer,
   crossK: ort.Tensor,
   crossV: ort.Tensor,
-  lang: string,
-  maxNewTokens: number,
-): Promise<{ text: string; tokenCount: number }> {
-  const promptIds = tokenizer.getPrompt(lang);
-  let pastKData: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(0));
-  let pastVData: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(0));
-  let pastLen = 0;
-
-  let currentIds = promptIds;
-  const generated: number[] = [];
-  let repeatRun = 0;
-  let lastToken = -1;
-
-  for (let step = 0; step < maxNewTokens; step += 1) {
+): DecoderStep {
+  let pastKData = new Float32Array(0);
+  let pastVData = new Float32Array(0);
+  return async (currentIds, pastLen, scores = []) => {
+    if (!pastLen) {
+      pastKData = new Float32Array(0);
+      pastVData = new Float32Array(0);
+    }
     const inputIds = new ort.Tensor(
       'int64',
       BigInt64Array.from(currentIds.map((id) => BigInt(id))),
@@ -373,36 +363,43 @@ async function decodeChunkGreedy(
       [pastLen, DECODER_LAYERS, DECODER_HEADS, DECODER_HEAD_DIM],
     );
 
-    const outputs = await decoder.run({
-      input_ids: inputIds,
-      past_k: pastK,
-      past_v: pastV,
-      cross_k: crossK,
-      cross_v: crossV,
-    });
+    let outputs: Record<string, ort.Tensor> | undefined;
+    try {
+      outputs = await decoder.run({
+        input_ids: inputIds, past_k: pastK, past_v: pastV, cross_k: crossK, cross_v: crossV,
+      });
+      const logits = outputs.logits.data as Float32Array;
+      if (!scores.length) {
+        pastKData = concatKv(pastKData, outputs.new_k.data as Float32Array);
+        pastVData = concatKv(pastVData, outputs.new_v.data as Float32Array);
+      }
+      return { token: argmax(logits).index, scores: scores.map(id => logits[id]) };
+    } finally {
+      disposeTensor(inputIds);
+      disposeTensor(pastK);
+      disposeTensor(pastV);
+      disposeTensor(outputs?.logits);
+      disposeTensor(outputs?.new_k);
+      disposeTensor(outputs?.new_v);
+    }
+  };
+}
 
-    const logits = outputs.logits.data as Float32Array;
-    const newKData = outputs.new_k.data as Float32Array;
-    const newVData = outputs.new_v.data as Float32Array;
-    const newLen = Number(outputs.new_k.dims[0]);
+async function decodeChunkGreedy(
+  decode: DecoderStep,
+  tokenizer: IndicTranscribeTokenizer,
+  lang: string,
+  maxNewTokens: number,
+): Promise<{ text: string; tokenCount: number }> {
+  let currentIds = tokenizer.getPrompt(lang);
+  let position = 0;
+  const generated: number[] = [];
+  let repeatRun = 0;
+  let lastToken = -1;
 
-    const { index: nextToken } = argmax(logits);
-
-    // Copy KV out before disposing ORT tensors
-    const mergedK = concatKv(pastKData, pastLen, newKData, newLen);
-    const mergedV = concatKv(pastVData, pastLen, newVData, newLen);
-
-    disposeTensor(inputIds);
-    disposeTensor(pastK);
-    disposeTensor(pastV);
-    disposeTensor(outputs.logits);
-    disposeTensor(outputs.new_k);
-    disposeTensor(outputs.new_v);
-
-    pastKData = mergedK.data;
-    pastVData = mergedV.data;
-    pastLen = mergedK.len;
-
+  for (let step = 0; step < maxNewTokens; step += 1) {
+    const { token: nextToken } = await decode(currentIds, position);
+    position += currentIds.length;
     if (nextToken === tokenizer.eosId || nextToken === tokenizer.padId) {
       break;
     }
@@ -433,7 +430,7 @@ export async function getAsrHealth(): Promise<AsrHealthStatus> {
 
   try {
     assertModelFiles(modelDir);
-    const loadedState = g.__indicTranscribeState;
+    const loadedState = cachedEngine(modelDir, configuredProvider);
     const tokenizer = loadedState?.tokenizer ?? new IndicTranscribeTokenizer(modelDir);
     return {
       ok: true,
@@ -497,18 +494,11 @@ export async function transcribeAudioBuffer(
     };
   }
 
-  const state = await getIndicTranscribeEngine();
   const requestedRaw = (options.language ?? process.env.ASR_DEFAULT_LANG ?? 'auto')
     .trim()
     .toLowerCase();
   const isAuto = requestedRaw === '' || requestedRaw === 'auto';
   const selectedLanguage = isAuto ? 'auto' : requestedRaw;
-
-  if (!isAuto && !state.tokenizer.isSupported(requestedRaw)) {
-    throw new Error(
-      `Unsupported language "${requestedRaw}". Supported: ${state.tokenizer.supportedLanguages.join(', ')}`,
-    );
-  }
 
   const chunkSeconds = Math.max(
     5,
@@ -522,6 +512,23 @@ export async function transcribeAudioBuffer(
   const chunks = chunkWaveform(decoded.waveform, chunkSeconds, 0.8);
 
   return runWithMutex(async () => {
+    const state = await getIndicTranscribeEngine();
+    if (!isAuto && !state.tokenizer.isSupported(requestedRaw)) {
+      throw new Error(`Unsupported language "${requestedRaw}".`);
+    }
+    try {
+      return await transcribeChunks(state);
+    } catch (error) {
+      if (state.executionProvider !== 'cuda') throw error;
+      // A larger recording can exhaust VRAM even when startup warm-up passed.
+      // Retry the whole utterance once so it never contains mixed/duplicate chunks.
+      state.runtime.close();
+      console.warn('[ASR] CUDA inference failed; switching to CPU.');
+      return transcribeChunks(await getIndicTranscribeEngine(true));
+    }
+  });
+
+  async function transcribeChunks(state: EngineState): Promise<TranscribeResult> {
     let resolvedLang = isAuto ? '' : requestedRaw;
     let detectedLanguage = isAuto ? 'unknown' : requestedRaw;
     let lidConfidence: number | null = null;
@@ -536,21 +543,16 @@ export async function transcribeAudioBuffer(
       const chunk = chunks[i];
       if (chunk.waveform.length < TARGET_SAMPLE_RATE * 0.15) continue;
 
-      const audioTensor = new ort.Tensor('float32', chunk.waveform, [1, chunk.waveform.length]);
-      let encOut: Record<string, ort.Tensor> | null = null;
-
+      // Match the upstream encoder's minimum one-second, centred input.
+      let samples = chunk.waveform;
+      if (samples.length < TARGET_SAMPLE_RATE) {
+        samples = new Float32Array(TARGET_SAMPLE_RATE);
+        samples.set(chunk.waveform, Math.floor((TARGET_SAMPLE_RATE - chunk.waveform.length) / 2));
+      }
       try {
-        encOut = await state.encoder.run({ audio: audioTensor });
-        const crossK = encOut.cross_k;
-        const crossV = encOut.cross_v;
-
+        const step = await state.runtime.encode(samples);
         if (isAuto && i === 0) {
-          const lid = await detectLanguageFromCrossKv(
-            state.decoder,
-            state.tokenizer,
-            crossK,
-            crossV,
-          );
+          const lid = await detectLanguage(step, state.tokenizer);
           detectedLanguage = lid.lang;
           lidConfidence = lid.confidence;
           lidMargin = lid.margin;
@@ -586,10 +588,8 @@ export async function transcribeAudioBuffer(
         }
 
         const { text } = await decodeChunkGreedy(
-          state.decoder,
+          step,
           state.tokenizer,
-          crossK,
-          crossV,
           resolvedLang,
           maxNewTokens,
         );
@@ -597,11 +597,7 @@ export async function transcribeAudioBuffer(
           chunkTexts.push(text);
         }
       } finally {
-        disposeTensor(audioTensor);
-        if (encOut) {
-          disposeTensor(encOut.cross_k);
-          disposeTensor(encOut.cross_v);
-        }
+        state.runtime.disposeChunk?.();
       }
     }
 
@@ -629,5 +625,5 @@ export async function transcribeAudioBuffer(
       decoderUsed: decoded.decoderUsed,
       model: 'indic-transcribe-core-fp16',
     };
-  });
+  }
 }
