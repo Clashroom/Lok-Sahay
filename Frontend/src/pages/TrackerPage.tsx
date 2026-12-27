@@ -28,6 +28,7 @@ import TrackerSidebar from '../components/tracker/TrackerSidebar';
 import TrackerStatusPanel from '../components/tracker/TrackerStatusPanel';
 import TrackerFeedbackCard from '../components/tracker/TrackerFeedbackCard';
 import TrackerTimeline from '../components/tracker/TrackerTimeline';
+import ReadAloudButton from '../components/tracker/ReadAloudButton';
 import { PrivateAccess } from '../components/tracker/PrivateAccess';
 import {
   buildTrackerTimeline,
@@ -396,6 +397,17 @@ function TrackerContent({
                     language={language}
                     extra={extra}
                   />
+
+                  <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-600">
+                      {language === 'hi'
+                        ? 'वैकल्पिक स्थिति अपडेट पढ़ें'
+                        : language === 'mr'
+                          ? 'पर्यायी स्थिती अपडेट ऐका'
+                          : 'Optional spoken status update'}
+                    </span>
+                    <ReadAloudButton status={activeRecord.status} language={language} />
+                  </div>
                 </motion.div>
               )
             )}

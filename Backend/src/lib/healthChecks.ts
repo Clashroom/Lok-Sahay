@@ -4,7 +4,7 @@ import { prisma } from './db';
 import { checkPresidioHealth } from './presidio';
 import { checkSafetyModelHealth } from './intakeSafety';
 import { checkEmbeddingsHealth } from './embeddings';
-import { getVectorStoreStatus, type RetrievalMode } from './vectorStore';
+import { getVectorStoreStatus, type RankingMethodLabel, type RetrievalMode, type VectorStorageMode } from './vectorStore';
 import { settings as telemetrySettings } from './telemetry/config';
 import { webhookConfig } from './webhooks';
 
@@ -38,6 +38,9 @@ export interface HealthReport {
   capabilities: Capabilities;
   guidance: ServiceGuidance;
   retrievalMode: RetrievalMode;
+  embeddingProvider: string;
+  vectorStorage: VectorStorageMode;
+  rankingMethod: RankingMethodLabel;
   embedding: {
     mode: string;
     isFallback: boolean;
@@ -48,6 +51,8 @@ export interface HealthReport {
   };
   vectorStore: {
     pgvectorAvailable: boolean;
+    vectorStorage: VectorStorageMode;
+    rankingMethod: RankingMethodLabel;
     documentCount: number;
     pendingJobs: number;
     failedJobs: number;
@@ -427,6 +432,9 @@ async function runChecks(force: boolean): Promise<HealthReport> {
     capabilities,
     guidance,
     retrievalMode: vectorStatus.mode,
+    embeddingProvider: embeddingsHealth.mode,
+    vectorStorage: vectorStatus.vectorStorage,
+    rankingMethod: vectorStatus.rankingMethod,
     embedding: {
       mode: embeddingsHealth.mode,
       isFallback: embeddingsHealth.isFallback,
@@ -437,6 +445,8 @@ async function runChecks(force: boolean): Promise<HealthReport> {
     },
     vectorStore: {
       pgvectorAvailable: vectorStatus.pgvectorAvailable,
+      vectorStorage: vectorStatus.vectorStorage,
+      rankingMethod: vectorStatus.rankingMethod,
       documentCount: vectorStatus.documentCount,
       pendingJobs: vectorStatus.pendingJobs,
       failedJobs: vectorStatus.failedJobs,

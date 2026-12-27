@@ -145,6 +145,95 @@ export type ResolveIncidentResult =
       message: string;
     };
 
+export type SlaRiskBand = 'NONE' | 'LOW' | 'WATCH' | 'HIGH' | 'BREACHED';
+
+export interface SlaRiskAssessment {
+  ruleVersion: string;
+  score: number;
+  band: SlaRiskBand;
+  breached: boolean;
+  invalidInterval?: boolean;
+  elapsedPct?: number;
+  remainingHours?: number;
+  idleHours?: number;
+  lastWorkAt?: string | null;
+  reasonCodes: string[];
+  suggestedAction?: string;
+  explanation?: string;
+}
+
+export interface PossibleRecurrenceMatch {
+  pairKey: string;
+  priorGrievanceId: string;
+  priorIncidentId?: string | null;
+  closedAt: string;
+  daysSinceClosure: number;
+  matchType: 'ASSET_ID' | 'VERIFIED_SITE';
+  matchedAssetOrSite: string;
+  reason: string;
+  explanation: string;
+  outcomeLabel: 'Citizen-confirmed repair';
+  decision?: 'CONFIRMED' | 'DISMISSED' | 'INSPECTION_REQUESTED' | null;
+}
+
+export interface StaffAlertItem {
+  id: string;
+  eventKey: string;
+  kind: 'EARLY_HIGH_RISK' | 'SLA_STAGE' | 'HOTSPOT' | 'POSSIBLE_RECURRENCE';
+  departmentId: string;
+  scopeKey: string;
+  episodeId: string;
+  ruleVersion: string;
+  state: 'OPEN' | 'ACKNOWLEDGED' | 'CLEARED';
+  deliveryState: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
+  reasonCodes: string[];
+  metadata: Record<string, unknown>;
+  openedAt: string;
+  acknowledgedBy?: string | null;
+  acknowledgedAt?: string | null;
+  clearedAt?: string | null;
+}
+
+export interface HotspotAnalyticsRow {
+  scopeKey?: string;
+  departmentId: string;
+  categoryId: string;
+  taluka: string;
+  locality: string;
+  reportCount: number;
+  incidentCount: number;
+  provisionalProposalCount: number;
+  openBacklogCount?: number;
+  baselineMedian: number | null;
+  baselineWindows?: number[];
+  deltaFromBaseline?: number | null;
+  ratioToBaseline?: number | null;
+  spike?: boolean;
+  isSpike?: boolean;
+  newActivity: boolean;
+  insufficientHistory: boolean;
+  status?: 'SPIKE' | 'NEW_ACTIVITY' | 'INSUFFICIENT_HISTORY' | 'NORMAL';
+  ruleVersion?: string;
+  windowLabel?: string;
+  reasonCodes?: string[];
+  reason?: string;
+}
+
+export interface IncidentAnalyticsResponse {
+  generatedAt: string;
+  ruleVersion: string;
+  timezone: string;
+  windowLabel: string;
+  hotspots: HotspotAnalyticsRow[];
+  summary: {
+    totalReports: number;
+    totalIncidents: number;
+    provisionalProposals: number;
+    activeSpikes: number;
+    confirmedRecurrences: number;
+  };
+}
+
 export interface HistoryCaseRow {
   grievance_id: string;
   attachments?: { id: string; name: string }[];
@@ -179,6 +268,7 @@ export interface HistoryCaseRow {
   gate_outcome?: string;
   requires_human_review?: boolean;
   priority_floor?: PriorityLevel;
+  sla_risk?: SlaRiskAssessment | null;
   assigned_officer?: string;
   contact_masked?: string;
   aadhaar_masked?: string;
@@ -251,6 +341,9 @@ export interface IncidentGroup {
   resolved_count?: number;
   closed_count?: number;
   reopened_count?: number;
+  earliest_due_date?: string | null;
+  highest_risk_band?: SlaRiskBand | null;
+  highest_risk_score?: number | null;
 }
 
 export interface AuditLogEntry {

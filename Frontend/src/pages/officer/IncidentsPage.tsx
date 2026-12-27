@@ -706,6 +706,28 @@ export default function IncidentsPage() {
                               Confirmed rev {selectedIncident.confirmed_revision}
                             </span>
                           )}
+                          {selectedIncident.highest_risk_band &&
+                            selectedIncident.highest_risk_band !== 'NONE' && (
+                              <span
+                                className={`px-2 py-0.5 rounded-md border text-xs font-bold ${
+                                  selectedIncident.highest_risk_band === 'BREACHED'
+                                    ? 'bg-red-50 border-red-300 text-red-900'
+                                    : selectedIncident.highest_risk_band === 'HIGH'
+                                      ? 'bg-orange-50 border-orange-300 text-orange-950'
+                                      : 'bg-amber-50 border-amber-300 text-amber-950'
+                                }`}
+                              >
+                                Risk: {selectedIncident.highest_risk_band}
+                                {selectedIncident.highest_risk_score != null
+                                  ? ` (${selectedIncident.highest_risk_score} pts)`
+                                  : ''}
+                              </span>
+                            )}
+                          {selectedIncident.earliest_due_date && (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-700">
+                              Earliest due: {selectedIncident.earliest_due_date.slice(0, 10)}
+                            </span>
+                          )}
                         </div>
                         <h2 className="text-lg font-extrabold text-[#0B2545]">
                           {selectedIncident.title}

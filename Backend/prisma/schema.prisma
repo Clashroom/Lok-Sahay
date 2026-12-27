@@ -220,6 +220,45 @@ model NotificationRead {
   @@map("notification_reads")
 }
 
+model StaffAlert {
+  id             String    @id @default(cuid())
+  eventKey       String    @unique
+  kind           String
+  departmentId   String
+  scopeKey       String
+  episodeId      String
+  ruleVersion    String
+  state          String    @default("OPEN")
+  deliveryState  String    @default("QUEUED")
+  reasonCodes    Json
+  metadata       Json
+  openedAt       DateTime  @default(now())
+  acknowledgedBy String?
+  acknowledgedAt DateTime?
+  clearedAt      DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  @@index([departmentId, state])
+  @@index([kind, state])
+  @@index([episodeId])
+  @@map("staff_alerts")
+}
+
+model RecurrenceDecision {
+  id               String   @id @default(cuid())
+  pairKey          String   @unique
+  priorGrievanceId String
+  newGrievanceId   String
+  decision         String
+  reason           String?
+  decidedBy        String
+  decidedAt        DateTime @default(now())
+
+  @@index([priorGrievanceId])
+  @@index([newGrievanceId])
+  @@map("recurrence_decisions")
+}
+
 // Phase 2: versioned vector storage, narrative-free index jobs, and confirmed incident workflow.
 model SearchDocument {
   id                   String   @id @default(cuid())

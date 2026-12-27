@@ -341,12 +341,45 @@ export default function CaseDetailPage() {
                 </p>
               </div>
 
-              <div className="w-full md:w-72 shrink-0">
+              <div className="w-full md:w-72 shrink-0 space-y-2">
                 <SlaProgress
                   slaHours={caseRow.sla_days * 24}
                   createdIso={caseRow.submission_date}
                   status={caseRow.status}
                 />
+                {caseRow.sla_risk && caseRow.sla_risk.band !== 'NONE' && (
+                  <div
+                    className={`rounded-xl border px-3 py-2 text-xs space-y-1 ${
+                      caseRow.sla_risk.band === 'BREACHED'
+                        ? 'border-red-300 bg-red-50 text-red-950'
+                        : caseRow.sla_risk.band === 'HIGH'
+                          ? 'border-orange-300 bg-orange-50 text-orange-950'
+                          : caseRow.sla_risk.band === 'WATCH'
+                            ? 'border-amber-300 bg-amber-50 text-amber-950'
+                            : 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold">SLA Risk: {caseRow.sla_risk.band}</span>
+                      <span className="font-mono text-[11px] font-bold tabular-nums">
+                        {caseRow.sla_risk.score} pts · {caseRow.sla_risk.ruleVersion}
+                      </span>
+                    </div>
+                    {caseRow.sla_risk.explanation && (
+                      <p className="text-[11px] leading-snug">{caseRow.sla_risk.explanation}</p>
+                    )}
+                    {caseRow.sla_risk.lastWorkAt && (
+                      <p className="text-[11px] text-slate-700 font-mono">
+                        Last work: {caseRow.sla_risk.lastWorkAt.slice(0, 16).replace('T', ' ')}
+                      </p>
+                    )}
+                    {caseRow.sla_risk.suggestedAction && (
+                      <p className="text-[11px] font-bold">
+                        Next: {caseRow.sla_risk.suggestedAction}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -472,9 +505,14 @@ export default function CaseDetailPage() {
                           compact
                         />
                       ) : (
-                        <p className="text-xs font-bold text-[#0B2545]">
-                          {explainability.agreement_label ?? 'Not calibrated · Human review'}
-                        </p>
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-[#0B2545]">
+                            Confidence unavailable
+                          </p>
+                          <p className="text-[11px] font-semibold text-amber-900">
+                            {explainability.agreement_label ?? 'Human review'}
+                          </p>
+                        </div>
                       )}
                       <div className="flex flex-wrap gap-1.5 text-[11px]">
                         {explainability.policy_version && (

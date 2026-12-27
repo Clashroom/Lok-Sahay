@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { HandThumbDownIcon, HandThumbUpIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, HandThumbDownIcon, HandThumbUpIcon } from '@heroicons/react/24/outline';
 import { api } from '../../services/api';
-import type { CaseMemoryMatch, CaseMemoryOutcomeLabel } from '../../types/domain';
+import type {
+  CaseMemoryMatch,
+  CaseMemoryOutcomeLabel,
+  PossibleRecurrenceMatch,
+} from '../../types/domain';
 
 const MAX_EVIDENCE_CARDS = 4;
 
@@ -48,6 +52,11 @@ export default function CaseMemory({ id }: { id: string }) {
   const [retry, setRetry] = useState(0);
   const [helpfulVotes, setHelpfulVotes] = useState<Record<string, 'yes' | 'no'>>({});
 
+  // P3-04: Possible recurrence state
+  const [recurrences, setRecurrences] = useState<PossibleRecurrenceMatch[]>([]);
+  const [recurrenceBusy, setRecurrenceBusy] = useState<string | null>(null);
+  const [recurrenceNote, setRecurrenceNote] = useState<string | null>(null);
+
   useEffect(() => {
     let active = true;
     api<{
@@ -82,10 +91,66 @@ export default function CaseMemory({ id }: { id: string }) {
     };
   }, [id, retry]);
 
+  useEffect(() => {
+    let active = true;
+    api<{ matches?: PossibleRecurrenceMatch[]; recurrences?: PossibleRecurrenceMatch[] }>(
+      'officer/recurrence?id=' + encodeURIComponent(id),
+    )
+      .then((data) => {
+        if (!active) return;
+        setRecurrences(data.matches ?? data.recurrences ?? []);
+      })
+      .catch(() => {
+        // Optional extension — keep case memory available if recurrence endpoint is offline
+        if (active) setRecurrences([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, retry]);
+
+  const handleRecurrenceDecision = async (
+    item: PossibleRecurrenceMatch,
+    decision: 'CONFIRMED' | 'DISMISSED' | 'INSPECTION_REQUESTED',
+  ) => {
+    setRecurrenceBusy(item.pairKey);
+    setRecurrenceNote(null);
+    try {
+      await api(
+        'officer/recurrence',
+        {
+          priorGrievanceId: item.priorGrievanceId,
+          newGrievanceId: id,
+          decision,
+        },
+        'PATCH',
+      );
+      if (decision === 'DISMISSED') {
+        setRecurrences((prev) => prev.filter((r) => r.pairKey !== item.pairKey));
+        setRecurrenceNote(`Dismissed link to ${item.priorGrievanceId}. Pair will stay suppressed.`);
+      } else {
+        setRecurrences((prev) =>
+          prev.map((r) => (r.pairKey === item.pairKey ? { ...r, decision } : r)),
+        );
+        setRecurrenceNote(
+          decision === 'CONFIRMED'
+            ? `Confirmed possible recurrence referencing ${item.priorGrievanceId}. Current ticket ID and deadline remain unchanged.`
+            : `Inspection requested for possible recurrence referencing ${item.priorGrievanceId}.`,
+        );
+      }
+    } catch (error) {
+      setRecurrenceNote(
+        error instanceof Error ? error.message : 'Could not record recurrence decision.',
+      );
+    } finally {
+      setRecurrenceBusy(null);
+    }
+  };
+
   return (
     <section
       aria-labelledby="case-memory-heading"
-      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3.5"
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -112,6 +177,95 @@ export default function CaseMemory({ id }: { id: string }) {
           </div>
         )}
       </div>
+
+      {/* P3-04: Possible Recurrence after Citizen-Confirmed Repair */}
+      {(recurrences.length > 0 || recurrenceNote) && (
+        <div
+          role="region"
+          aria-label="Possible recurrence after confirmed repair"
+          className="rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5"
+        >
+          <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#9A3412]">
+            <ArrowPathIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Possible Recurrence ({recurrences.length})</span>
+          </div>
+          {recurrenceNote && (
+            <p role="status" className="text-xs font-semibold text-[#0B2545]">
+              {recurrenceNote}
+            </p>
+          )}
+          {recurrences.map((rec) => {
+            const busy = recurrenceBusy === rec.pairKey;
+            return (
+              <div
+                key={rec.pairKey}
+                className="rounded-lg border border-amber-200 bg-white p-3 space-y-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Link
+                      to={'/officer/cases/' + encodeURIComponent(rec.priorGrievanceId)}
+                      className="font-mono font-extrabold text-[#0B2545] hover:text-[#C2410C] hover:underline"
+                    >
+                      {rec.priorGrievanceId}
+                    </Link>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-[11px] font-bold text-emerald-900">
+                      {rec.outcomeLabel}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono text-[11px] text-slate-800">
+                      {rec.matchType}: {rec.matchedAssetOrSite}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-600">
+                    Closed {rec.closedAt.slice(0, 10)} ({rec.daysSinceClosure}d ago)
+                  </span>
+                </div>
+                <p className="text-slate-700 leading-snug">{rec.explanation || rec.reason}</p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRecurrenceDecision(rec, 'CONFIRMED')}
+                    className={`min-h-[34px] px-3 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                      rec.decision === 'CONFIRMED'
+                        ? 'bg-[#0B2545] border-[#0B2545] text-white'
+                        : 'bg-white border-[#0B2545] text-[#0B2545] hover:bg-slate-50'
+                    }`}
+                  >
+                    Confirm Recurrence
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRecurrenceDecision(rec, 'INSPECTION_REQUESTED')}
+                    className={`min-h-[34px] px-3 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                      rec.decision === 'INSPECTION_REQUESTED'
+                        ? 'bg-[#C2410C] border-[#C2410C] text-white'
+                        : 'bg-white border-amber-400 text-[#9A3412] hover:bg-amber-50'
+                    }`}
+                  >
+                    Request Inspection
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRecurrenceDecision(rec, 'DISMISSED')}
+                    className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-bold cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                  <Link
+                    to={'/officer/cases/' + encodeURIComponent(rec.priorGrievanceId)}
+                    className="text-[11px] font-bold text-[#0B2545] underline ml-auto"
+                  >
+                    Open Evidence →
+                  </Link>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {message && (
         <div

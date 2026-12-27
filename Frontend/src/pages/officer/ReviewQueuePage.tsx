@@ -466,8 +466,48 @@ export default function ReviewQueuePage() {
                           <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs space-y-0.5">
                             <p className="font-bold text-[#0B2545]">Category Confidence</p>
                             <p className="text-slate-600">
-                              {row.agreement_label ?? 'Not calibrated · Human review'}
+                              {row.ai_confidence == null
+                                ? 'Confidence unavailable'
+                                : row.agreement_label ?? 'Human review'}
                             </p>
+                            {row.agreement_label && row.ai_confidence == null && (
+                              <p className="text-[11px] font-semibold text-amber-900">
+                                {row.agreement_label}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                        {row.sla_risk && row.sla_risk.band !== 'NONE' && (
+                          <div
+                            className={`rounded-xl border px-3 py-2 text-xs space-y-1 ${
+                              row.sla_risk.band === 'BREACHED'
+                                ? 'border-red-300 bg-red-50 text-red-950'
+                                : row.sla_risk.band === 'HIGH'
+                                  ? 'border-orange-300 bg-orange-50 text-orange-950'
+                                  : row.sla_risk.band === 'WATCH'
+                                    ? 'border-amber-300 bg-amber-50 text-amber-950'
+                                    : 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-extrabold">
+                                SLA Risk: {row.sla_risk.band}
+                              </span>
+                              <span className="font-mono text-[11px] font-bold tabular-nums">
+                                {row.sla_risk.score} pts · {row.sla_risk.ruleVersion}
+                              </span>
+                            </div>
+                            <p className="text-[11px] font-semibold">
+                              Official priority: {row.priority} (separate)
+                            </p>
+                            {row.sla_risk.explanation && (
+                              <p className="text-[11px] leading-snug">{row.sla_risk.explanation}</p>
+                            )}
+                            {row.sla_risk.suggestedAction && (
+                              <p className="text-[11px] font-bold">
+                                Next: {row.sla_risk.suggestedAction}
+                              </p>
+                            )}
                           </div>
                         )}
                         <SlaProgress

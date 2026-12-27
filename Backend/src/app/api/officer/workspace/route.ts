@@ -7,6 +7,7 @@ import { duplicateWindowDays } from '@/lib/caseAgents';
 import { hiddenIncidentIds, routineCases, staffCaseScope } from '@/lib/caseAccess';
 import { workflowOf, caseView, failure, recordEvent, session } from '@/lib/portal';
 import { encryptWorkflow } from '@/lib/protectedWorkflow';
+import { scoreSlaRisk, summarizeIncidentSlaRisk, type SlaRiskResult } from '@/lib/slaRisk';
 
 export async function GET(request: NextRequest) {
   const user = await session(request);
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
       const events = await tx.portalEvent.findMany({
         where: user.role === 'admin'
           ? { OR: [{ kind: 'case', target: { in: rows.map(row => row.id) } }, incidentEvents, { kind: 'auth' }] }
-          : { ...incidentEvents, action: 'CONFIRM_INCIDENT' },
+          : { OR: [{ ...incidentEvents, action: 'CONFIRM_INCIDENT' }, { kind: 'case', target: { in: rows.map(row => row.id) } }] },
         orderBy: { timestamp: 'desc' },
       });
       const rawProposals = await tx.incidentProposal.findMany({
@@ -43,7 +44,42 @@ export async function GET(request: NextRequest) {
       return { rows, events, incidentRecords, rawProposals };
     }, { isolationLevel: 'RepeatableRead' });
 
-    const grievances = await Promise.all(rows.map(async row => ({ ...await caseView(row), attachments: row.attachments })));
+    const eventsByTicket = new Map<string, Array<{ action: string; createdAt: Date }>>();
+    for (const ev of events) {
+      if (ev.kind !== 'case') continue;
+      const list = eventsByTicket.get(ev.target) ?? [];
+      list.push({ action: ev.action, createdAt: ev.timestamp });
+      eventsByTicket.set(ev.target, list);
+    }
+    const riskNow = new Date();
+    const riskById = new Map<string, SlaRiskResult>();
+    const dueById = new Map<string, Date>();
+    for (const row of rows) {
+      dueById.set(row.id, row.dueAt);
+      riskById.set(
+        row.id,
+        scoreSlaRisk(
+          {
+            id: row.id,
+            status: row.status,
+            priority: row.priority,
+            submittedAt: row.submittedAt,
+            dueAt: row.dueAt,
+            assignedTo: row.assignee,
+          },
+          eventsByTicket.get(row.id) ?? [],
+          riskNow,
+        ),
+      );
+    }
+
+    const grievances = await Promise.all(
+      rows.map(async row => ({
+        ...await caseView(row),
+        sla_risk: riskById.get(row.id),
+        attachments: row.attachments,
+      })),
+    );
     const byId = new Map(grievances.map(row => [row.grievance_id, row]));
     const incidentMetaById = new Map(incidentRecords.map(inc => [inc.id, inc]));
     const groups = new Map<string, typeof grievances>();
@@ -66,6 +102,15 @@ export async function GET(request: NextRequest) {
       const closedCount = members.filter(m => m.status === 'Closed').length;
       const reopenedCount = members.filter(m => m.status === 'Reopened').length;
       const allDone = members.every(m => ['Resolved', 'Closed'].includes(m.status));
+      const riskSummary = summarizeIncidentSlaRisk(
+        members
+          .map(m => {
+            const dueAt = dueById.get(m.grievance_id);
+            const risk = riskById.get(m.grievance_id);
+            return dueAt && risk ? { dueAt, risk } : null;
+          })
+          .filter((item): item is { dueAt: Date; risk: SlaRiskResult } => item !== null),
+      );
       return {
         primary_id: first.grievance_id,
         incident_id: id,
@@ -87,6 +132,10 @@ export async function GET(request: NextRequest) {
         membership_revision: meta?.membershipRevision ?? 1,
         confirmed_revision: meta?.confirmedRevision ?? (confirmation ? 1 : null),
         confirmed_at: meta?.confirmedAt?.toISOString() ?? null,
+        earliest_due_date: riskSummary.earliestDueDate,
+        highest_risk_band: riskSummary.highestRiskBand,
+        highest_risk_score: riskSummary.highestRiskScore,
+        sla_risk_summary: riskSummary,
         created_at: members[members.length - 1].submission_date,
         summary: `${members.length} linked reports. ${reopenedCount ? `${reopenedCount} reopened exception(s). ` : ''}Use Resolve Confirmed Incident for group updates.`,
         confirmed_by: confirmedBy,

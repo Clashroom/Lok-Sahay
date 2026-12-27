@@ -10,6 +10,9 @@ export type RetrievalMode =
   | 'in-memory-fallback'
   | 'phrase-only';
 
+export type VectorStorageMode = 'postgres-json' | 'in-memory';
+export type RankingMethodLabel = 'Application cosine ranking' | 'Phrase-only fallback';
+
 export type SearchSourceKind = 'grievance' | 'historical' | 'category';
 
 export interface EmbeddingMetadata {
@@ -77,6 +80,8 @@ export interface IndexJobSummary {
 export interface VectorStoreStatus {
   status: 'HEALTHY' | 'DEGRADED' | 'UNAVAILABLE';
   mode: RetrievalMode;
+  vectorStorage: VectorStorageMode;
+  rankingMethod: RankingMethodLabel;
   pgvectorAvailable: boolean;
   documentCount: number;
   pendingJobs: number;
@@ -250,9 +255,8 @@ export async function getRetrievalMode(options?: {
   const db = options?.db ?? prisma;
   if (options?.embeddingsAvailable === false) return 'phrase-only';
   try {
-    const pgvector = await isPgvectorInstalled(db, options?.force);
-    if (pgvector) return 'pgvector';
     await db.$queryRaw`SELECT 1 FROM "search_documents" LIMIT 0`;
+    // Always report the ranking path that actually executes (application-code cosine over PostgreSQL JSON).
     return 'postgres-json-cosine';
   } catch {
     return 'in-memory-fallback';
@@ -275,29 +279,47 @@ export async function getVectorStoreStatus(options?: {
     const mode: RetrievalMode =
       options?.embeddingsAvailable === false
         ? 'phrase-only'
-        : pgvectorAvailable
-          ? 'pgvector'
-          : 'postgres-json-cosine';
+        : 'postgres-json-cosine';
+    const vectorStorage: VectorStorageMode = 'postgres-json';
+    const rankingMethod: RankingMethodLabel =
+      options?.embeddingsAvailable === false
+        ? 'Phrase-only fallback'
+        : 'Application cosine ranking';
     const status =
       mode === 'phrase-only' || failedJobs > 0 ? 'DEGRADED' : 'HEALTHY';
     const guidance =
-      mode === 'pgvector'
-        ? `pgvector active (${documentCount} indexed, ${pendingJobs} pending).`
-        : mode === 'postgres-json-cosine'
-          ? `PostgreSQL JSON cosine mode active (pgvector not installed on server; ${documentCount} indexed, ${pendingJobs} pending).`
-          : 'Phrase-only fallback active because embeddings are unavailable.';
-    return { status, mode, pgvectorAvailable, documentCount, pendingJobs, failedJobs, guidance };
+      mode === 'phrase-only'
+        ? 'Phrase-only fallback active because embeddings are unavailable.'
+        : `${rankingMethod} active over ${vectorStorage} storage (${documentCount} indexed, ${pendingJobs} pending; pgvector extension ${pgvectorAvailable ? 'installed' : 'not installed'}).`;
+    return {
+      status,
+      mode,
+      vectorStorage,
+      rankingMethod,
+      pgvectorAvailable,
+      documentCount,
+      pendingJobs,
+      failedJobs,
+      guidance,
+    };
   } catch {
     const fallbackMode: RetrievalMode =
       options?.embeddingsAvailable === false ? 'phrase-only' : 'in-memory-fallback';
+    const vectorStorage: VectorStorageMode = 'in-memory';
+    const rankingMethod: RankingMethodLabel =
+      options?.embeddingsAvailable === false
+        ? 'Phrase-only fallback'
+        : 'Application cosine ranking';
     return {
       status: 'DEGRADED',
       mode: fallbackMode,
+      vectorStorage,
+      rankingMethod,
       pgvectorAvailable: false,
       documentCount: 0,
       pendingJobs: 0,
       failedJobs: 0,
-      guidance: `Vector store database tables unavailable; running in ${fallbackMode} mode.`,
+      guidance: `Vector store database tables unavailable; running ${rankingMethod} over ${vectorStorage} storage.`,
     };
   }
 }
@@ -558,7 +580,9 @@ export async function searchVectors(params: VectorSearchParams): Promise<VectorS
     );
     retrievalMode = 'in-memory-fallback';
   } else {
-    retrievalMode = (await isPgvectorInstalled(db)) ? 'pgvector' : 'postgres-json-cosine';
+    // Current search path loads screened rows via Prisma and computes cosine similarity in application code.
+    // Never report native 'pgvector' until database-native SQL vector search executes.
+    retrievalMode = 'postgres-json-cosine';
     const rawDocs = await db.searchDocument.findMany({
       where: {
         sourceKind,

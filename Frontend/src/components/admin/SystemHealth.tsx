@@ -33,6 +33,9 @@ export interface AdminHealthResponse {
     officerActions: boolean;
   };
   retrievalMode?: string;
+  embeddingProvider?: string;
+  vectorStorage?: string;
+  rankingMethod?: string;
   embedding?: {
     mode?: string;
     isFallback?: boolean;
@@ -43,6 +46,8 @@ export interface AdminHealthResponse {
   };
   vectorStore?: {
     pgvectorAvailable?: boolean;
+    vectorStorage?: string;
+    rankingMethod?: string;
     documentCount?: number;
     pendingJobs?: number;
     failedJobs?: number;
@@ -327,54 +332,84 @@ export default function SystemHealth() {
             })}
           </div>
 
-          {/* Active Retrieval Mode & Model Metadata Strip */}
-          {(health.retrievalMode || health.embedding || health.vectorStore) && (
+          {/* P3-01: 3 Distinct Honest Retrieval Diagnostics Fields */}
+          {(health.embeddingProvider ||
+            health.vectorStorage ||
+            health.rankingMethod ||
+            health.retrievalMode ||
+            health.embedding ||
+            health.vectorStore) && (
             <div
               role="region"
-              aria-label="Retrieval mode and model version"
-              className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/60 px-3.5 py-2.5 text-xs"
+              aria-label="Retrieval provider, storage, and ranking method"
+              className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2.5 text-xs"
             >
-              <span className="font-bold uppercase tracking-wide text-[#0B2545]">
-                Retrieval Diagnostics:
-              </span>
-              {health.retrievalMode && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-[#0B2545]/30 bg-white font-mono font-bold text-[#0B2545]">
-                  mode: {health.retrievalMode}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold uppercase tracking-wide text-[#0B2545]">
+                  Retrieval Execution Path
                 </span>
-              )}
-              {health.embedding?.modelId && (
-                <span className="px-2.5 py-0.5 rounded-full border border-slate-300 bg-white font-mono text-slate-800">
-                  model: {health.embedding.modelId}
-                  {health.embedding.modelRevision ? `@${health.embedding.modelRevision}` : ''}
-                  {health.embedding.dimension ? ` (${health.embedding.dimension}d)` : ''}
-                </span>
-              )}
-              {health.embedding?.mode && (
-                <span
-                  className={`px-2.5 py-0.5 rounded-full border font-mono font-semibold ${
-                    health.embedding.isFallback
-                      ? 'border-amber-300 bg-amber-50 text-amber-950'
-                      : 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                  }`}
-                >
-                  embed: {health.embedding.mode}
-                </span>
-              )}
-              {health.vectorStore && (
-                <span className="px-2.5 py-0.5 rounded-full border border-slate-300 bg-white font-mono text-slate-700 tabular-nums">
-                  docs: {health.vectorStore.documentCount ?? 0} · pending: {health.vectorStore.pendingJobs ?? 0}
-                  {(health.vectorStore.failedJobs ?? 0) > 0
-                    ? ` · failed: ${health.vectorStore.failedJobs}`
-                    : ''}
-                </span>
-              )}
-              {health.retrievalMode && health.retrievalMode !== 'pgvector' && (
-                <span className="text-[11px] font-medium text-amber-950">
-                  {health.vectorStore?.pgvectorAvailable === false
-                    ? 'Fallback active (pgvector extension not installed).'
-                    : 'Fallback retrieval mode active.'}
-                </span>
-              )}
+                {health.vectorStore && (
+                  <span className="font-mono text-[11px] text-slate-700 tabular-nums">
+                    pgvector extension: {health.vectorStore.pgvectorAvailable ? 'installed' : 'not installed'} ·
+                    docs: {health.vectorStore.documentCount ?? 0} · pending: {health.vectorStore.pendingJobs ?? 0}
+                    {(health.vectorStore.failedJobs ?? 0) > 0
+                      ? ` · failed: ${health.vectorStore.failedJobs}`
+                      : ''}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 space-y-0.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Embedding Provider
+                  </p>
+                  <p
+                    className={`font-mono text-xs font-bold break-all ${
+                      health.embedding?.isFallback ? 'text-amber-900' : 'text-[#0B2545]'
+                    }`}
+                  >
+                    {health.embeddingProvider ?? health.embedding?.mode ?? 'unavailable'}
+                  </p>
+                  {health.embedding?.modelId && (
+                    <p className="font-mono text-[10px] text-slate-600 break-all">
+                      {health.embedding.modelId}
+                      {health.embedding.modelRevision ? `@${health.embedding.modelRevision}` : ''}
+                      {health.embedding.dimension ? ` (${health.embedding.dimension}d)` : ''}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 space-y-0.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Vector Storage
+                  </p>
+                  <p className="font-mono text-xs font-bold text-[#0B2545]">
+                    {health.vectorStorage ?? health.vectorStore?.vectorStorage ?? 'postgres-json'}
+                  </p>
+                  <p className="text-[10px] text-slate-600">
+                    {health.vectorStore?.pgvectorAvailable
+                      ? 'Native extension available as capability'
+                      : 'No native pgvector extension'}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 space-y-0.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Ranking Method
+                  </p>
+                  <p className="font-mono text-xs font-bold text-[#0B2545]">
+                    {health.rankingMethod ??
+                      health.vectorStore?.rankingMethod ??
+                      'Application cosine ranking'}
+                  </p>
+                  {health.retrievalMode && (
+                    <p className="font-mono text-[10px] text-slate-600">
+                      mode: {health.retrievalMode}
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
