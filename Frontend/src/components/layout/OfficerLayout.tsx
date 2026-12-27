@@ -25,6 +25,8 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import TopGovBar from '../common/TopGovBar';
+import PreviewNotice from '../common/PreviewNotice';
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import GlobalModals from '../common/GlobalModals';
 import { useApp } from '../../context/AppContext';
 import NotificationBell from '../common/NotificationBell';
@@ -403,6 +405,7 @@ export default function OfficerLayout({
             </button>
           </div>
         </div>
+        <PreviewNotice />
       </header>
 
       {/* Mobile Drawer Navigation */}
@@ -431,7 +434,7 @@ export default function OfficerLayout({
       <div className="flex-1 w-full flex items-stretch">
         <aside
           aria-label="Officer and Admin navigation"
-          className={`hidden lg:flex lg:flex-col lg:sticky lg:top-[72px] lg:h-[calc(100dvh-108px)] shrink-0 bg-white border-r border-slate-200 transition-[width,padding] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] z-30 ${
+          className={`hidden lg:flex lg:flex-col lg:sticky ${ENABLE_BACKEND_API ? 'lg:top-[72px] lg:h-[calc(100dvh-108px)]' : 'lg:top-[104px] lg:h-[calc(100dvh-140px)]'} shrink-0 bg-white border-r border-slate-200 transition-[width,padding] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] z-30 ${
             sidebarCollapsed ? 'lg:w-[72px] p-2.5 pb-4 space-y-4' : 'lg:w-64 p-4 pb-4 space-y-6'
           }`}
         >

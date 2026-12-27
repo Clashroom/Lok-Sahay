@@ -157,11 +157,12 @@ function readStoredGrievances(): GrievanceRecord[] {
   return [...SEEDED_GRIEVANCES];
 }
 
-function writeStoredGrievances(records: GrievanceRecord[]): void {
+function writeStoredGrievances(records: GrievanceRecord[]): boolean {
   try {
     localStorage.setItem(GRIEVANCES_STORAGE_KEY, JSON.stringify(records));
+    return true;
   } catch {
-    // Ignore storage quota / privacy mode errors cleanly
+    return false;
   }
 }
 
@@ -289,7 +290,7 @@ export function submitGrievance(data: SubmitGrievanceInput): GrievanceRecord {
   };
 
   const updated = [newRecord, ...records];
-  writeStoredGrievances(updated);
+  if (!writeStoredGrievances(updated)) throw new Error('Demo ticket storage unavailable');
   return newRecord;
 }
 
@@ -378,18 +379,6 @@ export function updateGrievanceClosure(
   records[idx] = updatedRecord;
   writeStoredGrievances(records);
   return updatedRecord;
-}
-
-export function saveDraft(draftData: GrievanceDraft): void {
-  try {
-    const payload: GrievanceDraft = {
-      ...draftData,
-      savedAt: formatNowLabel(),
-    };
-    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // Ignore storage errors cleanly
-  }
 }
 
 export function loadDraft(): GrievanceDraft | null {

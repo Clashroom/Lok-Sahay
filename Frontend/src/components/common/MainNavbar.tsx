@@ -1,3 +1,4 @@
+import PreviewNotice from './PreviewNotice';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -343,6 +344,7 @@ export default function MainNavbar() {
             </motion.nav>
           )}
         </AnimatePresence>
+        <PreviewNotice />
       </header>
 
       <GlobalModals />

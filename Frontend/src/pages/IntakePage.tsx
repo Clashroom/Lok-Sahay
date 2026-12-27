@@ -1,4 +1,5 @@
-import { api } from '../services/api';
+import { api, ApiError } from '../services/api';
+import { filingCopy } from '../config/filingCopy';
 import {
   useCallback,
   useEffect,
@@ -133,6 +134,7 @@ export default function IntakePage() {
   const { language, t } = useApp();
   const prefersReduced = useReducedMotion();
   const p2 = intakePhase2Copy[language];
+  const filing = filingCopy[language];
   const [searchParams] = useSearchParams();
   const demoUnlockedByUrl = searchParams.get('demo') === '1';
 
@@ -142,6 +144,8 @@ export default function IntakePage() {
     talukas,
     localities,
     selectedCategory,
+    privateDraft,
+    draftSaveFailed,
     draftRestored,
     showDraftSavedToast,
     setMode,
@@ -180,6 +184,8 @@ export default function IntakePage() {
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
   const [formInputMode, setFormInputMode] = useState<'type' | 'voice'>('type');
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!ENABLE_THREE_STEP_FORM && state.mode !== 'chat') {
@@ -285,11 +291,6 @@ export default function IntakePage() {
 
   // Refs
   const [intakeSession, setIntakeSession] = useState(() => globalThis.crypto?.randomUUID?.());
-  const excludeTelemetry = Boolean(state.anonymous || selectedCategory?.identity_hiding || selectedCategory?.sensitive);
-  const privateDraft = useRef(excludeTelemetry);
-  useEffect(() => {
-    if (excludeTelemetry) privateDraft.current = true;
-  }, [excludeTelemetry]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const descRef = useRef<HTMLTextAreaElement | null>(null);
   const talukaRef = useRef<HTMLSelectElement | null>(null);
@@ -405,7 +406,6 @@ export default function IntakePage() {
 
   const handleFullReset = useCallback(() => {
     setIntakeSession(globalThis.crypto?.randomUUID?.());
-    privateDraft.current = false;
     resetAll(true);
     setCurrentStep(1);
     setFormInputMode('type');
@@ -576,7 +576,7 @@ export default function IntakePage() {
               : 'webm';
       formData.append('audio', blob, `recording.${ext}`);
       formData.append('lang', langHint);
-      formData.append('excludeTelemetry', String(excludeTelemetry || privateDraft.current));
+      formData.append('excludeTelemetry', String(privateDraft));
 
       const response = await fetch('/api/asr', {
         method: 'POST',
@@ -805,7 +805,7 @@ export default function IntakePage() {
           signal: AbortSignal.timeout(180_000),
           body: JSON.stringify({
             text: maskedText,
-            excludeTelemetry: excludeTelemetry || privateDraft.current,
+            excludeTelemetry: privateDraft,
             language: detectedLang,
             context: maskPiiInText(state.description).maskedText,
             categoryOptions: categories.map((category) => ({
@@ -947,7 +947,6 @@ export default function IntakePage() {
 
   const [session, setSession] = useState(getSession);
   const [otpPending, setOtpPending] = useState(false);
-  const saving = useRef(false);
   useEffect(() => subscribeSession(setSession), []);
   const verified = ENABLE_BACKEND_API ? session?.role === 'citizen' : state.otpVerified;
   const identifier = ENABLE_BACKEND_API && verified ? session?.display_name ?? '' : state.contactPhone;
@@ -1082,6 +1081,7 @@ export default function IntakePage() {
     }
 
     setStepErrors({});
+    setSaveError(null);
     setReviewDialogOpen(true);
   };
 
@@ -1089,22 +1089,23 @@ export default function IntakePage() {
   const handleConfirmGrievance = async () => {
     if (submittingGrievanceRef.current) return;
     submittingGrievanceRef.current = true;
-    try {
-      setReviewDialogOpen(false);
+    setSaving(true);
+    setSaveError(null);
     const isProtected = Boolean(state.anonymous || selectedCategory?.identity_hiding);
     const slaDays = selectedCategory?.sla_days ?? 3;
     const urgencyLevel: UrgencyLevel = priorityToUrgency(state.priority);
 
-    if (saving.current) return;
-    let created: Pick<GrievanceRecord, 'id' | 'district' | 'urgency'>;
-    if (ENABLE_BACKEND_API) {
-      saving.current = true;
-      try {
-        const district = state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA;
+    try {
+      const district = state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA;
+      let created: Pick<GrievanceRecord, 'id' | 'district' | 'urgency'>;
+      if (ENABLE_BACKEND_API) {
         const form = new FormData();
         for (const name of state.attachmentNames) {
           const file = attachedFiles.current.get(name);
-          if (!file) throw new Error('Please reselect or remove the draft attachment: ' + name);
+          if (!file) {
+            setSaveError(filing.attachment);
+            return;
+          }
           form.append('files', file);
         }
         form.append('details', JSON.stringify({
@@ -1113,46 +1114,53 @@ export default function IntakePage() {
           language: state.detectedLanguage || language, protectedFiling: isProtected,
         }));
         const { grievance } = await api<{ grievance: { id: string } }>('grievances', form);
-        created = { id: grievance.id, district, urgency: urgencyLevel };
-      } catch (error) {
-        window.alert(error instanceof Error ? error.message : 'Submission failed. Please retry.');
-        return;
-      } finally {
-        saving.current = false;
+        if (typeof grievance?.id !== 'string' || !grievance.id.trim()) {
+          setSaveError(filing.unknown);
+          return;
+        }
+        created = { id: grievance.id.trim(), district, urgency: urgencyLevel };
+      } else {
+        created = submitGrievance({
+          description: privateDraft ? '[Protected demo]' : state.description,
+          district,
+          ward: privateDraft ? '' : state.locality,
+          landmark: privateDraft ? '' : state.landmark,
+          category: state.categoryId,
+          urgency: urgencyLevel,
+          slaHours: slaDays * 24,
+          slaText: `${slaDays} ${p2.slaUnitDays}`,
+          language: state.detectedLanguage || language,
+          anonymous: privateDraft,
+          attachmentNames: privateDraft ? [] : state.attachmentNames,
+        });
+
+        appendAuditLog({
+          actor_id: privateDraft ? 'PROTECTED_CITIZEN' : 'CITIZEN_PORTAL',
+          actor_role: 'citizen',
+          action: 'INTAKE_SUBMIT',
+          target_id: created.id,
+          target_type: 'case',
+          category_id: selectedCategory?.category_id,
+          department_id: selectedCategory?.responsible_department_id,
+          sensitive_flag: privateDraft,
+          details_summary: privateDraft ? 'Protected demo ticket created.'
+            : `Submitted ${state.categoryId} (${state.taluka} / ${state.locality}) via ${state.mode} mode.`,
+        });
       }
-    } else {
-      created = submitGrievance({
-        description: state.description,
-        district: state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
-        ward: state.locality,
-        landmark: state.landmark,
-        category: state.categoryId,
-        urgency: urgencyLevel,
-        slaHours: slaDays * 24,
-        slaText: `${slaDays} ${p2.slaUnitDays}`,
-        language: state.detectedLanguage || language,
-        anonymous: isProtected,
-        attachmentNames: state.attachmentNames,
-      });
 
-      appendAuditLog({
-        actor_id: isProtected ? 'PROTECTED_CITIZEN' : 'CITIZEN_PORTAL',
-        actor_role: 'citizen',
-        action: 'INTAKE_SUBMIT',
-        target_id: created.id,
-        target_type: 'case',
-        category_id: selectedCategory?.category_id,
-        department_id: selectedCategory?.responsible_department_id,
-        sensitive_flag: Boolean(selectedCategory?.sensitive) || isProtected,
-        details_summary: `Submitted ${selectedCategory?.category_id ?? state.categoryId} (${state.taluka} / ${state.locality}) via ${state.mode} mode.`,
-      });
-    }
-
-    clearPersistedDraft();
-    setSubmittedCategoryRow(selectedCategory);
-    setSubmittedRecord(created);
-    setSubmissionSuccess(true);
+      clearPersistedDraft();
+      setReviewDialogOpen(false);
+      setSubmittedCategoryRow(selectedCategory);
+      setSubmittedRecord(created);
+      setSubmissionSuccess(true);
+    } catch (error) {
+      if (!ENABLE_BACKEND_API) setSaveError(filing.storage);
+      else if (error instanceof ApiError && error.status === 401) setSaveError(filing.expired);
+      else if (error instanceof ApiError && error.status >= 400 && error.status < 500) setSaveError(error.message);
+      else if (error instanceof ApiError && error.status >= 500) setSaveError(filing.failed);
+      else setSaveError(filing.unknown);
     } finally {
+      setSaving(false);
       submittingGrievanceRef.current = false;
     }
   };
@@ -1238,6 +1246,21 @@ export default function IntakePage() {
   ];
 
   const urgencyInfo = t.intake.urgencyOptions[priorityToUrgency(state.priority)];
+  const draftControl = privateDraft ? (
+    <p className="max-w-xs text-xs leading-relaxed text-slate-700">{filing.privateDraft}</p>
+  ) : (
+    <div>
+      <button
+        type="button"
+        onClick={() => persistDraftNow(true)}
+        className="min-h-[44px] w-full whitespace-nowrap py-2 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+      >
+        <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
+        {t.intake.declaration.saveDraftBtn}
+      </button>
+      {draftSaveFailed && <p role="alert" className="mt-1 text-xs text-red-800">{filing.draftFailed}</p>}
+    </div>
+  );
   const submittedUrgencyInfo =
     t.intake.urgencyOptions[submittedRecord?.urgency ?? priorityToUrgency(state.priority)] ??
     urgencyInfo;
@@ -3085,14 +3108,7 @@ export default function IntakePage() {
                             <span>{t.intake.backBtn}</span>
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => persistDraftNow(true)}
-                          className="min-h-[44px] shrink-0 whitespace-nowrap py-2.5 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm transition-colors flex items-center justify-center gap-2"
-                        >
-                          <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
-                          <span>{t.intake.declaration.saveDraftBtn}</span>
-                        </button>
+                        {draftControl}
                       </div>
 
                       {currentStep < 3 ? (
@@ -3207,14 +3223,7 @@ export default function IntakePage() {
                   )}
 
                   <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => persistDraftNow(true)}
-                      className="min-h-[42px] shrink-0 whitespace-nowrap py-2 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
-                      <span>{t.intake.declaration.saveDraftBtn}</span>
-                    </button>
+                    {draftControl}
 
                     <button
                       type="button"
@@ -3385,8 +3394,10 @@ export default function IntakePage() {
          ======================================================== */}
       <IntakeReviewModal
         open={reviewDialogOpen}
-        onClose={() => setReviewDialogOpen(false)}
+        onClose={() => { if (!submittingGrievanceRef.current) setReviewDialogOpen(false); }}
         onConfirm={handleConfirmGrievance}
+        saving={saving}
+        error={saveError}
         language={language}
         labels={t.intake.reviewModal}
         description={state.description}
@@ -3394,7 +3405,7 @@ export default function IntakePage() {
           selectedCategory ? `${selectedCategory.category} · ${selectedCategory.subcategory}` : ''
         }
         locationDisplay={[state.locality, state.taluka, state.landmark].filter(Boolean).join(', ')}
-        anonymous={state.anonymous}
+        anonymous={state.anonymous || Boolean(selectedCategory?.identity_hiding)}
         attachmentNames={state.attachmentNames}
         urgencyLabel={urgencyInfo.label}
         contactPhone={identifier}
@@ -3442,20 +3453,24 @@ export default function IntakePage() {
 
               <div className="space-y-1.5">
                 <h3 id="success-modal-title" className="text-xl sm:text-2xl font-extrabold text-[#0B2545] tracking-tight">
-                  {t.intake.successModal.title}
+                  {ENABLE_BACKEND_API ? t.intake.successModal.title : filing.previewTitle}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-sm mx-auto">
-                  {t.intake.successModal.subtitlePrefix}{' '}
-                  {submittedCategoryRow
-                    ? getLocalizedDept(submittedCategoryRow.responsible_department_id, language)
-                    : submittedRecord.district}{' '}
-                  {t.intake.successModal.subtitleSuffix}
+                  {!ENABLE_BACKEND_API ? filing.preview : (
+                    <>
+                      {t.intake.successModal.subtitlePrefix}{' '}
+                      {submittedCategoryRow
+                        ? getLocalizedDept(submittedCategoryRow.responsible_department_id, language)
+                        : submittedRecord.district}
+                      {t.intake.successModal.subtitleSuffix}
+                    </>
+                  )}
                 </p>
               </div>
 
               <div className="p-5 rounded-2xl bg-gradient-to-b from-slate-50/90 to-emerald-50/45 border border-slate-200/90 space-y-3">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-[0.14em] block">
-                  {t.intake.successModal.ticketLabel}
+                  {ENABLE_BACKEND_API ? t.intake.successModal.ticketLabel : filing.previewId}
                 </span>
                 <span className="inline-block px-5 py-2 rounded-xl bg-emerald-50 border border-emerald-200/80 text-2xl font-mono font-black text-[#0B2545] tracking-wider tabular-nums select-all">
                   {submittedRecord.id}

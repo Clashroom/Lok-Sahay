@@ -3,11 +3,15 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { ArrowRightGovIcon } from '../icons/GovIcons';
 import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
+import { filingCopy } from '../../config/filingCopy';
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 
 export interface IntakeReviewModalProps {
   open: boolean;
   onClose: () => void;
   onConfirm: () => void;
+  saving: boolean;
+  error: string | null;
   language: 'en' | 'hi' | 'mr';
   labels: {
     title: string;
@@ -36,6 +40,8 @@ export default function IntakeReviewModal({
   open,
   onClose,
   onConfirm,
+  saving,
+  error,
   language,
   labels,
   description,
@@ -48,6 +54,11 @@ export default function IntakeReviewModal({
   otpVerified,
 }: IntakeReviewModalProps) {
   const prefersReduced = useReducedMotion();
+  const copy = filingCopy[language];
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -100,7 +111,7 @@ export default function IntakeReviewModal({
               {labels.title}
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              {language === 'hi'
+              {!ENABLE_BACKEND_API ? copy.preview : language === 'hi'
                 ? 'अपनी शिकायत की पुष्टि करने से पहले विवरण की जांच करें।'
                 : language === 'mr'
                   ? 'तक्रार निश्चित करण्यापूर्वी कृपया तपशील तपासा.'
@@ -110,6 +121,7 @@ export default function IntakeReviewModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             aria-label="Close summary dialog"
             className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
           >
@@ -181,10 +193,16 @@ export default function IntakeReviewModal({
           </div>
         </dl>
 
+        {error && (
+          <p ref={errorRef} role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+            {error}
+          </p>
+        )}
         <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
           <button
             type="button"
             onClick={onClose}
+            disabled={saving}
             className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm transition-colors cursor-pointer"
           >
             {language === 'hi'
@@ -196,10 +214,12 @@ export default function IntakeReviewModal({
           <button
             type="button"
             onClick={onConfirm}
+            disabled={saving}
+            aria-busy={saving}
             className="min-h-[44px] px-5 py-2 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white font-bold text-xs sm:text-sm shadow-xs transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
           >
-            <span>
-              {language === 'hi'
+            <span aria-live="polite">
+              {saving ? copy.saving : error ? copy.retry : !ENABLE_BACKEND_API ? copy.previewAction : language === 'hi'
                 ? 'शिकायत की पुष्टि करें'
                 : language === 'mr'
                   ? 'तक्रार निश्चित करा'

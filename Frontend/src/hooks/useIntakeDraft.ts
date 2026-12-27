@@ -10,7 +10,6 @@ import {
 import {
   clearDraft,
   loadDraft,
-  saveDraft,
   type UrgencyLevel,
 } from '../services/grievanceStore';
 import type { CategoryMasterRow, PriorityLevel } from '../types/domain';
@@ -44,6 +43,20 @@ export interface IntakeDraftState {
 }
 
 const V2_DRAFT_STORAGE_KEY = 'loksahay_intake_draft_v2';
+
+function isPrivate(anonymous?: boolean, categoryId?: string) {
+  const category = categoryId ? getCategoryById(categoryId) : undefined;
+  return Boolean(anonymous || category?.identity_hiding || category?.sensitive);
+}
+
+function clearStoredDraft() {
+  try {
+    localStorage.removeItem(V2_DRAFT_STORAGE_KEY);
+  } catch {
+    // Browser storage may be disabled.
+  }
+  clearDraft();
+}
 
 export function priorityToUrgency(priority: PriorityLevel): UrgencyLevel {
   switch (priority) {
@@ -123,6 +136,10 @@ function readInitialDraft(initialLang: Language): { state: IntakeDraftState; res
     const rawV2 = localStorage.getItem(V2_DRAFT_STORAGE_KEY);
     if (rawV2) {
       const parsed = JSON.parse(rawV2) as Partial<IntakeDraftState>;
+      if (isPrivate(parsed.anonymous, parsed.categoryId)) {
+        clearStoredDraft();
+        return { state: buildDefaultState(initialLang), restored: false };
+      }
       const hasContent =
         Boolean(parsed.description?.trim()) ||
         Boolean(parsed.locality?.trim()) ||
@@ -155,6 +172,10 @@ function readInitialDraft(initialLang: Language): { state: IntakeDraftState; res
 
   const legacy = loadDraft();
   if (legacy) {
+    if (isPrivate(legacy.anonymous, legacy.category)) {
+      clearStoredDraft();
+      return { state: buildDefaultState(initialLang), restored: false };
+    }
     const hasLegacyContent =
       Boolean(legacy.description?.trim()) ||
       Boolean(legacy.ward?.trim()) ||
@@ -200,6 +221,15 @@ export function useIntakeDraft(appLanguage: Language) {
   const [state, setState] = useState<IntakeDraftState>(initialState);
   const [draftRestored, setDraftRestored] = useState(initialRestored);
   const [showDraftSavedToast, setShowDraftSavedToast] = useState(false);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  // Switching categories or turning protection off must not persist earlier private messages.
+  const [privateDraft, setPrivateDraft] = useState(false);
+  if (!privateDraft && isPrivate(state.anonymous, state.categoryId)) {
+    setPrivateDraft(true);
+    setDraftRestored(false);
+    setShowDraftSavedToast(false);
+    setDraftSaveFailed(false);
+  }
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -302,24 +332,29 @@ export function useIntakeDraft(appLanguage: Language) {
     setState((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const clearPersistedDraft = useCallback(() => {
+    clearStoredDraft();
+    setDraftRestored(false);
+    setShowDraftSavedToast(false);
+    setDraftSaveFailed(false);
+  }, []);
+
+  useEffect(() => {
+    if (privateDraft) clearStoredDraft();
+  }, [privateDraft]);
+
   const persistDraftNow = useCallback(
     (showToast = true) => {
+      if (privateDraft) return;
       try {
         localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify({ ...state, otpVerified: false, contactPhone: '' }));
       } catch {
-        // Ignore storage quota errors
+        setShowDraftSavedToast(false);
+        setDraftSaveFailed(true);
+        return;
       }
-      saveDraft({
-        description: state.description,
-        district: state.taluka,
-        ward: state.locality,
-        landmark: state.landmark,
-        category: state.categoryId,
-        urgency: priorityToUrgency(state.priority),
-        language: appLanguage,
-        anonymous: state.anonymous,
-        attachmentNames: state.attachmentNames,
-      });
+      clearDraft(); // Read legacy drafts for migration, but don't keep a second copy.
+      setDraftSaveFailed(false);
       setDraftRestored(false);
       if (showToast) {
         setShowDraftSavedToast(true);
@@ -329,22 +364,14 @@ export function useIntakeDraft(appLanguage: Language) {
         toastTimerRef.current = setTimeout(() => setShowDraftSavedToast(false), 3000);
       }
     },
-    [state, appLanguage]
+    [state, privateDraft]
   );
-
-  const clearPersistedDraft = useCallback(() => {
-    try {
-      localStorage.removeItem(V2_DRAFT_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-    clearDraft();
-    setDraftRestored(false);
-  }, []);
 
   const resetAll = useCallback(
     (preserveMode = true) => {
       const fresh = buildDefaultState(appLanguage);
+      setPrivateDraft(false);
+      setDraftSaveFailed(false);
       setState((prev) => ({
         ...fresh,
         mode: preserveMode ? prev.mode : 'chat',
@@ -381,6 +408,8 @@ export function useIntakeDraft(appLanguage: Language) {
     talukas,
     localities,
     selectedCategory,
+    privateDraft,
+    draftSaveFailed,
     draftRestored,
     showDraftSavedToast,
     setMode,
