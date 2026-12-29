@@ -150,6 +150,26 @@ export function deleteUserDraftEntry(userId: string, draftId: string): SavedInta
   return next;
 }
 
+export function activateSavedUserDraft(draft: SavedIntakeDraft): boolean {
+  if (isPrivate(false, draft.categoryId)) return false;
+  try {
+    const payload = {
+      mode: draft.mode,
+      categoryId: draft.categoryId,
+      priority: draft.priority,
+      detectedLanguage: draft.detectedLanguage,
+      taluka: draft.taluka,
+      locality: draft.locality,
+      landmark: draft.landmark,
+      description: draft.description,
+    };
+    localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 type DraftText = Pick<IntakeDraftState, 'description' | 'taluka' | 'locality' | 'landmark'>;
 export function prepareDraft({ description, taluka, locality, landmark, categoryId }: IntakeDraftState) {
   return api<DraftText & { protectedFiling: boolean; unavailable: boolean; changed: boolean }>(
