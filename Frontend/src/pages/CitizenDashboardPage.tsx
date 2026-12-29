@@ -136,10 +136,12 @@ export default function CitizenDashboardPage() {
     // 1. User-submitted grievances from this browser session come first
     for (const row of all) {
       if (row.data_origin === 'CITIZEN_SESSION_SUBMISSION') {
-        const key = row.grievance_id.toUpperCase();
+        const grievanceId = row.grievance_id ?? (row as { id?: string }).id;
+        if (!grievanceId) continue;
+        const key = String(grievanceId).toUpperCase();
         if (!seen.has(key)) {
           seen.add(key);
-          list.push(row);
+          list.push({ ...row, grievance_id: String(grievanceId) });
         }
       }
     }
@@ -147,6 +149,7 @@ export default function CitizenDashboardPage() {
     // 2. Ticket referenced in session or backend citizen list
     const linkedIds = [...(session?.ticket_ref ? [session.ticket_ref] : []), ...backendIds];
     for (const id of linkedIds) {
+      if (typeof id !== "string" || !id.trim()) continue;
       const key = id.toUpperCase();
       if (seen.has(key)) continue;
       const found = getCaseById(key);

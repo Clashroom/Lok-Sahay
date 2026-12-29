@@ -5,7 +5,7 @@ if (!$Frontend -and (Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAc
 }
 if ($Phoenix) {
     if ($Frontend) { throw 'Use -Phoenix with the backend, not -Frontend.' }
-    & "$PSScriptRoot\start-phoenix.ps1"
+    & "$PSScriptRoot\start-phoenix.ps1" -Expose
     $env:OBSERVABILITY_ENABLED = 'true'
     $env:OBSERVABILITY_PROVIDER = 'phoenix'
     $env:OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = 'http://127.0.0.1:6006/v1/traces'
@@ -15,12 +15,21 @@ $env:npm_config_offline = 'true'
 $env:OLLAMA_NO_CLOUD = '1'
 $env:OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
 $env:CHECKPOINT_DISABLE = '1'
+$backendHost = if ($Phoenix) { '0.0.0.0' } else { '127.0.0.1' }
+$previousViteAppMode = $env:VITE_APP_MODE
+if ($Frontend) { $env:VITE_APP_MODE = 'connected' }
 if ($Frontend) { Push-Location "$Repo\Frontend" } else { Push-Location $Backend }
 try {
     # Quote npm's separator so PowerShell passes it through Invoke-Checked.
-    if ($Frontend) { Invoke-Checked npm.cmd run dev '--' --host 127.0.0.1 }
+    if ($Frontend) { Invoke-Checked npm.cmd run dev '--' --host 0.0.0.0 }
     elseif ($Production) {
         Invoke-Checked npm.cmd run build
-        Invoke-Checked npm.cmd run start '--' -H 127.0.0.1
-    } else { Invoke-Checked npm.cmd run dev '--' -H 127.0.0.1 }
-} finally { Pop-Location }
+        Invoke-Checked npm.cmd run start '--' -H $backendHost
+    } else { Invoke-Checked npm.cmd run dev '--' -H $backendHost }
+} finally {
+    Pop-Location
+    if ($Frontend) {
+        if ($null -eq $previousViteAppMode) { Remove-Item Env:VITE_APP_MODE -ErrorAction SilentlyContinue }
+        else { $env:VITE_APP_MODE = $previousViteAppMode }
+    }
+}
