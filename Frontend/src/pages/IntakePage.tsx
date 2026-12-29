@@ -22,6 +22,7 @@ import {
   DocumentTextIcon,
   ExclamationCircleIcon,
   ExclamationTriangleIcon,
+  FolderOpenIcon,
   ListBulletIcon,
   MagnifyingGlassIcon,
   MapPinIcon,
@@ -34,6 +35,7 @@ import MainNavbar from '../components/common/MainNavbar';
 import BottomFooterStrip from '../components/common/BottomFooterStrip';
 import LanguageChoiceModal from '../components/common/LanguageChoiceModal';
 import IntakeReviewModal from '../components/intake/IntakeReviewModal';
+import SavedDraftsModal from '../components/intake/SavedDraftsModal';
 import PolicyBadge from '../components/shared/PolicyBadge';
 import {
   ArrowLeftGovIcon,
@@ -57,11 +59,14 @@ import {
   intakePhase2Copy,
 } from '../config/intakeConfig';
 import {
+  deleteUserDraftEntry,
+  listSavedUserDrafts,
   maskPiiInText,
   priorityToUrgency,
   useIntakeDraft,
   prepareDraft,
   type IntakeChatMessage,
+  type SavedIntakeDraft,
 } from '../hooks/useIntakeDraft';
 import { appendAuditLog, getLocalitiesByTaluka } from '../services/dataRepo';
 import {
@@ -131,6 +136,12 @@ function formatTimeStamp(): string {
     return 'Now';
   }
 }
+
+const MY_DRAFTS_BUTTON_LABEL: Record<Language, string> = {
+  en: 'My Drafts',
+  hi: 'मेरे ड्राफ्ट',
+  mr: 'माझे मसुदे',
+};
 
 const ENABLE_THREE_STEP_FORM = false;
 const PRIVACY_UNAVAILABLE_MESSAGE =
@@ -899,7 +910,23 @@ export default function IntakePage() {
 
   const [session, setSession] = useState(getSession);
   const [otpPending, setOtpPending] = useState(false);
-  useEffect(() => subscribeSession(setSession), []);
+  const [draftsModalOpen, setDraftsModalOpen] = useState(false);
+  const [savedUserDrafts, setSavedUserDrafts] = useState<SavedIntakeDraft[]>(() => {
+    const initial = getSession();
+    return initial?.user_id ? listSavedUserDrafts(initial.user_id) : [];
+  });
+  useEffect(
+    () =>
+      subscribeSession((next) => {
+        setSession(next);
+        setSavedUserDrafts(next?.user_id ? listSavedUserDrafts(next.user_id) : []);
+      }),
+    []
+  );
+  const isLoggedIn = Boolean(session?.user_id);
+  const refreshUserDrafts = (userId?: string | null) => {
+    setSavedUserDrafts(userId ? listSavedUserDrafts(userId) : []);
+  };
   const verified = ENABLE_BACKEND_API ? session?.role === 'citizen' : state.otpVerified;
   const identifier = ENABLE_BACKEND_API && verified ? session?.display_name ?? '' : state.contactPhone;
 
@@ -1282,7 +1309,11 @@ export default function IntakePage() {
     <div>
       <button
         type="button"
-        onClick={() => persistDraftNow(true)}
+        onClick={() => {
+          void persistDraftNow(true, session?.user_id).then(() => {
+            if (isLoggedIn) refreshUserDrafts(session?.user_id);
+          });
+        }}
         className="min-h-[44px] w-full whitespace-nowrap py-2 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
       >
         <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
@@ -2100,6 +2131,26 @@ export default function IntakePage() {
                   </button>
                 </div>
               </div>
+            )}
+
+            {/* Conditional My Drafts button — rendered only when a user is logged in */}
+            {isLoggedIn && (
+              <button
+                type="button"
+                onClick={() => {
+                  refreshUserDrafts(session?.user_id);
+                  setDraftsModalOpen(true);
+                }}
+                className="h-[48px] min-h-[44px] w-full sm:w-auto px-4 rounded-xl border border-[#0B2545]/25 bg-white hover:bg-slate-50 text-[#0B2545] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+              >
+                <FolderOpenIcon className="w-4 h-4 text-[#0B2545] shrink-0" aria-hidden="true" />
+                <span>{MY_DRAFTS_BUTTON_LABEL[language]}</span>
+                {savedUserDrafts.length > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#0B2545] text-white text-[11px] font-bold leading-none">
+                    {savedUserDrafts.length}
+                  </span>
+                )}
+              </button>
             )}
 
             {/* Alternative Anonymous Filing Button — fixed width & height so toggling never resizes */}
@@ -3631,6 +3682,34 @@ export default function IntakePage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {isLoggedIn && (
+        <SavedDraftsModal
+          open={draftsModalOpen}
+          drafts={savedUserDrafts}
+          language={language}
+          onClose={() => setDraftsModalOpen(false)}
+          onLoad={(draft: SavedIntakeDraft) => {
+            patchDraft({
+              mode: ENABLE_THREE_STEP_FORM ? draft.mode : 'chat',
+              categoryId: draft.categoryId,
+              priority: draft.priority,
+              detectedLanguage: draft.detectedLanguage,
+              taluka: draft.taluka,
+              locality: draft.locality,
+              landmark: draft.landmark,
+              description: draft.description,
+              isConfirmed: false,
+            });
+            setStepErrors({});
+            setDraftsModalOpen(false);
+          }}
+          onDelete={(draftId: string) => {
+            if (!session?.user_id) return;
+            setSavedUserDrafts(deleteUserDraftEntry(session.user_id, draftId));
+          }}
+        />
+      )}
     </div>
   );
 }

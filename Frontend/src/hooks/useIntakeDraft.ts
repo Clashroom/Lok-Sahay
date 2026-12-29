@@ -44,7 +44,111 @@ export interface IntakeDraftState {
   chatMessages: IntakeChatMessage[];
 }
 
+export interface SavedIntakeDraft {
+  id: string;
+  title: string;
+  updatedAt: string;
+  mode: IntakeMode;
+  categoryId: string;
+  priority: PriorityLevel;
+  detectedLanguage: Language;
+  taluka: string;
+  locality: string;
+  landmark: string;
+  description: string;
+}
+
 const V2_DRAFT_STORAGE_KEY = 'loksahay_intake_draft_v2';
+const USER_DRAFT_LIST_PREFIX = 'loksahay_intake_draft_list_v1:';
+const MAX_USER_DRAFTS = 12;
+
+function getUserDraftListKey(userId: string): string {
+  return `${USER_DRAFT_LIST_PREFIX}${userId.trim().toUpperCase()}`;
+}
+
+export function listSavedUserDrafts(userId?: string | null): SavedIntakeDraft[] {
+  if (!userId?.trim()) return [];
+  try {
+    const raw = localStorage.getItem(getUserDraftListKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is SavedIntakeDraft => {
+        if (!item || typeof item !== 'object') return false;
+        const candidate = item as Partial<SavedIntakeDraft>;
+        if (!candidate.id || typeof candidate.description !== 'string') return false;
+        if (isPrivate(false, candidate.categoryId)) return false;
+        return true;
+      })
+      .sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
+  } catch {
+    return [];
+  }
+}
+
+export function saveUserDraftEntry(
+  userId: string,
+  entry: Omit<SavedIntakeDraft, 'id' | 'updatedAt' | 'title'> & { id?: string; title?: string }
+): SavedIntakeDraft[] {
+  if (!userId.trim() || isPrivate(false, entry.categoryId)) {
+    return listSavedUserDrafts(userId);
+  }
+  const existing = listSavedUserDrafts(userId);
+  const category = entry.categoryId ? getCategoryById(entry.categoryId) : undefined;
+  const fallbackSnippet = entry.description.trim().slice(0, 48);
+  const title =
+    entry.title?.trim() ||
+    category?.subcategory ||
+    (fallbackSnippet ? `${fallbackSnippet}${entry.description.trim().length > 48 ? '…' : ''}` : 'Untitled draft');
+
+  const id = entry.id || `draft-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const saved: SavedIntakeDraft = {
+    id,
+    title,
+    updatedAt: new Date().toISOString(),
+    mode: entry.mode === 'form' ? 'form' : 'chat',
+    categoryId: entry.categoryId,
+    priority: entry.priority,
+    detectedLanguage: entry.detectedLanguage,
+    taluka: entry.taluka,
+    locality: entry.locality,
+    landmark: entry.landmark,
+    description: entry.description,
+  };
+
+  // Deduplicate exact same id or identical (categoryId + description + locality) so repeated clicks update in place.
+  const next = [
+    saved,
+    ...existing.filter(
+      (item) =>
+        item.id !== id &&
+        !(
+          item.categoryId === saved.categoryId &&
+          item.description.trim() === saved.description.trim() &&
+          item.locality.trim().toLowerCase() === saved.locality.trim().toLowerCase()
+        )
+    ),
+  ].slice(0, MAX_USER_DRAFTS);
+
+  try {
+    localStorage.setItem(getUserDraftListKey(userId), JSON.stringify(next));
+  } catch {
+    // Ignore storage quota failures
+  }
+  return next;
+}
+
+export function deleteUserDraftEntry(userId: string, draftId: string): SavedIntakeDraft[] {
+  if (!userId.trim()) return [];
+  const next = listSavedUserDrafts(userId).filter((item) => item.id !== draftId);
+  try {
+    localStorage.setItem(getUserDraftListKey(userId), JSON.stringify(next));
+  } catch {
+    // Ignore storage failures
+  }
+  return next;
+}
 
 type DraftText = Pick<IntakeDraftState, 'description' | 'taluka' | 'locality' | 'landmark'>;
 export function prepareDraft({ description, taluka, locality, landmark, categoryId }: IntakeDraftState) {
@@ -338,7 +442,7 @@ export function useIntakeDraft(appLanguage: Language) {
   }, [privateDraft]);
 
   const persistDraftNow = useCallback(
-    async (showToast = true) => {
+    async (showToast = true, userId?: string | null) => {
       if (privateDraft) return;
       const request = ++draftVersion.current;
       try {
@@ -350,12 +454,16 @@ export function useIntakeDraft(appLanguage: Language) {
         }
         if (safe?.unavailable) throw new Error('Privacy screening unavailable');
         // No identities, file names, raw conversation history or verification state on disk.
-        localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify({
+        const sanitized = {
           mode: state.mode, categoryId: state.categoryId, priority: state.priority,
           detectedLanguage: state.detectedLanguage, taluka: safe?.taluka ?? state.taluka,
           locality: safe?.locality ?? state.locality, landmark: safe?.landmark ?? '',
           description: safe?.description ?? maskPiiInText(state.description).maskedText,
-        }));
+        };
+        localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify(sanitized));
+        if (userId?.trim()) {
+          saveUserDraftEntry(userId, sanitized);
+        }
       } catch {
         if (request !== draftVersion.current) return;
         setShowDraftSavedToast(false);
