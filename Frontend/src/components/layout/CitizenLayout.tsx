@@ -184,13 +184,15 @@ export default function CitizenLayout({
       badgeTone: 'orange',
     },
     { id: 'grievances', label: copy.nav.grievances, icon: FolderOpen },
-    {
-      id: 'drafts',
-      label: copy.nav.drafts,
-      icon: FilePenLine,
-      badge: draftsCount,
-      badgeTone: 'slate',
-    },
+    ...(session?.role === 'citizen'
+      ? [{
+          id: 'drafts' as const,
+          label: copy.nav.drafts,
+          icon: FilePenLine,
+          badge: draftsCount,
+          badgeTone: 'slate' as const,
+        }]
+      : []),
   ];
 
   const renderNav = (collapsed = false) => (

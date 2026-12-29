@@ -11,9 +11,9 @@ import {
 } from '../services/dataRepo';
 import {
   clearDraft,
-  loadDraft,
   type UrgencyLevel,
 } from '../services/grievanceStore';
+import { getSession } from '../services/authSession';
 import type { CategoryMasterRow, PriorityLevel } from '../types/domain';
 
 export type IntakeMode = 'chat' | 'form';
@@ -60,10 +60,15 @@ export interface SavedIntakeDraft {
 
 const V2_DRAFT_STORAGE_KEY = 'loksahay_intake_draft_v2';
 const USER_DRAFT_LIST_PREFIX = 'loksahay_intake_draft_list_v1:';
+const USER_ACTIVE_DRAFT_PREFIX = 'loksahay_intake_active_draft_v1:';
 const MAX_USER_DRAFTS = 12;
 
 function getUserDraftListKey(userId: string): string {
   return `${USER_DRAFT_LIST_PREFIX}${userId.trim().toUpperCase()}`;
+}
+
+function getUserActiveDraftKey(userId: string): string {
+  return `${USER_ACTIVE_DRAFT_PREFIX}${userId.trim().toUpperCase()}`;
 }
 
 export function listSavedUserDrafts(userId?: string | null): SavedIntakeDraft[] {
@@ -150,8 +155,8 @@ export function deleteUserDraftEntry(userId: string, draftId: string): SavedInta
   return next;
 }
 
-export function activateSavedUserDraft(draft: SavedIntakeDraft): boolean {
-  if (isPrivate(false, draft.categoryId)) return false;
+export function activateSavedUserDraft(draft: SavedIntakeDraft, userId: string): boolean {
+  if (!userId.trim() || isPrivate(false, draft.categoryId)) return false;
   try {
     const payload = {
       mode: draft.mode,
@@ -163,7 +168,7 @@ export function activateSavedUserDraft(draft: SavedIntakeDraft): boolean {
       landmark: draft.landmark,
       description: draft.description,
     };
-    localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+    localStorage.setItem(getUserActiveDraftKey(userId), JSON.stringify(payload));
     return true;
   } catch {
     return false;
@@ -181,9 +186,10 @@ function isPrivate(anonymous?: boolean, categoryId?: string) {
   return Boolean(anonymous || category?.identity_hiding || category?.sensitive);
 }
 
-function clearStoredDraft() {
+function clearStoredDraft(userId?: string | null) {
   try {
     localStorage.removeItem(V2_DRAFT_STORAGE_KEY);
+    if (userId?.trim()) localStorage.removeItem(getUserActiveDraftKey(userId));
   } catch {
     // Browser storage may be disabled.
   }
@@ -245,13 +251,18 @@ function buildDefaultState(initialLang: Language): IntakeDraftState {
   };
 }
 
-function readInitialDraft(initialLang: Language): { state: IntakeDraftState; restored: boolean } {
+function readInitialDraft(initialLang: Language, userId?: string | null): { state: IntakeDraftState; restored: boolean } {
+  if (!userId?.trim()) {
+    clearStoredDraft();
+    return { state: buildDefaultState(initialLang), restored: false };
+  }
+
   try {
-    const rawV2 = localStorage.getItem(V2_DRAFT_STORAGE_KEY);
+    const rawV2 = localStorage.getItem(getUserActiveDraftKey(userId));
     if (rawV2) {
       const parsed = JSON.parse(rawV2) as Partial<IntakeDraftState>;
       if (isPrivate(parsed.anonymous, parsed.categoryId)) {
-        clearStoredDraft();
+        clearStoredDraft(userId);
         return { state: buildDefaultState(initialLang), restored: false };
       }
       const hasContent =
@@ -281,55 +292,19 @@ function readInitialDraft(initialLang: Language): { state: IntakeDraftState; res
       }
     }
   } catch {
-    // Ignore parse error and fall back to legacy draft
+    // Ignore malformed stored data and start with a clean draft.
   }
 
-  const legacy = loadDraft();
-  if (legacy) {
-    if (isPrivate(legacy.anonymous, legacy.category)) {
-      clearStoredDraft();
-      return { state: buildDefaultState(initialLang), restored: false };
-    }
-    const hasLegacyContent =
-      Boolean(legacy.description?.trim()) ||
-      Boolean(legacy.ward?.trim()) ||
-      Boolean(legacy.landmark?.trim()) ||
-      Boolean(legacy.category) ||
-      Boolean(legacy.anonymous) ||
-      Boolean(legacy.attachmentNames && legacy.attachmentNames.length > 0);
-
-    if (hasLegacyContent) {
-      const base = buildDefaultState(initialLang);
-      const validCat = legacy.category && getCategoryById(legacy.category) ? legacy.category : '';
-      return {
-        restored: true,
-        state: {
-          ...base,
-          description: legacy.description ?? '',
-          taluka: getTalukas().includes(legacy.district)
-            ? legacy.district
-            : INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
-          locality: legacy.ward ?? '',
-          landmark: legacy.landmark ?? '',
-          categoryId: validCat,
-          priority: urgencyToPriority(legacy.urgency || 'Medium'),
-          anonymous: Boolean(legacy.anonymous),
-          attachmentNames: Array.isArray(legacy.attachmentNames) ? legacy.attachmentNames : [],
-          detectedLanguage: legacy.language || initialLang,
-        },
-      };
-    }
-  }
-
+  clearStoredDraft(userId);
   return { state: buildDefaultState(initialLang), restored: false };
 }
 
-export function useIntakeDraft(appLanguage: Language) {
+export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
   const categories = useMemo(() => getCategories(), []);
   const talukas = useMemo(() => getTalukas(), []);
 
   const [{ state: initialState, restored: initialRestored }] = useState(() =>
-    readInitialDraft(appLanguage)
+    readInitialDraft(appLanguage, userId)
   );
 
   const [state, setState] = useState<IntakeDraftState>(initialState);
@@ -451,23 +426,41 @@ export function useIntakeDraft(appLanguage: Language) {
 
   const clearPersistedDraft = useCallback(() => {
     draftVersion.current++;
-    clearStoredDraft();
+    clearStoredDraft(userId);
     setDraftRestored(false);
     setShowDraftSavedToast(false);
     setDraftSaveFailed(false);
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
-    if (privateDraft) clearStoredDraft();
-  }, [privateDraft]);
+    if (privateDraft) clearStoredDraft(userId);
+  }, [privateDraft, userId]);
 
   const persistDraftNow = useCallback(
     async (showToast = true, userId?: string | null) => {
-      if (privateDraft) return;
+      if (privateDraft || !userId?.trim()) return;
       const request = ++draftVersion.current;
+      const localSafe = {
+        mode: state.mode,
+        categoryId: state.categoryId,
+        priority: state.priority,
+        detectedLanguage: state.detectedLanguage,
+        taluka: maskPiiInText(state.taluka).maskedText,
+        locality: maskPiiInText(state.locality).maskedText,
+        landmark: '',
+        description: maskPiiInText(state.description).maskedText,
+      };
       try {
-        const safe = ENABLE_BACKEND_API ? await prepareDraft(state) : null;
-        if (request !== draftVersion.current) return;
+        const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+        let safe: Awaited<ReturnType<typeof prepareDraft>> | null = null;
+        if (ENABLE_BACKEND_API && !isOffline) {
+          try {
+            safe = await prepareDraft(state);
+          } catch (error) {
+            if (!(error instanceof TypeError)) throw error;
+          }
+        }
+        if (request !== draftVersion.current || getSession()?.user_id?.trim() !== userId.trim()) return;
         if (safe?.protectedFiling) {
           setAnonymous(true);
           return;
@@ -476,16 +469,21 @@ export function useIntakeDraft(appLanguage: Language) {
         // No identities, file names, raw conversation history or verification state on disk.
         const sanitized = {
           mode: state.mode, categoryId: state.categoryId, priority: state.priority,
-          detectedLanguage: state.detectedLanguage, taluka: safe?.taluka ?? state.taluka,
-          locality: safe?.locality ?? state.locality, landmark: safe?.landmark ?? '',
-          description: safe?.description ?? maskPiiInText(state.description).maskedText,
+          detectedLanguage: state.detectedLanguage,
+          taluka: safe?.taluka ?? localSafe.taluka,
+          locality: safe?.locality ?? localSafe.locality,
+          landmark: safe?.landmark ?? localSafe.landmark,
+          description: safe?.description ?? localSafe.description,
         };
-        localStorage.setItem(V2_DRAFT_STORAGE_KEY, JSON.stringify(sanitized));
-        if (userId?.trim()) {
+        try {
+          localStorage.setItem(getUserActiveDraftKey(userId), JSON.stringify(sanitized));
           saveUserDraftEntry(userId, sanitized);
+        } catch {
+          throw new Error('Draft storage unavailable');
         }
       } catch {
         if (request !== draftVersion.current) return;
+        if (getSession()?.user_id?.trim() !== userId.trim()) return;
         setShowDraftSavedToast(false);
         setDraftSaveFailed(true);
         return;
