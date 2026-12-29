@@ -35,7 +35,10 @@ export interface CaseAttachmentItem {
 interface CaseEvidencePanelProps {
   caseId: string;
   initialAttachments: CaseAttachmentItem[];
+  embedded?: boolean;
+  required?: boolean;
   onUploaded?: (added: CaseAttachmentItem[]) => void;
+  onAttachmentsChange?: (all: CaseAttachmentItem[]) => void;
 }
 
 function isImageFile(name: string): boolean {
@@ -57,7 +60,10 @@ function hasAllowedExtension(name: string): boolean {
 export default function CaseEvidencePanel({
   caseId,
   initialAttachments,
+  embedded = false,
+  required = false,
   onUploaded,
+  onAttachmentsChange,
 }: CaseEvidencePanelProps) {
   const [attachments, setAttachments] = useState<CaseAttachmentItem[]>(initialAttachments);
   const [prevCaseId, setPrevCaseId] = useState(caseId);
@@ -139,14 +145,16 @@ export default function CaseEvidencePanel({
         id: `local-${Date.now()}-${idx}`,
         name: file.name,
       }));
-      setAttachments((prev) => [...prev, ...added]);
+      const nextList = [...attachments, ...added];
+      setAttachments(nextList);
       setPendingFiles([]);
       setUploading(false);
       setFeedback({
         type: 'success',
-        text: `Added ${added.length} evidence file(s) in local preview mode.`,
+        text: `Uploaded ${added.length} evidence file(s) in local preview mode.`,
       });
       onUploaded?.(added);
+      onAttachmentsChange?.(nextList);
       return;
     }
 
@@ -161,13 +169,15 @@ export default function CaseEvidencePanel({
         formData
       );
       const added = result.attachments ?? [];
-      setAttachments((prev) => [...prev, ...added]);
+      const nextList = [...attachments, ...added];
+      setAttachments(nextList);
       setPendingFiles([]);
       setFeedback({
         type: 'success',
         text: `Uploaded ${added.length} evidence file(s) to ${caseId}.`,
       });
       onUploaded?.(added);
+      onAttachmentsChange?.(nextList);
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -185,16 +195,32 @@ export default function CaseEvidencePanel({
   return (
     <section
       aria-labelledby="case-evidence-heading"
-      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+      className={
+        embedded
+          ? 'rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3'
+          : 'rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4'
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Paperclip className="w-4 h-4 text-[#0B2545]" aria-hidden="true" />
-          <h2 id="case-evidence-heading" className="text-base font-extrabold text-[#0B2545]">
+          <h2
+            id="case-evidence-heading"
+            className={
+              embedded
+                ? 'text-xs font-extrabold uppercase tracking-wider text-[#0B2545]'
+                : 'text-base font-extrabold text-[#0B2545]'
+            }
+          >
             Evidence &amp; Attachments
+            {required && <span className="ml-1 text-[#C2410C]">*</span>}
           </h2>
         </div>
-        <span className="text-xs font-semibold text-slate-600 tabular-nums">
+        <span
+          className={`text-xs font-semibold tabular-nums ${
+            required && attachments.length === 0 ? 'text-[#C2410C]' : 'text-slate-600'
+          }`}
+        >
           {attachments.length} {attachments.length === 1 ? 'file' : 'files'} attached
         </span>
       </div>

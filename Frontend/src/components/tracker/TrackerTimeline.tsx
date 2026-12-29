@@ -1,8 +1,15 @@
+import { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE } from '../../lib/motion';
 import type { Language } from '../../context/AppContext';
 import type { CaseTimelineEvent } from '../../types/domain';
 import { getLocalizedTime } from '../../services/grievanceStore';
+import {
+  listParallelBranches,
+  subscribeCaseExtras,
+  type ParallelDepartmentBranch,
+} from '../../services/caseWorkflowExtras';
+import ParallelBranchTimeline from '../shared/ParallelBranchTimeline';
 import { CheckCircleGovIcon, ClockGovIcon } from '../icons/GovIcons';
 import {
   getLocalizedStepText,
@@ -15,6 +22,8 @@ export interface TrackerTimelineProps {
   metrics: TrackerCaseMetrics;
   language: Language;
   extra: TrackerExtendedStrings;
+  grievanceId?: string;
+  primaryDepartment?: string;
 }
 
 /**
@@ -28,8 +37,18 @@ export default function TrackerTimeline({
   metrics,
   language,
   extra,
+  grievanceId,
+  primaryDepartment,
 }: TrackerTimelineProps) {
   const prefersReduced = useReducedMotion();
+  const [extrasTick, setExtrasTick] = useState(0);
+
+  useEffect(() => subscribeCaseExtras(() => setExtrasTick((t) => t + 1)), []);
+
+  const parallelBranches: ParallelDepartmentBranch[] = (() => {
+    void extrasTick;
+    return grievanceId ? listParallelBranches(grievanceId) : [];
+  })();
 
   return (
     <section
@@ -154,6 +173,15 @@ export default function TrackerTimeline({
               );
             })}
           </ol>
+
+          {parallelBranches.length > 0 && (
+            <div className="pt-5">
+              <ParallelBranchTimeline
+                primaryDepartment={primaryDepartment || 'Primary Department'}
+                branches={parallelBranches}
+              />
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -396,6 +396,8 @@ function TrackerContent({
                     metrics={metrics}
                     language={language}
                     extra={extra}
+                    grievanceId={activeRecord.grievance_id}
+                    primaryDepartment={localizedDepartment}
                   />
 
                   <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2">
