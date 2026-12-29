@@ -9,10 +9,12 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import OfficerLayout from '../../components/layout/OfficerLayout';
+import AdminLayout from '../../components/layout/AdminLayout';
 import { RequireRole } from '../../components/shared';
 import PasswordInput from '../../components/auth/PasswordInput';
 import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { api } from '../../services/api';
+import { getSession } from '../../services/authSession';
 
 export default function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -79,14 +81,17 @@ export default function ChangePasswordPage() {
     { label: 'Matches confirm password', met: matchesOk },
   ];
 
+  const isAdmin = getSession()?.role === 'admin';
+  const Layout = isAdmin ? AdminLayout : OfficerLayout;
+
   return (
     <RequireRole allowedRoles={['officer', 'admin']}>
-      <OfficerLayout
+      <Layout
         title="Change Password"
         subtitle="Update your portal sign-in password securely"
         actions={
           <Link
-            to="/officer/profile"
+            to={isAdmin ? '/admin/profile' : '/officer/profile'}
             className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0B2545] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -221,7 +226,7 @@ export default function ChangePasswordPage() {
             </div>
           </form>
         </div>
-      </OfficerLayout>
+      </Layout>
     </RequireRole>
   );
 }

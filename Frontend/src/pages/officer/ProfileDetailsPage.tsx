@@ -10,6 +10,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import OfficerLayout from '../../components/layout/OfficerLayout';
+import AdminLayout from '../../components/layout/AdminLayout';
 import { RequireRole } from '../../components/shared';
 import { getSession } from '../../services/authSession';
 import { getDepartmentById } from '../../services/dataRepo';
@@ -57,14 +58,17 @@ export default function ProfileDetailsPage() {
     },
   ];
 
+  const isAdmin = session?.role === 'admin';
+  const Layout = isAdmin ? AdminLayout : OfficerLayout;
+
   return (
     <RequireRole allowedRoles={['officer', 'admin']}>
-      <OfficerLayout
+      <Layout
         title="Profile Details"
         subtitle="Account identity, department assignment, and role permissions"
         actions={
           <Link
-            to="/officer"
+            to={isAdmin ? '/admin' : '/officer'}
             className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0B2545] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -156,7 +160,7 @@ export default function ProfileDetailsPage() {
             screen.
           </section>
         </div>
-      </OfficerLayout>
+      </Layout>
     </RequireRole>
   );
 }

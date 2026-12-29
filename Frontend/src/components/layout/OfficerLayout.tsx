@@ -16,9 +16,6 @@ import {
   InboxStackIcon,
   RectangleGroupIcon,
   BellAlertIcon,
-  ShieldCheckIcon,
-  ClipboardDocumentListIcon,
-  ChartBarIcon,
   Bars3Icon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
@@ -86,13 +83,6 @@ export default function OfficerLayout({
     { label: ol.nav.reviewQueue, to: '/officer/review', icon: InboxStackIcon },
     { label: ol.nav.incidents, to: '/officer/incidents', icon: RectangleGroupIcon },
     { label: ol.nav.alertsSla, to: '/officer/alerts', icon: BellAlertIcon },
-  ];
-  const adminNav: NavItem[] = [
-    { label: ol.nav.policyViewer, to: '/admin/policy', icon: ShieldCheckIcon },
-    ...(session?.role === 'admin'
-      ? [{ label: ol.nav.auditLog, to: '/admin/audit', icon: ClipboardDocumentListIcon }]
-      : []),
-    { label: ol.nav.evalTraces, to: '/admin/traces', icon: ChartBarIcon },
   ];
 
   const officerName = parseOfficerName(session?.display_name);
@@ -350,7 +340,6 @@ export default function OfficerLayout({
             className="lg:hidden overflow-hidden bg-white border-b border-slate-200 px-4 py-4 space-y-4 shadow-md shrink-0"
           >
             {renderNavSection(ol.operationsHeading, operationsNav)}
-            {renderNavSection(ol.adminHeading, adminNav)}
             <div className="pt-3 border-t border-slate-200 space-y-3">
               <LiveDateTimeControls compact />
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 overflow-hidden">
@@ -364,18 +353,28 @@ export default function OfficerLayout({
       {/* Main Split Workspace — Sticky desktop sidebar with Profile Settings dropup */}
       <div className="flex-1 w-full flex items-stretch">
         <aside
-          aria-label="Officer and Admin navigation"
-          className={`hidden lg:flex lg:flex-col lg:sticky ${ENABLE_BACKEND_API ? 'lg:top-[72px] lg:h-[calc(100dvh-108px)]' : 'lg:top-[104px] lg:h-[calc(100dvh-140px)]'} shrink-0 bg-white border-r border-slate-200 transition-[width,padding] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] z-30 ${
-            sidebarCollapsed ? 'lg:w-[72px] p-2.5 pb-4 space-y-4' : 'lg:w-64 p-4 pb-4 space-y-6'
+          aria-label="Officer operations navigation"
+          className={`hidden lg:flex lg:flex-col self-stretch shrink-0 bg-white border-r border-slate-200 transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] z-30 ${
+            sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-64'
           }`}
         >
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-6">
+          <div
+            className={`sticky ${
+              ENABLE_BACKEND_API ? 'top-[72px]' : 'top-[104px]'
+            } overflow-y-auto space-y-6 ${
+              sidebarCollapsed ? 'p-2.5 pt-4' : 'p-4'
+            }`}
+          >
             {renderNavSection(ol.operationsHeading, operationsNav, sidebarCollapsed)}
-            {renderNavSection(ol.adminHeading, adminNav, sidebarCollapsed)}
           </div>
 
-          {/* Profile Settings Dropup anchored at sidebar bottom */}
-          <div className="relative mt-auto pt-2 border-t border-slate-100" ref={profileMenuRef}>
+          {/* Profile Settings Dropup — sticky bottom keeps it flush whether TopGovBar is visible or scrolled away */}
+          <div
+            className={`sticky bottom-0 mt-auto bg-white border-t border-slate-100 ${
+              sidebarCollapsed ? 'p-2.5 pb-4' : 'px-4 pt-3 pb-4'
+            }`}
+            ref={profileMenuRef}
+          >
             <AnimatePresence>
               {profileMenuOpen && (
                 <motion.div
@@ -386,8 +385,8 @@ export default function OfficerLayout({
                   exit={prefersReduced ? undefined : { opacity: 0, y: 6, scale: 0.97 }}
                   transition={{ duration: 0.18, ease: CIVIC_EASE }}
                   style={{ transformOrigin: 'bottom left' }}
-                  className={`absolute bottom-full mb-2 left-0 z-50 rounded-2xl border border-slate-200 bg-white shadow-[0_-8px_28px_rgba(11,37,69,0.12)] overflow-hidden ${
-                    sidebarCollapsed ? 'w-60' : 'w-full min-w-[224px]'
+                  className={`absolute bottom-full mb-2 z-50 rounded-2xl border border-slate-200 bg-white shadow-[0_-8px_28px_rgba(11,37,69,0.12)] overflow-hidden ${
+                    sidebarCollapsed ? 'left-2.5 w-60' : 'left-4 right-4'
                   }`}
                 >
                   {renderProfileMenuContent()}

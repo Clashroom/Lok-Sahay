@@ -383,15 +383,17 @@ export default function CitizenLayout({
       <div className="flex-1 w-full flex items-stretch">
         <aside
           aria-label="Citizen navigation"
-          className={`hidden lg:flex lg:flex-col lg:sticky ${
-            ENABLE_BACKEND_API
-              ? 'lg:top-[72px] lg:h-[calc(100dvh-108px)]'
-              : 'lg:top-[104px] lg:h-[calc(100dvh-140px)]'
-          } shrink-0 bg-white border-r border-slate-200 transition-[width,padding] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] z-30 ${
-            sidebarCollapsed ? 'lg:w-[72px] p-2.5 pb-4 space-y-4' : 'lg:w-64 p-4 pb-4 space-y-6'
+          className={`hidden lg:flex lg:flex-col self-stretch shrink-0 bg-white border-r border-slate-200 transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] z-30 ${
+            sidebarCollapsed ? 'lg:w-[72px]' : 'lg:w-64'
           }`}
         >
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-6">
+          <div
+            className={`sticky ${
+              ENABLE_BACKEND_API ? 'top-[72px]' : 'top-[104px]'
+            } overflow-y-auto space-y-6 ${
+              sidebarCollapsed ? 'p-2.5 pt-4' : 'p-4'
+            }`}
+          >
             {renderNav(sidebarCollapsed)}
           </div>
         </aside>

@@ -58,7 +58,7 @@ export default function MainNavbar() {
   );
   const isCitizenSession = Boolean(session && session.authenticated && session.role === 'citizen');
 
-  const deskPath = session?.role === 'admin' ? '/admin/policy' : '/officer';
+  const deskPath = session?.role === 'admin' ? '/admin' : '/officer';
 
   const routeLinks = [
     { label: t.nav.home, to: '/', isActive: pathname === '/' },

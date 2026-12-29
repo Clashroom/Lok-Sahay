@@ -8,7 +8,7 @@ import {
   BuildingOffice2Icon,
   ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline';
-import OfficerLayout from '../../components/layout/OfficerLayout';
+import AdminLayout from '../../components/layout/AdminLayout';
 import {
   AccessibleDataTable,
   EmptyState,
@@ -257,8 +257,8 @@ export default function AdminPolicyPage() {
   );
 
   return (
-    <RequireRole allowedRoles={['admin', 'officer']}>
-      <OfficerLayout
+    <RequireRole allowedRoles={['admin']}>
+      <AdminLayout
         title="Policy & Department Directory"
         subtitle="Read-only Category Master source of truth (30 rules) and Synthetic Department Directory (20 routing entries)"
       >
@@ -525,7 +525,7 @@ export default function AdminPolicyPage() {
             </p>
           </div>
         </section>
-      </OfficerLayout>
+      </AdminLayout>
     </RequireRole>
   );
 }

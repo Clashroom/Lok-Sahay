@@ -8,7 +8,7 @@ import {
   ShieldCheckIcon,
   FunnelIcon,
 } from '@heroicons/react/24/outline';
-import OfficerLayout from '../../components/layout/OfficerLayout';
+import AdminLayout from '../../components/layout/AdminLayout';
 import {
   AccessibleDataTable,
   EmptyState,
@@ -190,7 +190,7 @@ export default function AdminAuditPage() {
 
   return (
     <RequireRole allowedRoles={['admin']}>
-      <OfficerLayout
+      <AdminLayout
         title="Metadata Audit Log"
         subtitle="Routing, override and closure events · Signatures checked on load"
       >
@@ -319,7 +319,7 @@ export default function AdminAuditPage() {
             #{item.id} - {item.name} ({item.phone}): {item.topic}
           </p>)}
         </details>}
-      </OfficerLayout>
+      </AdminLayout>
     </RequireRole>
   );
 }

@@ -4,6 +4,7 @@ export interface OfficerLocaleCopy {
   layout: {
     consoleTitle: string;
     consoleSubtitle: string;
+    adminConsoleSubtitle: string;
     operationsHeading: string;
     adminHeading: string;
     citizenPortal: string;
@@ -15,6 +16,7 @@ export interface OfficerLocaleCopy {
       reviewQueue: string;
       incidents: string;
       alertsSla: string;
+      actionNeeded: string;
       policyViewer: string;
       auditLog: string;
       evalTraces: string;
@@ -92,7 +94,8 @@ export const officerTranslations: Record<SiteLanguage, OfficerLocaleCopy> = {
   en: {
     layout: {
       consoleTitle: 'Lok Sahay Console',
-      consoleSubtitle: 'Nanded District • Officer & Governance Desk',
+      consoleSubtitle: 'Nanded District • Officer Operations Desk',
+      adminConsoleSubtitle: 'Nanded District • Governance & Admin Desk',
       operationsHeading: 'Operations',
       adminHeading: 'Governance & Admin',
       citizenPortal: 'Citizen Portal',
@@ -104,6 +107,7 @@ export const officerTranslations: Record<SiteLanguage, OfficerLocaleCopy> = {
         reviewQueue: 'Review Queue',
         incidents: 'Incidents',
         alertsSla: 'Alerts & SLA',
+        actionNeeded: 'Action Needed',
         policyViewer: 'Policy Viewer',
         auditLog: 'Audit Log',
         evalTraces: 'Eval & Traces',
@@ -180,7 +184,8 @@ export const officerTranslations: Record<SiteLanguage, OfficerLocaleCopy> = {
   hi: {
     layout: {
       consoleTitle: 'लोक सहाय कंसोल',
-      consoleSubtitle: 'नांदेड जिला • अधिकारी एवं प्रशासन डेस्क',
+      consoleSubtitle: 'नांदेड जिला • अधिकारी संचालन डेस्क',
+      adminConsoleSubtitle: 'नांदेड जिला • प्रशासन एवं शासन डेस्क',
       operationsHeading: 'संचालन',
       adminHeading: 'नीति एवं प्रशासन',
       citizenPortal: 'नागरिक पोर्टल',
@@ -192,6 +197,7 @@ export const officerTranslations: Record<SiteLanguage, OfficerLocaleCopy> = {
         reviewQueue: 'समीक्षा कतार',
         incidents: 'घटना समूह',
         alertsSla: 'अलर्ट और SLA',
+        actionNeeded: 'कार्रवाई अपेक्षित',
         policyViewer: 'नीति दर्शक',
         auditLog: 'ऑडिट लॉग',
         evalTraces: 'मूल्यांकन और ट्रेस',
@@ -268,7 +274,8 @@ export const officerTranslations: Record<SiteLanguage, OfficerLocaleCopy> = {
   mr: {
     layout: {
       consoleTitle: 'लोक सहाय कन्सोल',
-      consoleSubtitle: 'नांदेड जिल्हा • अधिकारी व प्रशासन डेस्क',
+      consoleSubtitle: 'नांदेड जिल्हा • अधिकारी कामकाज डेस्क',
+      adminConsoleSubtitle: 'नांदेड जिल्हा • धोरण आणि प्रशासन डेस्क',
       operationsHeading: 'कामकाज',
       adminHeading: 'धोरण आणि प्रशासन',
       citizenPortal: 'नागरिक पोर्टल',
@@ -280,6 +287,7 @@ export const officerTranslations: Record<SiteLanguage, OfficerLocaleCopy> = {
         reviewQueue: 'पुनरावलोकन रांग',
         incidents: 'घटना समूह',
         alertsSla: 'अलर्ट आणि SLA',
+        actionNeeded: 'कारवाई अपेक्षित',
         policyViewer: 'धोरण दर्शक',
         auditLog: 'ऑडिट लॉग',
         evalTraces: 'मूल्यांकन व ट्रेस',

@@ -13,6 +13,7 @@ import {
 import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import CaseMemory from '../../components/officer/CaseMemory';
 import OfficerLayout from '../../components/layout/OfficerLayout';
+import AdminLayout from '../../components/layout/AdminLayout';
 import {
   AgentTimeline,
   AiSuggestionLabel,
@@ -106,17 +107,20 @@ export default function CaseDetailPage() {
 
   const isTerminalStatus = caseRow?.status === 'Closed' || caseRow?.status === 'Resolved';
 
+  const isAdmin = getSession()?.role === 'admin';
+  const Layout = isAdmin ? AdminLayout : OfficerLayout;
+
   if (!caseRow) {
     return (
       <RequireRole allowedRoles={['officer', 'admin']}>
-        <OfficerLayout title="Case Not Found" subtitle="Unable to locate requested grievance">
+        <Layout title="Case Not Found" subtitle="Unable to locate requested grievance">
           <ErrorState
             title={`Grievance "${decodedId || 'Unknown'}" not found`}
-            description="Check the ticket ID or return to the Officer Dashboard to browse active grievances."
-            backTo="/officer"
+            description="Check the ticket ID or return to your dashboard to browse active grievances."
+            backTo={isAdmin ? '/admin' : '/officer'}
             backLabel="Back to Dashboard"
           />
-        </OfficerLayout>
+        </Layout>
       </RequireRole>
     );
   }
@@ -242,13 +246,13 @@ export default function CaseDetailPage() {
 
   return (
     <RequireRole allowedRoles={['officer', 'admin']}>
-      <OfficerLayout
+      <Layout
         title={`Case ${caseRow.grievance_id}`}
         subtitle={`${caseRow.category} • ${caseRow.subcategory}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              to="/officer"
+              to={isAdmin ? '/admin' : '/officer'}
               className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs font-semibold"
             >
               <ArrowLeftIcon className="w-4 h-4" aria-hidden="true" />
@@ -922,7 +926,7 @@ export default function CaseDetailPage() {
             </aside>
           </div>
         </div>
-      </OfficerLayout>
+      </Layout>
     </RequireRole>
   );
 }

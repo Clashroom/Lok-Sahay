@@ -9,7 +9,7 @@ import {
   MagnifyingGlassIcon,
   InformationCircleIcon,
 } from '@heroicons/react/24/outline';
-import OfficerLayout from '../../components/layout/OfficerLayout';
+import AdminLayout from '../../components/layout/AdminLayout';
 import {
   AgentTimeline,
   AiSuggestionLabel,
@@ -70,8 +70,8 @@ export default function AdminTracesPage() {
   };
 
   return (
-    <RequireRole allowedRoles={['admin', 'officer']}>
-      <OfficerLayout
+    <RequireRole allowedRoles={['admin']}>
+      <AdminLayout
         title="Case Evaluation & Workflow"
         subtitle="Policy compliance and recorded case actions"
       >
@@ -375,7 +375,7 @@ export default function AdminTracesPage() {
             </div>
           </section>
         </div>
-      </OfficerLayout>
+      </AdminLayout>
     </RequireRole>
   );
 }

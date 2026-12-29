@@ -23,6 +23,7 @@ const IncidentsPage = lazy(() => import('./pages/officer/IncidentsPage'));
 const AlertsPage = lazy(() => import('./pages/officer/AlertsPage'));
 const ProfileDetailsPage = lazy(() => import('./pages/officer/ProfileDetailsPage'));
 const ChangePasswordPage = lazy(() => import('./pages/officer/ChangePasswordPage'));
+const AdminActionNeededPage = lazy(() => import('./pages/admin/AdminActionNeededPage'));
 const AdminPolicyPage = lazy(() => import('./pages/admin/AdminPolicyPage'));
 const AdminAuditPage = lazy(() => import('./pages/admin/AdminAuditPage'));
 const AdminTracesPage = lazy(() => import('./pages/admin/AdminTracesPage'));
@@ -161,9 +162,13 @@ export default function App() {
                 <Route path="/officer/profile" element={<ProfileDetailsPage />} />
                 <Route path="/officer/change-password" element={<ChangePasswordPage />} />
 
+                <Route path="/admin" element={<AdminActionNeededPage />} />
+                <Route path="/admin/action-needed" element={<AdminActionNeededPage />} />
                 <Route path="/admin/policy" element={<AdminPolicyPage />} />
                 <Route path="/admin/audit" element={<AdminAuditPage />} />
                 <Route path="/admin/traces" element={<AdminTracesPage />} />
+                <Route path="/admin/profile" element={<ProfileDetailsPage />} />
+                <Route path="/admin/change-password" element={<ChangePasswordPage />} />
 
                 <Route path="*" element={<NotFoundPage />} />
                 </Routes>

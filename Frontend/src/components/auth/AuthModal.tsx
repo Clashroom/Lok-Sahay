@@ -310,7 +310,7 @@ export default function AuthModal() {
 
   const handleAuthoritySuccess = (role: 'officer' | 'admin') => {
     closeModal();
-    navigate(role === 'admin' ? '/admin/policy' : '/officer');
+    navigate(role === 'admin' ? '/admin' : '/officer');
   };
 
   return (
