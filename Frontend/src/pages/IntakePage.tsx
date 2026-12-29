@@ -158,6 +158,7 @@ export default function IntakePage() {
   const filing = filingCopy[language];
   const [searchParams] = useSearchParams();
   const demoUnlockedByUrl = searchParams.get('demo') === '1';
+  const [session, setSession] = useState(getSession);
 
   const {
     state,
@@ -189,7 +190,7 @@ export default function IntakePage() {
     discardDraft,
     resetAll,
     applySampleScenario,
-  } = useIntakeDraft(language);
+  } = useIntakeDraft(language, session?.user_id);
   const chatLocalityOptions = useMemo(() => {
     return talukas
       .flatMap((taluka) =>
@@ -916,7 +917,7 @@ export default function IntakePage() {
     setAttachmentNames((prev) => prev.filter((name) => name !== nameToRemove));
   };
 
-  const [session, setSession] = useState(getSession);
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [otpPending, setOtpPending] = useState(false);
   const [draftsModalOpen, setDraftsModalOpen] = useState(false);
   const [savedUserDrafts, setSavedUserDrafts] = useState<SavedIntakeDraft[]>(() => {
@@ -931,10 +932,49 @@ export default function IntakePage() {
       }),
     []
   );
-  const isLoggedIn = Boolean(session?.user_id);
+  const isLoggedIn = session?.role === 'citizen' && Boolean(session.user_id);
   const refreshUserDrafts = (userId?: string | null) => {
     setSavedUserDrafts(userId ? listSavedUserDrafts(userId) : []);
   };
+  useEffect(() => {
+    const updateOnline = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', updateOnline);
+    window.addEventListener('offline', updateOnline);
+    return () => {
+      window.removeEventListener('online', updateOnline);
+      window.removeEventListener('offline', updateOnline);
+    };
+  }, []);
+  useEffect(() => {
+    const userId = session?.role === 'citizen' ? session.user_id : undefined;
+    const hasDraftContent = Boolean(
+      state.description.trim() || state.categoryId || state.locality.trim() || state.landmark.trim()
+    );
+    if (!userId || isOnline || privateDraft || !hasDraftContent) return;
+
+    const timer = window.setTimeout(() => {
+      void persistDraftNow(false, userId).then(() => {
+        if (getSession()?.user_id === userId) {
+          setSavedUserDrafts(listSavedUserDrafts(userId));
+        }
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [
+    isOnline,
+    privateDraft,
+    persistDraftNow,
+    session?.role,
+    session?.user_id,
+    state.categoryId,
+    state.description,
+    state.detectedLanguage,
+    state.landmark,
+    state.locality,
+    state.mode,
+    state.priority,
+    state.taluka,
+  ]);
   const verified = ENABLE_BACKEND_API ? session?.role === 'citizen' : state.otpVerified;
   const identifier = ENABLE_BACKEND_API && verified ? session?.display_name ?? '' : state.contactPhone;
 
@@ -1313,13 +1353,17 @@ export default function IntakePage() {
   const urgencyInfo = t.intake.urgencyOptions[priorityToUrgency(state.priority)];
   const draftControl = privateDraft ? (
     <p className="max-w-xs text-xs leading-relaxed text-slate-700">{filing.privateDraft}</p>
+  ) : !isLoggedIn ? (
+    <p className="max-w-xs text-xs leading-relaxed text-slate-700">{filing.loginToSaveDraft}</p>
   ) : (
     <div>
       <button
         type="button"
         onClick={() => {
           void persistDraftNow(true, session?.user_id).then(() => {
-            if (isLoggedIn) refreshUserDrafts(session?.user_id);
+            if (isLoggedIn && getSession()?.user_id === session?.user_id) {
+              refreshUserDrafts(session?.user_id);
+            }
           });
         }}
         className="min-h-[44px] w-full whitespace-nowrap py-2 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"

@@ -209,6 +209,8 @@ export default function CitizenDashboardPage() {
 
   const [session, setSession] = useState<UserSession | null>(() => getSession());
   const [activeSection, setActiveSection] = useState<CitizenSection>('grievances');
+  const visibleActiveSection =
+    activeSection === 'drafts' && session?.role !== 'citizen' ? 'grievances' : activeSection;
   const [tab, setTab] = useState<CitizenTab>('all');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -357,7 +359,7 @@ export default function CitizenDashboardPage() {
     };
   }, [workspaceCases]);
 
-  const effectiveTab: CitizenTab = activeSection === 'needs_action' ? 'needs_action' : tab;
+  const effectiveTab: CitizenTab = visibleActiveSection === 'needs_action' ? 'needs_action' : tab;
 
   const filteredCases = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -521,6 +523,7 @@ export default function CitizenDashboardPage() {
           : cs.idleFinding;
 
   const handleSelectSection = (section: CitizenSection) => {
+    if (section === 'drafts' && session?.role !== 'citizen') return;
     setActiveSection(section);
     if (section === 'drafts') {
       setSavedDrafts(session?.user_id ? listSavedUserDrafts(session.user_id) : []);
@@ -532,7 +535,8 @@ export default function CitizenDashboardPage() {
   };
 
   const handleResumeDraft = (draft: SavedIntakeDraft) => {
-    activateSavedUserDraft(draft);
+    if (!session?.user_id) return;
+    if (!activateSavedUserDraft(draft, session.user_id)) return;
     navigate(LANDING_ROUTES.intake);
   };
 
@@ -542,11 +546,11 @@ export default function CitizenDashboardPage() {
   };
 
   const headerMeta =
-    activeSection === 'profile'
+    visibleActiveSection === 'profile'
       ? { title: sc.profileTitle, subtitle: sc.profileSubtitle }
-      : activeSection === 'needs_action'
+      : visibleActiveSection === 'needs_action'
         ? { title: sc.needsActionTitle, subtitle: sc.needsActionSubtitle }
-        : activeSection === 'drafts'
+        : visibleActiveSection === 'drafts'
           ? { title: sc.draftsTitle, subtitle: sc.draftsSubtitle }
           : {
               title: citizenProfile.name,
@@ -1058,7 +1062,7 @@ export default function CitizenDashboardPage() {
     <RequireRole allowedRoles={['citizen']}>
       <CitizenLayout
         session={session}
-        activeSection={activeSection}
+        activeSection={visibleActiveSection}
         onSelectSection={handleSelectSection}
         needsActionCount={kpis.needsAction}
         draftsCount={savedDrafts.length}
@@ -1067,7 +1071,7 @@ export default function CitizenDashboardPage() {
         actions={headerActions}
       >
         {/* Profile View */}
-        {activeSection === 'profile' && (
+        {visibleActiveSection === 'profile' && (
           <div className="max-w-3xl space-y-5">
             <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
               <div className="px-6 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
@@ -1139,7 +1143,9 @@ export default function CitizenDashboardPage() {
             </section>
 
             {/* Quick Summary Row */}
-            <section className="bg-white rounded-2xl border border-slate-200 grid grid-cols-2 sm:grid-cols-4 overflow-hidden">
+            <section className={`bg-white rounded-2xl border border-slate-200 grid grid-cols-2 ${
+              session?.role === 'citizen' ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+            } overflow-hidden`}>
               <div className="px-4 py-3.5 border-b border-r border-slate-200 sm:border-b-0">
                 <span className="text-xs font-medium text-slate-600 block">{cs.kpiTotalLabel}</span>
                 <strong className="text-xl font-mono font-bold tabular-nums text-[#0B2545] mt-1 block">
@@ -1164,18 +1170,20 @@ export default function CitizenDashboardPage() {
                   {kpis.needsAction}
                 </strong>
               </div>
-              <div className="px-4 py-3.5">
-                <span className="text-xs font-medium text-slate-600 block">{sc.draftsTitle}</span>
-                <strong className="text-xl font-mono font-bold tabular-nums text-[#0B2545] mt-1 block">
-                  {savedDrafts.length}
-                </strong>
-              </div>
+              {session?.role === 'citizen' && (
+                <div className="px-4 py-3.5">
+                  <span className="text-xs font-medium text-slate-600 block">{sc.draftsTitle}</span>
+                  <strong className="text-xl font-mono font-bold tabular-nums text-[#0B2545] mt-1 block">
+                    {savedDrafts.length}
+                  </strong>
+                </div>
+              )}
             </section>
           </div>
         )}
 
         {/* My Grievances View */}
-        {activeSection === 'grievances' && (
+        {visibleActiveSection === 'grievances' && (
           <>
             <section
               aria-label="Citizen grievance metrics"
@@ -1225,10 +1233,10 @@ export default function CitizenDashboardPage() {
         )}
 
         {/* Needs Action View */}
-        {activeSection === 'needs_action' && renderMasterDetailWorkspace(true)}
+        {visibleActiveSection === 'needs_action' && renderMasterDetailWorkspace(true)}
 
         {/* Drafts View */}
-        {activeSection === 'drafts' && (
+        {visibleActiveSection === 'drafts' && session?.role === 'citizen' && (
           <section className="space-y-4">
             {savedDrafts.length === 0 ? (
               <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-3">
