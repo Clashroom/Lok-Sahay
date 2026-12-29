@@ -30,7 +30,7 @@ function usage(span: Span, message: BaseMessage & {
 }
 
 type Operation = 'location-extraction' | 'taluka-resolution' | 'locality-resolution'
-  | 'locality-match-validation' | 'description-generation' | 'grounded-selection' | 'response-generation';
+  | 'locality-match-validation' | 'description-generation' | 'grounded-selection';
 
 export async function structured<T>(name: Operation, runnable: Runnable<BaseMessage[], T>,
   messages: BaseMessage[], options: { signal: AbortSignal }, parent?: Span) {

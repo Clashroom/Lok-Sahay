@@ -6,7 +6,7 @@ import { draftSummary, excluded, extractSessionIdFromRequest, resolveAuthenticat
 type Stage = 'request-validation' | 'queue-wait' | 'response-serialization' | 'speech-transcription'
   | 'location-extraction' | 'taluka-resolution' | 'locality-resolution' | 'locality-match-validation'
   | 'intake-agent' | 'description-generation' | 'grievance-rag-agent' | 'category-retrieval' | 'grounded-selection'
-  | 'response-generation' | 'qwen-generation'
+  | 'qwen-generation'
   | 'embedding-generation' | 'vector-search' | 'incident-proposal' | 'incident-resolve' | 'memory-ranking';
 type Failure = 'validation' | 'busy' | 'timeout' | 'cancelled' | 'model' | 'processing' | 'structured-output';
 

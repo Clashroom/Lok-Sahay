@@ -66,6 +66,13 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   tickets.push(id);
   const protectedId = (await call('grievances', { ...form, protectedFiling: true }, citizen, 201)).grievance.id;
   tickets.push(protectedId);
+  assert.match(id, /^GRV\d{2}[A-Z0-9]{5}$/);
+  assert.match(protectedId, /^GRV\d{2}[A-Z0-9]{5}$/);
+  assert.notEqual(id, protectedId);
+  const { hash } = require('../src/lib/citizenAuth.ts').identitySchema.parse({ aadhaar });
+  const citizenRow = await prisma.citizen.findUniqueOrThrow({ where: { phoneHash: hash } });
+  assert.equal((await prisma.grievance.findUniqueOrThrow({ where: { id } })).citizenId, citizenRow.id);
+  assert.equal((await prisma.grievance.findUniqueOrThrow({ where: { id: protectedId } })).citizenId, null);
   const mine = async () => (await call('citizen/grievances', null, citizen)).grievances;
   assert.deepEqual((await mine()).map(g => g.grievance_id), [id]);
   assert.equal((await call('track?id=' + id)).grievance.complaint_text, '');

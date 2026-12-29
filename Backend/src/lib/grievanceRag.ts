@@ -64,6 +64,8 @@ const RRF_K = 60;
 const SEMANTIC_MIN_SCORE = 0.42;
 const SEMANTIC_AMBIGUOUS_GAP = 0.05;
 const MAX_SELECTOR_CANDIDATES = 3;
+const CAUSAL_LINK_RE = /\b(?:caused by|because of|due to|as a result of|resulting from|caused|causing|led to|leading to|resulted in|triggered)\b/gi;
+const CAUSE_FOLLOWS_LINK_RE = /^(?:caused by|because of|due to|as a result of|resulting from)$/i;
 
 const INCIDENTAL_LANDMARK_RE = /\b(?:near|opposite|beside|behind|next to|in front of)\s+(?:(?:the|a|an|our|local)\s+)?(?:bus (?:stop|stand|shelter)|(?:public )?park|(?:government )?(?:school|hospital)|ration shop|health cent(?:re|er)|water tank|tank)\b/gi;
 const NEGATED_HEALTHY_EN_RE = /\b(?:the\s+)?(?:bus\s+(?:stop|stand|shelter)|street\s*lights?|street\s*lamps?|road|footpath|drain(?:age)?|pipe(?:line)?|park|ration\s+shop|school|hospital)\s+(?:is|are|works?|working)\s+(?:all\s+)?(?:fine|good|ok|okay|normal|properly|working)\b(?:\s*[,;]?\s*(?:but|however|except)\b)?/gi;
@@ -86,6 +88,38 @@ function preprocessForRetrieval(description: string): { query: string; negationA
   });
   query = query.replace(INCIDENTAL_LANDMARK_RE, ' ');
   return { query: query.replace(/\s+/g, ' ').trim(), negationApplied };
+}
+
+function categoryMatchesSegment(
+  matches: Array<{ row: DatasetRow; evidence: string[] }>,
+  segment: string,
+): Set<string> {
+  const segmentWords = new Set(tokens(segment));
+  return new Set(matches.filter(match => match.evidence.some(evidence => {
+    const phraseWords = tokens(evidence);
+    return phraseWords.length > 0 && phraseWords.every(word => segmentWords.has(word));
+  })).map(match => match.row.category_id));
+}
+
+function findCausalRouting(
+  matches: Array<{ row: DatasetRow; evidence: string[] }>,
+  description: string,
+): { primaryCategoryId: string; secondaryCategoryIds: Set<string> } | undefined {
+  for (const link of description.matchAll(CAUSAL_LINK_RE)) {
+    const offset = link.index ?? 0;
+    const connector = link[0];
+    const causeFollowsLink = CAUSE_FOLLOWS_LINK_RE.test(connector);
+    const before = categoryMatchesSegment(matches, description.slice(0, offset));
+    const after = categoryMatchesSegment(matches, description.slice(offset + connector.length));
+    const causes = causeFollowsLink ? after : before;
+    const effects = causeFollowsLink ? before : after;
+    if (causes.size !== 1) continue;
+
+    const primaryCategoryId = [...causes][0];
+    const secondaryCategoryIds = new Set([...effects].filter(id => id !== primaryCategoryId));
+    if (secondaryCategoryIds.size > 0) return { primaryCategoryId, secondaryCategoryIds };
+  }
+  return undefined;
 }
 
 // One guide document per master row. Search terms are evidence, never routing metadata.
@@ -370,6 +404,7 @@ export async function retrieveCategoriesHybrid(
 
   // Detect multiple distinct services from phrase hits OR close top-2 semantic hits across different services.
   const correction = CORRECTION_RE.test(description);
+  const causalRouting = correction ? undefined : findCausalRouting(phraseMatches, description);
   const distinctPhraseServices = new Set(phraseMatches.map(hit => hit.row.category));
   const semanticMultiService = Boolean(
     semanticMatches.length >= 2
@@ -384,12 +419,14 @@ export async function retrieveCategoriesHybrid(
 
   // If a single phrase-matched service clearly matches and semantic only added a weaker secondary service,
   // keep the ranking focused unless both services actually appeared in the phrase evidence.
-  const multiIssueDetected = !correction && (
+  const multiIssueDetected = !correction && !causalRouting && (
     distinctPhraseServices.size > 1
     || (!phraseStrongSingleMatch && semanticMultiService)
   );
 
-  const narrowCandidates = (
+  const narrowCandidates = causalRouting
+    ? rankedAll.filter(candidate => candidate.row.category_id === causalRouting.primaryCategoryId)
+    : (
     phraseStrongSingleMatch
     && rankedAll.length > 1
     && distinctPhraseServices.size === 1
@@ -414,7 +451,13 @@ export async function retrieveCategoriesHybrid(
     ),
   }));
 
-  const secondaryIssues = multiIssueDetected
+  const secondaryIssues = causalRouting
+    ? rankedAll.filter(c => causalRouting.secondaryCategoryIds.has(c.row.category_id)).map(c => ({
+        categoryId: c.row.category_id,
+        category: c.row.category,
+        subcategory: c.row.subcategory,
+      }))
+    : multiIssueDetected
     ? labeled.slice(1).map(c => ({
         categoryId: c.row.category_id,
         category: c.row.category,

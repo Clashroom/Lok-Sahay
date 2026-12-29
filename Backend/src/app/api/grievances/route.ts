@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '../../../lib/db';
@@ -18,6 +19,8 @@ import {
   evaluateRoutingDecision,
   isProtectedCategoryRow,
 } from '@/lib/policyAgent';
+
+const TICKET_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
 const schema = z.object({
   description: z.string().trim().min(10).max(5000),
@@ -160,23 +163,21 @@ export async function POST(request: NextRequest) {
     }
 
     const save = () => prisma.$transaction(async tx => {
-      // Serialize quarterly ticket allocation.
+      // Serialize ticket allocation while checking that the generated ID is unused.
       await tx.$executeRaw`LOCK TABLE "grievances" IN SHARE ROW EXCLUSIVE MODE`;
       const submittedAt = new Date();
       const dueAt = calculateDueDate(submittedAt, decision.slaDays);
 
-      const yy = String(submittedAt.getFullYear()).slice(-2);
-      const quarter = (['A', 'B', 'C', 'D'] as const)[Math.floor(submittedAt.getMonth() / 3)];
-      const idPrefix = `GRV${yy}${quarter}`;
-      const latest = await tx.grievance.findFirst({
-        where: { id: { startsWith: idPrefix } },
-        orderBy: { id: 'desc' },
-        select: { id: true },
-      });
-      const lastSeq = latest && /^\d{5}$/.test(latest.id.slice(idPrefix.length))
-        ? Number.parseInt(latest.id.slice(idPrefix.length), 10)
-        : 0;
-      const ticketId = `${idPrefix}${String(lastSeq + 1).padStart(5, '0')}`;
+      const idPrefix = `GRV${String(submittedAt.getFullYear()).slice(-2)}`;
+      let ticketId: string;
+      do {
+        const suffix = Array.from({ length: 5 }, () => TICKET_ID_ALPHABET[randomInt(TICKET_ID_ALPHABET.length)]).join('');
+        ticketId = `${idPrefix}${suffix}`;
+      } while (await tx.grievance.findUnique({ where: { id: ticketId }, select: { id: true } }));
+      const citizen = phoneHash
+        ? await tx.citizen.findUnique({ where: { phoneHash }, select: { id: true } })
+        : null;
+      if (!protectedFiling && !citizen) throw new Error('Verified citizen record not found');
       const workflow = {
         screeningVersion: 1,
         policy_version: decision.policyVersion,
@@ -211,6 +212,7 @@ export async function POST(request: NextRequest) {
           identityHiding: decision.identityHiding,
           protectedFiling: decision.protectedFiling,
           submittedAt,
+          citizenId: citizen?.id ?? null,
           attachments: { create: attachments.map((file, index) => {
             const id = crypto.randomUUID();
             const suffix = file.name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? '';

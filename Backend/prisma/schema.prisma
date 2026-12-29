@@ -35,6 +35,7 @@ model Citizen {
   updatedAt   DateTime @updatedAt
 
   otpChallenges CitizenOtp[]
+  grievances    Grievance[]
 
   @@map("citizens")
 }
@@ -139,6 +140,8 @@ model Grievance {
   workflow           Json            @default("{}")
   trackingCodeHash   String?
   phoneHash           String?
+  citizenId           String?
+  citizen             Citizen?        @relation(fields: [citizenId], references: [id], onDelete: SetNull)
   complainantId      String?
   incidentId         String?
   aiSummary          String?
@@ -148,6 +151,7 @@ model Grievance {
   gateReason         String?
 
   @@index([phoneHash])
+  @@index([citizenId, submittedAt])
   @@map("grievances")
 }
 

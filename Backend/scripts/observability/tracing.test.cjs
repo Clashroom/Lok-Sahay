@@ -148,18 +148,19 @@ test('local AI observability', async t => {
     assert.equal(saved[0].attributes['agent.linked'], 1);
     assert.equal(saved[1].attributes['agent.matches'], 1);
   });
-  await t.test('real LangChain callbacks: seven generations, hierarchy, metrics, concurrent en/hi/mr', async () => {
+  await t.test('real LangChain callbacks: six generations, hierarchy, metrics, concurrent en/hi/mr', async () => {
     const results = await Promise.all(['en','hi','mr'].map((language, i) =>
       send({ ...body, language, text: body.text + [' pothole',' गड्ढा',' खड्डा'][i] }, marker + i)));
     for (const res of results) {
       assert.equal(res.status, 200);
       const { data } = await res.json();
-      assert.equal(data.reply, marker);
+      assert.match(data.reply, /new draft|नया मसौदा|नवीन मसुदा/i);
+      assert.doesNotMatch(data.reply, /existing complaint|old or new|\[ADDRESS\]|^\s*[{[]/i);
       assert.equal(data.description, 'A pothole needs repair ' + marker);
       assert.equal(data.categoryId, 'C001');
     }
     const all = await drain();
-    assert.equal(calls, 21);
+    assert.equal(calls, 18);
     const roots = all.filter(s => !s.parent);
     assert.equal(roots.length, 3);
     assert.equal(new Set(roots.map(r => r.attributes['session.id'])).size, 3);
@@ -173,14 +174,14 @@ test('local AI observability', async t => {
       assert.equal(root.attributes['input.mime_type'], 'text/plain');
       assert.equal(root.attributes['output.mime_type'], 'text/plain');
       assert.match(root.attributes['user.id'], /^[a-f0-9]{64}$/);
-      assert.equal(root.attributes['llm.invocation_count'], 7);
+      assert.equal(root.attributes['llm.invocation_count'], 6);
       const trace = all.filter(s => s.traceId === root.traceId);
-      assert.equal(trace.length, 21);
+      assert.equal(trace.length, 19);
       const models = trace.filter(s => s.name === 'qwen-generation');
-      assert.equal(models.length, 7);
+      assert.equal(models.length, 6);
       const parents = models.map(s => trace.find(p => p.spanId === s.parent)?.name);
       assert.deepEqual(parents, ['location-extraction','taluka-resolution','locality-resolution',
-        'locality-match-validation','description-generation','grounded-selection','response-generation']);
+        'locality-match-validation','description-generation','grounded-selection']);
       const intake = trace.find(s => s.name === 'intake-agent');
       const rag = trace.find(s => s.name === 'grievance-rag-agent');
       for (const agent of [intake, rag]) {
@@ -201,7 +202,7 @@ test('local AI observability', async t => {
         assert.equal(a['ollama.tokens_per_second'], 6);
         assert.equal(a['ollama.load_duration_ms'], 2);
         assert.equal(JSON.parse(a['llm.invocation_parameters']).temperature, 0);
-        assert.equal(JSON.parse(a['llm.invocation_parameters']).num_predict, a === models.at(-1).attributes ? 128 : 220);
+        assert.equal(JSON.parse(a['llm.invocation_parameters']).num_predict, 220);
         assert.equal(a['structured_output.success'], true);
       }
     }
@@ -256,8 +257,27 @@ test('local AI observability', async t => {
     assert(trace.filter(s => s.parent).every(s =>
       !('input.value' in s.attributes) && !('output.value' in s.attributes)));
   });
+  await t.test('chat retains earlier context across more than eight messages', async () => {
+    const locationContext = 'Pothole in Itwara Nanded near MK Hospital';
+    const history = [
+      { role: 'citizen', text: locationContext },
+      ...Array.from({ length: 11 }, (_, index) => ({
+        role: index % 2 === 0 ? 'assistant' : 'citizen',
+        text: `Follow-up turn ${index + 1}`,
+      })),
+    ];
+    const response = await send({ ...body, text: 'There is a pothole', history,
+      knownDetails: { description: locationContext, taluka: 'Nanded', locality: 'Itwara', landmark: 'MK Hospital' } });
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    assert.equal(data.taluka, 'Nanded');
+    assert.equal(data.locality, 'Itwara');
+    assert.equal(data.landmark, 'MK Hospital');
+    assert(modelInputs.some(input => input.includes(locationContext)));
+    await drain();
+  });
   await t.test('retrieval covers every master record and multilingual examples', async () => {
-    const { retrieveCategories } = require('@/lib/grievanceRag');
+    const { retrieveCategories, retrieveCategoriesHybrid } = require('@/lib/grievanceRag');
     const rows = await require('@/lib/datasets').readDataset('categories');
     for (const row of rows) {
       assert.equal((await retrieveCategories(row.subcategory))[0].row.category_id, row.category_id);
@@ -268,12 +288,30 @@ test('local AI observability', async t => {
     }
     assert.deepEqual(await retrieveCategories('C001 Nanded'), []);
     assert.deepEqual((await retrieveCategories('A pothole near the bus stop')).map(d => d.row.category_id), ['C001']);
+    const causal = await retrieveCategoriesHybrid(
+      'The water pipeline burst, causing road damage and the streetlight to fail',
+      { disableEmbeddings: true },
+    );
+    assert.equal(causal.multiIssueDetected, false);
+    assert.equal(causal.clarificationPrompt, null);
+    assert.deepEqual(causal.candidates.map(candidate => candidate.row.category_id), ['C003']);
+    assert.deepEqual(causal.secondaryIssues.map(issue => issue.categoryId).sort(), ['C001', 'C009']);
+    const unrelated = await retrieveCategoriesHybrid(
+      'The pipe burst and the streetlight is broken', { disableEmbeddings: true },
+    );
+    assert.equal(unrelated.multiIssueDetected, true);
+    const hazard = await retrieveCategoriesHybrid(
+      'The water pipeline burst and an exposed wire is sparking', { disableEmbeddings: true },
+    );
+    assert.equal(hazard.protectedBlocked, true);
   });
   await t.test('no guessing or stale category on missing evidence or abstention', async () => {
     for (mode of ['unknown', 'empty', 'ambiguous', 'abstain']) {
       const response = await send({ ...body, knownDetails: { categoryId: 'C001' } });
       const { data } = await response.json();
       assert.equal(data.categoryId, null);
+      assert.match(data.reply, /new (?:grievance )?draft/i);
+      assert.doesNotMatch(data.reply, /old or new|existing complaint|address|^\s*[{[]/i);
       const trace = await drain();
       assert.equal(trace.some(s => s.name === 'grounded-selection'), mode === 'abstain');
       assert.equal(trace.find(s => !s.parent).attributes['rag.outcome'],

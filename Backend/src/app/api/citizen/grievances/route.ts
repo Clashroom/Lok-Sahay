@@ -7,8 +7,17 @@ export async function GET(request: NextRequest) {
   if (!user) return failure('Sign in to view grievances', 401);
   if (user.role !== 'citizen' || !user.phone_hash) return failure('Citizen session required', 403);
   try {
+    const citizen = await prisma.citizen.findUnique({
+      where: { phoneHash: user.phone_hash }, select: { id: true },
+    });
     const rows = await prisma.grievance.findMany({
-      where: { phoneHash: user.phone_hash }, orderBy: { submittedAt: 'desc' },
+      where: {
+        OR: [
+          ...(citizen ? [{ citizenId: citizen.id }] : []),
+          { phoneHash: user.phone_hash, protectedFiling: false },
+        ],
+      },
+      orderBy: { submittedAt: 'desc' },
     });
     const grievances = await Promise.all(rows.map(row => caseView(row)));
     return NextResponse.json({ data: { grievances } });

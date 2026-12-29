@@ -29,7 +29,7 @@ import {
   TRACKER_STRINGS,
 } from '../components/tracker/trackerI18n';
 import { useApp, type Language } from '../context/AppContext';
-import { ENABLE_BACKEND_API } from '../config/siteConfig';
+import { API_BASE_URL, ENABLE_BACKEND_API } from '../config/siteConfig';
 import { LANDING_ROUTES } from '../config/landingConfig';
 import { CIVIC_EASE, CIVIC_SPRING } from '../lib/motion';
 import {
@@ -217,7 +217,7 @@ export default function CitizenDashboardPage() {
   const [reopenReason, setReopenReason] = useState('');
   const [ratingScore, setRatingScore] = useState<number>(8);
   const [ratingSavedId, setRatingSavedId] = useState<string | null>(null);
-  const [backendIds, setBackendIds] = useState<string[]>([]);
+  const [backendCases, setBackendCases] = useState<HistoryCaseRow[]>([]);
   const [backendSyncStatus, setBackendSyncStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [backendSyncRetry, setBackendSyncRetry] = useState(0);
   const [savedDrafts, setSavedDrafts] = useState<SavedIntakeDraft[]>(() => {
@@ -254,22 +254,29 @@ export default function CitizenDashboardPage() {
 
   useEffect(() => {
     if (!ENABLE_BACKEND_API || !session || session.role !== 'citizen') {
+      setBackendCases([]);
+      setBackendSyncStatus('idle');
       return;
     }
     let cancelled = false;
-    void fetch('/api/citizen/grievances', { credentials: 'same-origin' })
+    setBackendSyncStatus('loading');
+    setBackendCases([]);
+    void fetch(`${API_BASE_URL}/citizen/grievances`, { credentials: 'same-origin' })
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<{ data?: { grievances?: Array<{ id: string }> } }>;
+        return res.json() as Promise<{ data?: { grievances?: HistoryCaseRow[] } }>;
       })
       .then((payload) => {
         if (!cancelled) {
-          setBackendIds((payload?.data?.grievances ?? []).map((g) => g.id));
+          setBackendCases(payload?.data?.grievances ?? []);
           setBackendSyncStatus('success');
         }
       })
       .catch(() => {
-        if (!cancelled) setBackendSyncStatus('error');
+        if (!cancelled) {
+          setBackendCases([]);
+          setBackendSyncStatus('error');
+        }
       });
     return () => {
       cancelled = true;
@@ -285,6 +292,16 @@ export default function CitizenDashboardPage() {
     const seen = new Set<string>();
     const list: HistoryCaseRow[] = [];
 
+    // 1. Use server records as the source of truth for filed grievances.
+    for (const row of backendCases) {
+      const key = row.grievance_id.toUpperCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(row);
+      }
+    }
+
+    // 2. Include local submissions that have not synced to the backend.
     for (const row of all) {
       if (row.data_origin === 'CITIZEN_SESSION_SUBMISSION') {
         const grievanceId = row.grievance_id ?? (row as { id?: string }).id;
@@ -297,7 +314,8 @@ export default function CitizenDashboardPage() {
       }
     }
 
-    const linkedIds = [...(session?.ticket_ref ? [session.ticket_ref] : []), ...backendIds];
+    // 3. Include a local ticket referenced in the current session.
+    const linkedIds = session?.ticket_ref ? [session.ticket_ref] : [];
     for (const id of linkedIds) {
       if (typeof id !== 'string' || !id.trim()) continue;
       const key = id.toUpperCase();
@@ -320,7 +338,7 @@ export default function CitizenDashboardPage() {
     }
 
     return list;
-  }, [storeVersion, session, backendIds]);
+  }, [storeVersion, session, backendCases]);
 
   const kpis = useMemo(() => {
     let active = 0;

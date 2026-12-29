@@ -1,4 +1,4 @@
-﻿import { AIMessage, HumanMessage, SystemMessage } from '@langchain/core/messages';
+﻿import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { ChatOllama } from '@langchain/ollama';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -41,7 +41,7 @@ const chatRequestSchema = z.object({
   history: z.array(z.object({
     role: z.enum(['assistant', 'citizen']),
     text: z.string().max(800),
-  })).max(8).default([]),
+  })).max(32).default([]),
 });
 
 const MAX_PENDING_CHAT_REQUESTS = 32;
@@ -121,6 +121,7 @@ async function chat(request: Request, rawBody: unknown) {
 
   const { data } = parsed;
   language(data.language);
+    const languageName = { en: 'English', hi: 'Hindi', mr: 'Marathi' }[data.language];
   const known = data.knownDetails;
   const screening = await screenIntake([data.text, known.description ?? '', known.landmark ?? '',
     known.taluka ?? '', known.locality ?? '', ...data.history.map(turn => turn.text)],
@@ -184,7 +185,6 @@ async function chat(request: Request, rawBody: unknown) {
     directory.some(row => row.broad_location_taluka === item.taluka && row.broad_location_locality === item.locality));
   const modelName = process.env.CHAT_MODEL ?? 'qwen3.5:2b';
   const baseUrl = process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434';
-  const languageName = { en: 'English', hi: 'Hindi', mr: 'Marathi' }[data.language];
   const model = new ChatOllama({
     model: modelName,
     baseUrl,
@@ -204,22 +204,8 @@ async function chat(request: Request, rawBody: unknown) {
     action: z.enum(['unchanged', 'update']),
     description: z.string().trim().max(2000),
   });
-  const replyResponseSchema = z.object({
-    reply: z.string().trim().min(1).max(400),
-  });
-
   const locationExtractor = model.withStructuredOutput(locationMentionSchema);
   const intakeWriter = model.withStructuredOutput(intakeSchema);
-  const chatResponder = new ChatOllama({
-    model: modelName,
-    baseUrl,
-    temperature: 0,
-    numPredict: 128,
-    keepAlive: '10m',
-    think: false,
-    maxRetries: 0,
-  }).withStructuredOutput(replyResponseSchema);
-
   let signal: AbortSignal | undefined;
   try {
     const result = await withChatSlot(async () => {
@@ -386,48 +372,35 @@ async function chat(request: Request, rawBody: unknown) {
         model,
         signal,
       );
-      const categoryAndLocalityPresent = Boolean(effectiveCategory && currentLocality);
-      const missingDetails = [
-        !effectiveCategory && 'civic issue category',
-        !currentLocality && 'affected locality',
-      ].filter(Boolean);
-      const replyContext = [
-        `Draft status: ${categoryAndLocalityPresent ? 'ready for citizen review' : `missing ${missingDetails.join(' and ')}`}.`,
-        `Current complaint description: ${effectiveDescription || 'none'}`,
-        `Current category: ${effectiveCategory ? `${effectiveCategory.category} — ${effectiveCategory.subcategory}` : 'missing'}`,
-        `Current location: ${currentLocality ? `${currentTaluka}, ${currentLocality}` : `locality missing; taluka ${currentTaluka} is already selected`}`,
-        `Current landmark: ${currentLandmark || 'none'}`,
-      ].join('\n');
-      const replyMessages = [
-        new SystemMessage([
-          `You are Lok Sahay, the civic grievance assistant for Nanded district. Reply naturally in ${languageName}, unless the citizen clearly writes in another supported language.`,
-          'The draft is incomplete. Never say it is ready for review.',
-          effectiveCategory
-            ? `Ask only for the affected neighborhood/locality within ${currentTaluka}. Do not ask for the taluka again.`
-            : 'Ask one concise question to clarify the specific issue or service affected.',
-          'If the citizen greets you or asks how to use the service, answer that request briefly and invite them to describe a civic issue. If the issue is unclear, ask which service is affected, without suggesting a classification.',
-          'Never invent a category or locality, list all available locations, ask for house numbers/timing/severity, reveal internal IDs, or claim that a grievance has been submitted or resolved. Keep the reply to one or two short sentences.',
-        ].join('\n\n')),
-        ...history.map((turn) => turn.role === 'assistant'
-          ? new AIMessage(turn.text)
-          : new HumanMessage(turn.text)),
-        new HumanMessage(`${replyContext}\n\nLatest citizen message: ${text}`),
-      ];
-      const finalReply = retrieval.multiIssueDetected && retrieval.clarificationPrompt
-        ? retrieval.clarificationPrompt
-        : categoryAndLocalityPresent && effectiveCategory && currentLocality
-        ? (await structured('response-generation', chatResponder,
-          [
-            new SystemMessage([
-              `You are Lok Sahay, the civic grievance assistant. Reply in ${languageName}.`,
-              `A draft for a Nanded civic grievance is complete and ready for review. Category: ${effectiveCategory.category} — ${effectiveCategory.subcategory}. Locality: ${currentTaluka}, ${currentLocality}.`,
-              'Write one short declarative sentence that says the draft is ready for review. Do not ask a question, ask for confirmation, or request any more details.',
-            ].join('\n\n')),
-            new HumanMessage('Write the final chat response.'),
-          ],
-          { signal },
-        )).reply
-        : (await structured('response-generation', chatResponder, replyMessages, { signal })).reply;
+      const finalReply = retrieval.multiIssueDetected
+        ? {
+            en: 'This new draft mentions more than one unrelated issue. Which issue should this draft focus on?',
+            hi: 'इस नए मसौदे में एक से अधिक अलग-अलग समस्याएँ हैं। यह मसौदा किस समस्या पर केंद्रित होना चाहिए?',
+            mr: 'या नवीन मसुद्यात एकापेक्षा जास्त वेगवेगळ्या समस्या आहेत. हा मसुदा कोणत्या समस्येवर केंद्रित असावा?',
+          }[data.language]
+        : !effectiveDescription
+        ? {
+            en: 'I can help start a new grievance draft. Please describe the civic issue and the affected area.',
+            hi: 'मैं नई शिकायत का मसौदा शुरू करने में मदद कर सकता हूँ। कृपया नागरिक समस्या और प्रभावित क्षेत्र बताएँ।',
+            mr: 'मी नवीन तक्रारीचा मसुदा सुरू करण्यात मदत करू शकतो. कृपया नागरी समस्या आणि प्रभावित क्षेत्र सांगा.',
+          }[data.language]
+        : !effectiveCategory
+        ? {
+            en: 'I have started a new draft, but could not identify the main service. Please clarify the main cause of the incident.',
+            hi: 'मैंने नया मसौदा शुरू किया है, लेकिन मुख्य सेवा की पहचान नहीं हो सकी। कृपया घटना का मुख्य कारण स्पष्ट करें।',
+            mr: 'मी नवीन मसुदा सुरू केला आहे, पण मुख्य सेवेची ओळख पटली नाही. कृपया घटनेचे मुख्य कारण स्पष्ट करा.',
+          }[data.language]
+        : !currentLocality
+        ? {
+            en: 'I have started a new draft. Which neighborhood or locality is affected? Please do not include a house number or full address.',
+            hi: 'मैंने नया मसौदा शुरू किया है। कौन-सा मोहल्ला या क्षेत्र प्रभावित है? कृपया घर का नंबर या पूरा पता न दें।',
+            mr: 'मी नवीन मसुदा सुरू केला आहे. कोणता परिसर किंवा वस्ती प्रभावित आहे? कृपया घर क्रमांक किंवा पूर्ण पत्ता देऊ नका.',
+          }[data.language]
+        : {
+            en: `Your new draft for ${effectiveCategory.subcategory} in ${currentLocality}, ${currentTaluka} is ready to review below.`,
+            hi: `${currentTaluka} के ${currentLocality} में ${effectiveCategory.subcategory} के लिए आपका नया मसौदा नीचे समीक्षा के लिए तैयार है।`,
+            mr: `${currentTaluka} मधील ${currentLocality} येथील ${effectiveCategory.subcategory} साठीचा तुमचा नवीन मसुदा खाली तपासण्यासाठी तयार आहे.`,
+          }[data.language];
 
       recordDraftStatus(Boolean(effectiveCategory), Boolean(currentLocality));
       return {

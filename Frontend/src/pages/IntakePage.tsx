@@ -777,7 +777,7 @@ export default function IntakePage() {
               landmark: state.landmark || undefined,
               description: maskPiiInText(state.description).maskedText,
             },
-            history: state.chatMessages.slice(-8).map((message) => ({
+            history: state.chatMessages.slice(-32).map((message) => ({
               role: message.sender,
               text: message.text,
             })),
@@ -829,7 +829,15 @@ export default function IntakePage() {
           landmark: payload.data.landmark ?? '',
         });
 
-        replyText = payload.data.reply;
+        const assistantReply = payload.data.reply.trim();
+        replyText = assistantReply.startsWith('{') || assistantReply.startsWith('[')
+          || /(?:^|\s)\{\s*"(?:type|message|error)"\s*:/i.test(assistantReply)
+          ? {
+              en: 'Your new draft is being prepared. Please review the details below.',
+              hi: 'आपका नया मसौदा तैयार किया जा रहा है। कृपया नीचे दिए गए विवरण देखें।',
+              mr: 'तुमचा नवीन मसुदा तयार होत आहे. कृपया खालील तपशील तपासा.',
+            }[detectedLang]
+          : assistantReply;
         if (payload.data.protectedFiling) setAnonymous(true);
         if (payload.data.safetyFlagged || payload.data.requiresHumanReview) {
           setChatSafetyFlagged(true);
