@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import ts from 'typescript';
 
-const base = 'http://127.0.0.1:3001/api/';
+const base = 'http://10.70.3.121:3001/api/';
 const rate = 50;
 const maxPending = 50;
 const root = fileURLToPath(new URL('../src/app/api/', import.meta.url));
