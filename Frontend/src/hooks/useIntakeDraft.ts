@@ -14,7 +14,8 @@ import {
   type UrgencyLevel,
 } from '../services/grievanceStore';
 import { getSession } from '../services/authSession';
-import type { CategoryMasterRow, PriorityLevel } from '../types/domain';
+import type { PolicyAnswers } from '../components/shared/PolicyQuestions';
+import type { CategoryMasterRow, PolicyQuestion, PriorityLevel } from '../types/domain';
 
 export type IntakeMode = 'chat' | 'form';
 
@@ -23,7 +24,6 @@ export interface IntakeChatMessage {
   sender: 'assistant' | 'citizen';
   text: string;
   hadPiiMasked?: boolean;
-  policyExchange?: boolean;
   timestamp: string;
   detectedLang?: Language;
 }
@@ -36,6 +36,10 @@ export interface IntakeDraftState {
   landmark: string;
   categoryId: string;
   priority: PriorityLevel;
+  answers: PolicyAnswers;
+  skippedFields: string[];
+  askedCounts: Record<string, number>;
+  lastAskedField: string | null;
   anonymous: boolean;
   attachmentNames: string[];
   contactPhone: string;
@@ -57,6 +61,7 @@ export interface SavedIntakeDraft {
   locality: string;
   landmark: string;
   description: string;
+  answers?: PolicyAnswers;
 }
 
 const V2_DRAFT_STORAGE_KEY = 'loksahay_intake_draft_v2';
@@ -121,6 +126,7 @@ export function saveUserDraftEntry(
     locality: entry.locality,
     landmark: entry.landmark,
     description: entry.description,
+    ...(entry.answers && Object.keys(entry.answers).length > 0 ? { answers: entry.answers } : {}),
   };
 
   // Deduplicate exact same id or identical (categoryId + description + locality) so repeated clicks update in place.
@@ -168,6 +174,7 @@ export function activateSavedUserDraft(draft: SavedIntakeDraft, userId: string):
       locality: draft.locality,
       landmark: draft.landmark,
       description: draft.description,
+      answers: draft.answers ?? {},
     };
     localStorage.setItem(getUserActiveDraftKey(userId), JSON.stringify(payload));
     return true;
@@ -233,6 +240,38 @@ export function maskPiiInText(raw: string): { maskedText: string; hadPii: boolea
   return { maskedText, hadPii: maskedText !== raw };
 }
 
+function isAnswerValidForQuestion(question: PolicyQuestion, value: unknown): boolean {
+  switch (question.type) {
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'text':
+      return typeof value === 'string' && value.trim().length > 0;
+    case 'enum':
+      return typeof value === 'string' && question.constraint.split('|').includes(value);
+    case 'integer': {
+      const [min, max] = question.constraint.split('..').map(Number);
+      return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+    }
+    default:
+      return false;
+  }
+}
+
+export function pruneAnswersForQuestions(
+  answers: PolicyAnswers,
+  questions?: PolicyQuestion[],
+): PolicyAnswers {
+  if (!questions?.length) return {};
+  const next: PolicyAnswers = {};
+  for (const q of questions) {
+    if (q.field_id === 'landmark') continue;
+    if (Object.hasOwn(answers, q.field_id) && isAnswerValidForQuestion(q, answers[q.field_id])) {
+      next[q.field_id] = answers[q.field_id];
+    }
+  }
+  return next;
+}
+
 function buildDefaultState(initialLang: Language): IntakeDraftState {
   return {
     mode: 'chat',
@@ -242,6 +281,10 @@ function buildDefaultState(initialLang: Language): IntakeDraftState {
     landmark: '',
     categoryId: '',
     priority: 'MEDIUM',
+    answers: {},
+    skippedFields: [],
+    askedCounts: {},
+    lastAskedField: null,
     anonymous: false,
     attachmentNames: [],
     contactPhone: '',
@@ -285,6 +328,10 @@ function readInitialDraft(initialLang: Language, userId?: string | null): { stat
             otpVerified: false, contactPhone: '',
             mode: parsed.mode === 'form' ? 'form' : 'chat',
             taluka: parsed.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
+            answers: parsed.answers && typeof parsed.answers === 'object' && !Array.isArray(parsed.answers) ? parsed.answers : {},
+            skippedFields: Array.isArray(parsed.skippedFields) ? parsed.skippedFields : [],
+            askedCounts: parsed.askedCounts && typeof parsed.askedCounts === 'object' ? parsed.askedCounts : {},
+            lastAskedField: typeof parsed.lastAskedField === 'string' ? parsed.lastAskedField : null,
             attachmentNames: Array.isArray(parsed.attachmentNames) ? parsed.attachmentNames : [],
             chatMessages: Array.isArray(parsed.chatMessages) ? parsed.chatMessages : [],
             isConfirmed: false,
@@ -309,24 +356,46 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
   );
 
   const [state, setState] = useState<IntakeDraftState>(initialState);
+  const policyVersionRef = useRef(categories[0]?.policy_version);
+  useEffect(() => {
+    policyVersionRef.current = categories[0]?.policy_version;
+  }, [categories]);
+
+  const refreshCategories = useCallback(async () => {
+    if (!ENABLE_BACKEND_API) return;
+    try {
+      const rows = await api<CategoryMasterRow[]>('categories?taluka=' +
+        encodeURIComponent(state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA));
+      const wasV1 = policyVersionRef.current === 'V1';
+      setState(prev => {
+        const nextCategoryId = wasV1 && rows[0]?.policy_version !== 'V1' && /^C03[123]$/.test(prev.categoryId)
+          ? 'P' + prev.categoryId.slice(1)
+          : prev.categoryId;
+        const matchedRow = rows.find(r => r.category_id === nextCategoryId);
+        const pruned = matchedRow ? pruneAnswersForQuestions(prev.answers, matchedRow.questions) : prev.answers;
+        if (nextCategoryId === prev.categoryId && JSON.stringify(pruned) === JSON.stringify(prev.answers)) {
+          return prev;
+        }
+        return { ...prev, categoryId: nextCategoryId, answers: pruned };
+      });
+      setCategories(current => current[0]?.policy_version === rows[0]?.policy_version &&
+        JSON.stringify(current) === JSON.stringify(rows) ? current : rows);
+    } catch {
+      /* Stale submissions are rejected on the server. */
+    }
+  }, [state.taluka]);
+
   useEffect(() => {
     if (!ENABLE_BACKEND_API) return;
     let active = true;
-    const refresh = () => api<CategoryMasterRow[]>('categories?taluka=' +
-      encodeURIComponent(state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA)).then(rows => {
-        if (!active) return;
-        if (categories[0]?.policy_version === 'V1' && rows[0]?.policy_version !== 'V1') {
-          setState(prev => /^C03[123]$/.test(prev.categoryId)
-            ? { ...prev, categoryId: 'P' + prev.categoryId.slice(1) } : prev);
-        }
-        setCategories(current => current[0]?.policy_version === rows[0]?.policy_version &&
-          JSON.stringify(current) === JSON.stringify(rows) ? current : rows);
-      }).catch(() => { /* Stale submissions are rejected on the server. */ });
-    void refresh();
+    const refresh = () => {
+      if (active) void refreshCategories();
+    };
+    refresh();
     const timer = window.setInterval(refresh, 10000);
     window.addEventListener('focus', refresh);
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [state.taluka, categories[0]?.policy_version]);
+  }, [refreshCategories]);
   const [draftRestored, setDraftRestored] = useState(initialRestored);
   const [showDraftSavedToast, setShowDraftSavedToast] = useState(false);
   const [draftSaveFailed, setDraftSaveFailed] = useState(false);
@@ -388,12 +457,30 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
 
   const selectCategory = useCallback((categoryId: string) => {
     const cat = categories.find(c => c.category_id === categoryId);
+    setState((prev) => {
+      const categoryChanged = categoryId !== prev.categoryId;
+      const validIds = new Set((cat?.questions ?? []).map(q => q.field_id));
+      return {
+        ...prev,
+        categoryId,
+        priority: cat ? cat.default_priority : prev.priority,
+        answers: cat ? pruneAnswersForQuestions(prev.answers, cat.questions) : {},
+        ...(categoryChanged ? {
+          lastAskedField: null,
+          skippedFields: prev.skippedFields.filter(id =>
+            ['description', 'category', 'taluka', 'locality', 'landmark'].includes(id) || !validIds.has(id),
+          ),
+        } : {}),
+      };
+    });
+  }, [categories]);
+
+  const setAnswers = useCallback((answers: PolicyAnswers | ((prev: PolicyAnswers) => PolicyAnswers)) => {
     setState((prev) => ({
       ...prev,
-      categoryId,
-      priority: cat ? cat.default_priority : prev.priority,
+      answers: typeof answers === 'function' ? answers(prev.answers) : answers,
     }));
-  }, [categories]);
+  }, []);
 
   const setPriority = useCallback((priority: PriorityLevel) => {
     setState((prev) => ({ ...prev, priority }));
@@ -485,6 +572,10 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
           return;
         }
         if (safe?.unavailable) throw new Error('Privacy screening unavailable');
+        const safeAnswers: PolicyAnswers = {};
+        for (const [k, v] of Object.entries(state.answers)) {
+          safeAnswers[k] = typeof v === 'string' ? maskPiiInText(v).maskedText : v;
+        }
         // No identities, file names, raw conversation history or verification state on disk.
         const sanitized = {
           mode: state.mode, categoryId: state.categoryId, priority: state.priority,
@@ -493,6 +584,7 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
           locality: safe?.locality ?? localSafe.locality,
           landmark: safe?.landmark ?? localSafe.landmark,
           description: safe?.description ?? localSafe.description,
+          answers: safeAnswers,
         };
         try {
           localStorage.setItem(getUserActiveDraftKey(userId), JSON.stringify(sanitized));
@@ -572,6 +664,7 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
     setLocality,
     setLandmark,
     selectCategory,
+    setAnswers,
     setPriority,
     setAnonymous,
     setAttachmentNames,
@@ -580,6 +673,7 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
     setIsConfirmed,
     setDetectedLanguage,
     setChatMessages,
+    refreshCategories,
     patchDraft,
     persistDraftNow,
     clearPersistedDraft,

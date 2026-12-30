@@ -16,6 +16,9 @@ export async function register() {
       const { pairChat } = await import('./lib/whatsapp');
       void startBaileys(pairChat).catch(() => console.warn('[WhatsApp] Sender unavailable. Check local session storage.'));
     }
+    if (process.env.NEXT_PHASE !== 'phase-production-build' && process.env.DATABASE_URL) {
+      void import('./lib/presidio').then(m => m.checkPresidioHealth?.()).catch(() => {});
+    }
     if (process.env.NEXT_PHASE !== 'phase-production-build' && process.env.ASR_PRELOAD !== 'false') {
       try {
         const { getIndicTranscribeEngine } = await import('./lib/asr/engine');

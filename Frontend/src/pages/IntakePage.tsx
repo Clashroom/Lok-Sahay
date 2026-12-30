@@ -1,4 +1,4 @@
-import PolicyQuestions, { type PolicyAnswers } from '../components/shared/PolicyQuestions';
+import PolicyQuestions from '../components/shared/PolicyQuestions';
 import { api, ApiError } from '../services/api';
 import { filingCopy } from '../config/filingCopy';
 import {
@@ -75,26 +75,8 @@ import {
   type GrievanceRecord,
   type UrgencyLevel,
 } from '../services/grievanceStore';
-import type { CategoryMasterRow, PolicyQuestion } from '../types/domain';
+import type { CategoryMasterRow, PolicyQuestion, PriorityLevel } from '../types/domain';
 
-function policyReply(question: PolicyQuestion, raw: string) {
-  const value = raw.trim();
-  switch (question.type) {
-    case 'enum': return question.constraint.split('|').find(choice => choice.toLowerCase() === value.toLowerCase());
-    case 'boolean':
-      if (/^(yes|true|हाँ|हां|हो)$/i.test(value)) return true;
-      if (/^(no|false|नहीं|नाही)$/i.test(value)) return false;
-      return undefined;
-    case 'integer': {
-      const [min, max] = question.constraint.split('..').map(Number);
-      const n = Number(value);
-      return /^\d+$/.test(value) && Number.isInteger(n) && n >= min && n <= max ? n : undefined;
-    }
-    case 'text':
-      if (question.field_id === 'landmark' && /\[|\]/.test(value)) return undefined;
-      return value && value.length <= (question.field_id === 'landmark' ? 160 : 300) ? value : undefined;
-  }
-}
 import { getSession, subscribeSession, loginAsCitizen, requestOtp, verifyOtp } from '../services/authSession';
 
 interface StepErrors {
@@ -231,6 +213,7 @@ export default function IntakePage() {
     setLocality,
     setLandmark,
     selectCategory,
+    setAnswers,
     setPriority,
     setAnonymous,
     setAttachmentNames,
@@ -239,6 +222,7 @@ export default function IntakePage() {
     setIsConfirmed,
     setDetectedLanguage,
     setChatMessages,
+    refreshCategories,
     patchDraft,
     persistDraftNow,
     clearPersistedDraft,
@@ -246,29 +230,14 @@ export default function IntakePage() {
     resetAll,
     applySampleScenario,
   } = useIntakeDraft(language, session?.user_id);
-  const [answers, setAnswers] = useState<PolicyAnswers>({});
-  useEffect(() => { setAnswers({}); }, [state.categoryId]);
-  const [pausedPolicyCategory, setPausedPolicyCategory] = useState<string | null>(null);
-  const [policyError, setPolicyError] = useState('');
-  const [deferredLandmark, setDeferredLandmark] = useState(false);
-  useEffect(() => { setDeferredLandmark(false); }, [state.categoryId, state.locality]);
-  useEffect(() => { setPolicyError(''); }, [state.categoryId]);
-  const landmarkQuestion: PolicyQuestion = {
-    field_id: 'landmark', type: 'text', constraint: '',
-    prompt: {
-      en: 'What public landmark is closest to the issue, such as a hospital or bus stop? Please leave out your home address.',
-      hi: 'समस्या वाली जगह के सबसे पास कौन-सा अस्पताल, बस स्टॉप या अन्य सार्वजनिक स्थल है? अपने घर का पता न दें।',
-      mr: 'समस्येच्या ठिकाणाजवळ कोणते रुग्णालय, बस थांबा किंवा इतर सार्वजनिक ठिकाण आहे? घरचा पत्ता देऊ नका.',
-    }[state.detectedLanguage || language],
-  };
-  const pendingQuestion = selectedCategory && pausedPolicyCategory !== state.categoryId && state.description.trim() && state.locality &&
-    state.chatMessages.some(message => message.sender === 'assistant')
-    ? [landmarkQuestion, ...(selectedCategory?.questions ?? []).filter(q => q.field_id !== 'landmark')].find(q =>
-      !(q.field_id === 'landmark' && deferredLandmark) &&
-      policyReply(q, String(q.field_id === 'landmark' ? state.landmark : answers[q.field_id] ?? '')) === undefined)
-    : undefined;
-  const policyChoices = pendingQuestion?.type === 'enum' ? pendingQuestion.constraint.split('|')
-    : pendingQuestion?.type === 'boolean' ? ['Yes', 'No'] : [];
+  const [chatNextQuestion, setChatNextQuestion] = useState<PolicyQuestion | null>(null);
+  const [chatSuggestedCategories, setChatSuggestedCategories] = useState<
+    Array<{ id: string; category: string; subcategory: string; department: string }>
+  >([]);
+  useEffect(() => {
+    setChatNextQuestion(null);
+    if (state.categoryId) setChatSuggestedCategories([]);
+  }, [state.categoryId]);
   const chatLocalityOptions = useMemo(() => {
     return talukas
       .flatMap((taluka) =>
@@ -512,8 +481,8 @@ export default function IntakePage() {
     resetAll(true);
     setCurrentStep(1);
     setFormInputMode('type');
-    setPausedPolicyCategory(null);
-    setPolicyError('');
+    setChatNextQuestion(null);
+    setChatSuggestedCategories([]);
     setChatInput('');
     setChatThinking(false);
     setChatFallbackVisible(false);
@@ -812,25 +781,6 @@ export default function IntakePage() {
 
     const nextTaluka = state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA;
 
-    if (pendingQuestion) {
-      const value = policyReply(pendingQuestion, maskedText);
-      if (value === undefined) {
-        setPolicyError(policyChoices.length ? 'Choose one of the listed answers.'
-          : pendingQuestion.type === 'integer' ? 'Enter a whole number within the indicated range.'
-          : 'Enter a short public landmark or description.');
-        return;
-      }
-      if (pendingQuestion.field_id === 'landmark') setLandmark(String(value));
-      else setAnswers(prev => ({ ...prev, [pendingQuestion.field_id]: value }));
-      setChatMessages(prev => [...prev,
-        { ...citizenMsg, id: 'q-' + citizenMsg.id, sender: 'assistant', text: pendingQuestion.prompt, policyExchange: true },
-        { ...citizenMsg, policyExchange: true },
-      ]);
-      setPolicyError('');
-      setChatInput('');
-      return;
-    }
-
     patchDraft({
       detectedLanguage: detectedLang,
       chatMessages: [...state.chatMessages, citizenMsg],
@@ -875,8 +825,13 @@ export default function IntakePage() {
               locality: state.locality || undefined,
               landmark: state.landmark || undefined,
               description: maskPiiInText(state.description).maskedText,
+              priority: state.priority,
+              answers: state.answers,
+              skippedFields: state.skippedFields,
+              askedCounts: state.askedCounts,
+              lastAskedField: state.lastAskedField ?? undefined,
             },
-            history: state.chatMessages.filter(message => !message.policyExchange).slice(-32).map((message) => ({
+            history: state.chatMessages.slice(-32).map((message) => ({
               role: message.sender,
               text: message.text.slice(0, 800),
             })),
@@ -895,6 +850,14 @@ export default function IntakePage() {
             taluka?: string;
             locality?: string | null;
             landmark?: string | null;
+            priority?: PriorityLevel;
+            answers?: Record<string, string | number | boolean>;
+            skippedFields?: string[];
+            askedCounts?: Record<string, number>;
+            lastAskedField?: string | null;
+            nextQuestion?: PolicyQuestion | null;
+            suggestedCategories?: Array<{ id: string; category: string; subcategory: string; department: string }>;
+            policyVersion?: string;
           };
           error?: {
             code?: string;
@@ -916,22 +879,36 @@ export default function IntakePage() {
           ? categories.find((category) => category.category_id === categoryId)
           : undefined;
         if (categoryId && !aiCategory) {
+          await refreshCategories();
           throw new Error('Chat model selected an unknown category.');
+        }
+
+        if (payload.data.policyVersion && payload.data.policyVersion !== categories[0]?.policy_version) {
+          void refreshCategories();
         }
 
         patchDraft({
           description: payload.data.description ?? state.description,
           categoryId,
-          priority: categoryId !== state.categoryId && aiCategory
-            ? aiCategory.default_priority
-            : state.priority,
+          priority: payload.data.priority ?? (
+            categoryId !== state.categoryId && aiCategory
+              ? aiCategory.default_priority
+              : state.priority
+          ),
           taluka: payload.data.taluka ?? nextTaluka,
           locality: payload.data.locality ?? '',
           landmark: payload.data.landmark ?? '',
+          answers: payload.data.answers ?? state.answers,
+          skippedFields: payload.data.skippedFields ?? state.skippedFields,
+          askedCounts: payload.data.askedCounts ?? state.askedCounts,
+          lastAskedField: payload.data.lastAskedField ?? null,
         });
+        setChatNextQuestion(payload.data.nextQuestion ?? null);
+        setChatSuggestedCategories(
+          categoryId ? [] : (payload.data.suggestedCategories ?? []),
+        );
 
         const assistantReply = payload.data.reply.trim();
-        setPausedPolicyCategory(payload.data.multiIssueDetected || payload.data.manualOnly ? categoryId : null);
         replyText = assistantReply.startsWith('{') || assistantReply.startsWith('[')
           || /(?:^|\s)\{\s*"(?:type|message|error)"\s*:/i.test(assistantReply)
           ? {
@@ -1309,7 +1286,7 @@ export default function IntakePage() {
         }
         form.append('details', JSON.stringify({
           description: state.description, categoryId: state.categoryId, taluka: district,
-          answers, policyVersion: selectedCategory?.policy_version,
+          answers: state.answers, policyVersion: selectedCategory?.policy_version,
           locality: state.locality, landmark: state.landmark, priority: state.priority,
           language: state.detectedLanguage || language, protectedFiling: isProtected,
         }));
@@ -2051,7 +2028,7 @@ export default function IntakePage() {
 
             <p className="text-xs text-slate-600">{selectedCategory.policy_version} · {selectedCategory.policy_note} · {selectedCategory.sla_days} days</p>
             <PolicyQuestions questions={selectedCategory.questions?.filter(q => q.field_id !== 'landmark') ?? []}
-              answers={answers} onChange={setAnswers} />
+              answers={state.answers} onChange={setAnswers} />
             {!!selectedCategory.questions?.length && <p className="text-xs text-slate-600">
               You can file now and provide missing details in the tracker. Review starts immediately.
             </p>}
@@ -2513,28 +2490,48 @@ export default function IntakePage() {
                       )}
                     </AnimatePresence>
 
-                    {/* Quick-reply chips for missing locality / urgency / jump to draft */}
-                    {!chatThinking && pendingQuestion && (
-                      <div aria-live="polite" className="space-y-2 rounded-xl border border-slate-300 bg-white p-4 text-sm">
-                        <p className="font-semibold">{pendingQuestion.prompt}
-                          {pendingQuestion.type === 'integer' && ' (' + pendingQuestion.constraint + ')'}</p>
-                        <div className="flex flex-wrap gap-2">
-                          {policyChoices.map(choice => <button type="button" key={choice}
-                            className="rounded-full border border-slate-300 px-3 py-2"
-                            onClick={() => sendChatTurn(choice)}>{choice}</button>)}
-                          <button type="button" className="px-2 underline"
-                            onClick={() => {
-                              if (pendingQuestion.field_id === 'landmark') setDeferredLandmark(true);
-                              else setPausedPolicyCategory(state.categoryId);
-                              setPolicyError('');
-                            }}>Answer later</button>
-                        </div>
-                        {policyError && <p role="alert">{policyError}</p>}
-                      </div>
-                    )}
-                    {!chatThinking && !pendingQuestion && (
+                    {/* Context-aware quick-reply chips for current question / locality / skip / jump to draft */}
+                    {!chatThinking && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {!state.locality &&
+                        {chatNextQuestion && (chatNextQuestion.type === 'boolean' || chatNextQuestion.type === 'enum') && (
+                          (chatNextQuestion.type === 'boolean'
+                            ? [
+                                { label: language === 'hi' ? 'हाँ' : language === 'mr' ? 'होय' : 'Yes', value: language === 'hi' ? 'हाँ' : language === 'mr' ? 'होय' : 'Yes' },
+                                { label: language === 'hi' ? 'नहीं' : language === 'mr' ? 'नाही' : 'No', value: language === 'hi' ? 'नहीं' : language === 'mr' ? 'नाही' : 'No' },
+                              ]
+                            : chatNextQuestion.constraint.split('|').filter(Boolean).map((choice) => ({
+                                label: choice,
+                                value: choice,
+                              }))
+                          ).map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => sendChatTurn(opt.value)}
+                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
+                            >
+                              {opt.label}
+                            </button>
+                          ))
+                        )}
+
+                        {!chatNextQuestion && !state.categoryId && chatSuggestedCategories.length > 0 &&
+                          chatSuggestedCategories.map((cat) => (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => {
+                                selectCategory(cat.id);
+                                setStepErrors((errs) => ({ ...errs, category: undefined }));
+                                sendChatTurn(`${cat.subcategory} (${cat.id})`);
+                              }}
+                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
+                            >
+                              {cat.subcategory} ({cat.id})
+                            </button>
+                          ))}
+
+                        {!chatNextQuestion && !state.locality && !state.skippedFields.includes('locality') && state.lastAskedField !== 'category' &&
                           quickChatLocalities.map((loc) => (
                             <button
                               key={loc}
@@ -2544,13 +2541,37 @@ export default function IntakePage() {
                                 setStepErrors((errs) => ({ ...errs, locality: undefined }));
                                 sendChatTurn(`${state.taluka} — ${loc}`);
                               }}
-                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors"
+                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
                             >
                               {loc}
                             </button>
                           ))}
 
-                        {state.locality &&
+                        {state.lastAskedField && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sendChatTurn(
+                                language === 'hi'
+                                  ? 'मुझे नहीं पता, कृपया छोड़ें'
+                                  : language === 'mr'
+                                    ? 'मला माहित नाही, कृपया सोडा'
+                                    : "I don't know, skip this",
+                              )
+                            }
+                            className="min-h-[44px] px-3.5 py-2 rounded-full bg-slate-100 border border-slate-300 hover:border-slate-500 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                          >
+                            {language === 'hi'
+                              ? 'नहीं पता / छोड़ें'
+                              : language === 'mr'
+                                ? 'माहित नाही / सोडा'
+                                : "I don't know / Skip"}
+                          </button>
+                        )}
+
+                        {!chatNextQuestion &&
+                          !state.lastAskedField &&
+                          state.locality &&
                           state.chatMessages.length > 0 &&
                           state.chatMessages.length < 4 &&
                           p2.chatQuickUrgencyChips.map((chip) => (
@@ -2561,7 +2582,7 @@ export default function IntakePage() {
                                 setPriority(chip.priority);
                                 sendChatTurn(chip.text);
                               }}
-                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#C2410C] text-xs font-semibold text-slate-800 transition-colors"
+                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#C2410C] text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
                             >
                               {chip.label}
                             </button>
@@ -2576,7 +2597,7 @@ export default function IntakePage() {
                                 block: 'start',
                               });
                             }}
-                            className="min-h-[44px] px-4 py-2 rounded-full bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold shadow-2xs transition-colors"
+                            className="min-h-[44px] px-4 py-2 rounded-full bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold shadow-2xs transition-colors cursor-pointer"
                           >
                             {p2.viewSuggestedDraftBtn}
                           </button>
@@ -2619,7 +2640,7 @@ export default function IntakePage() {
                         type="text"
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
-                        placeholder={pendingQuestion?.prompt ?? p2.chatPlaceholder}
+                        placeholder={chatNextQuestion?.prompt ?? p2.chatPlaceholder}
                         className="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 sm:px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
                       />
                       <button
@@ -3706,6 +3727,15 @@ export default function IntakePage() {
         urgencyLabel={urgencyInfo.label}
         contactPhone={identifier}
         otpVerified={verified}
+        policySummaryItems={(selectedCategory?.questions ?? [])
+          .filter((q) => q.field_id !== 'landmark' && Object.hasOwn(state.answers, q.field_id))
+          .map((q) => {
+            const raw = state.answers[q.field_id];
+            const formatted = typeof raw === 'boolean'
+              ? (raw ? (language === 'hi' ? 'हाँ' : language === 'mr' ? 'होय' : 'Yes') : (language === 'hi' ? 'नहीं' : language === 'mr' ? 'नाही' : 'No'))
+              : String(raw);
+            return { id: q.field_id, prompt: q.prompt, answer: formatted };
+          })}
       />
 
       {/* ========================================================

@@ -110,7 +110,7 @@ export async function categoryRows(snapshot: Snapshot) {
   return [...snapshot.categories, ...extensions.map(r => ({ ...r, category_id: 'P' + r.category_id.slice(1) } as Row))];
 }
 
-function valid(field: Row, value: unknown) {
+export function isFieldAnswerValid(field: Row, value: unknown) {
   switch (field.type) {
     case 'boolean': return typeof value === 'boolean';
     case 'text': return typeof value === 'string' && !!value.trim();
@@ -129,9 +129,11 @@ export function evaluatePolicy(s: Snapshot, c: Row, taluka: string, submitted: D
   const dept = s.departments.find(d => d.department_id === departmentId)!;
   const slaDays = Number(rule?.sla_days ?? c.sla_days);
   const protect = c.sensitive === 'True' || c.identity_hiding === 'True';
-  const questions = c.required_fields ? c.required_fields.split('|').map(id => s.fields.find(f => f.field_id === id)!) : [];
+  const questions = c.required_fields
+    ? c.required_fields.split('|').map(id => s.fields.find(f => f.field_id === id)).filter((f): f is Row => Boolean(f))
+    : [];
   const missing = questions.filter(f => !Object.hasOwn(answers, f.field_id)).map(f => f.field_id);
-  const invalid = questions.filter(f => Object.hasOwn(answers, f.field_id) && !valid(f, answers[f.field_id])).map(f => f.field_id);
+  const invalid = questions.filter(f => Object.hasOwn(answers, f.field_id) && !isFieldAnswerValid(f, answers[f.field_id])).map(f => f.field_id);
   return {
     version: s.version, departmentId, department: dept.department_name, webhook: dept.mock_webhook_id,
     owner: rule ? dept.department_name + ' - Duty Officer (Demo)' : c.default_assignee,

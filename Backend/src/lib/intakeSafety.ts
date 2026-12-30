@@ -27,7 +27,7 @@ export interface SafetyModelHealthResult {
 }
 
 const DEFAULT_SAFETY_MODEL = 'llama-guard3:1b';
-const SAFETY_GUARD_TIMEOUT_MS = 12_000;
+const SAFETY_GUARD_TIMEOUT_MS = 25_000;
 const SAFETY_TAGS_TIMEOUT_MS = 2_500;
 const SAFETY_HEALTH_CACHE_TTL_MS = 15_000;
 
@@ -145,6 +145,7 @@ async function callGuard(
       body: JSON.stringify({
         model,
         stream: false,
+        keep_alive: '10m',
         messages: [{ role: 'user', content: text }],
         options: { temperature: 0, num_predict: 24 },
       }),

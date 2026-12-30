@@ -5,7 +5,8 @@ import { draftSummary, excluded, extractSessionIdFromRequest, resolveAuthenticat
 
 type Stage = 'request-validation' | 'queue-wait' | 'response-serialization' | 'speech-transcription' | 'whatsapp-otp-send'
   | 'location-extraction' | 'taluka-resolution' | 'locality-resolution' | 'locality-match-validation'
-  | 'intake-agent' | 'description-generation' | 'grievance-rag-agent' | 'category-retrieval' | 'grounded-selection'
+  | 'intake-agent' | 'description-generation' | 'policy-field-extraction' | 'conversational-reply'
+  | 'grievance-rag-agent' | 'category-retrieval' | 'grounded-selection'
   | 'qwen-generation' | 'case-evidence-summary'
   | 'embedding-generation' | 'vector-search' | 'incident-proposal' | 'incident-resolve' | 'memory-ranking';
 type Failure = 'validation' | 'busy' | 'timeout' | 'cancelled' | 'model' | 'processing' | 'structured-output' | 'delivery';

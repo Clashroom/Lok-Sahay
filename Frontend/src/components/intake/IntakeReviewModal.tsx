@@ -37,6 +37,7 @@ export interface IntakeReviewModalProps {
   urgencyLabel: string;
   contactPhone: string;
   otpVerified: boolean;
+  policySummaryItems?: Array<{ id: string; prompt: string; answer: string }>;
 }
 
 export default function IntakeReviewModal({
@@ -58,6 +59,7 @@ export default function IntakeReviewModal({
   urgencyLabel,
   contactPhone,
   otpVerified,
+  policySummaryItems = [],
 }: IntakeReviewModalProps) {
   const prefersReduced = useReducedMotion();
   const copy = filingCopy[language];
@@ -228,6 +230,26 @@ export default function IntakeReviewModal({
                 : ''}
             </dd>
           </div>
+
+          {!privacyBlocked && policySummaryItems.length > 0 && (
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+              <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                {language === 'hi'
+                  ? 'अतिरिक्त नीति विवरण'
+                  : language === 'mr'
+                    ? 'अतिरिक्त धोरण तपशील'
+                    : 'Additional Policy Details'}
+              </dt>
+              <dd className="space-y-1.5">
+                {policySummaryItems.map((item) => (
+                  <div key={item.id} className="flex items-baseline justify-between gap-3 text-xs">
+                    <span className="text-slate-600">{item.prompt}</span>
+                    <span className="font-semibold text-[#0B2545] text-right">{item.answer}</span>
+                  </div>
+                ))}
+              </dd>
+            </div>
+          )}
         </dl>
 
         {privacyError && (

@@ -23,7 +23,8 @@ export interface PresidioHealthResult {
 
 const MAX_PENDING_REQUESTS = 32;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
-const DEFAULT_HEALTH_TIMEOUT_MS = 12_000;
+const DEFAULT_STARTUP_TIMEOUT_MS = 45_000;
+const DEFAULT_HEALTH_TIMEOUT_MS = 30_000;
 const HEALTH_CACHE_TTL_MS = 15_000;
 const STARTUP_FAILURE_COOLDOWN_MS = 5_000;
 const MAX_TRANSIENT_RETRIES = 1;
@@ -196,6 +197,7 @@ function runAttempt(
   }
 
   const wasReady = current.ready;
+  const effectiveTimeoutMs = wasReady ? timeoutMs : Math.max(timeoutMs, DEFAULT_STARTUP_TIMEOUT_MS);
   return new Promise(resolvePromise => {
     let settled = false;
     const finish = (value: string[] | null, reason?: PresidioFailureReason) => {
@@ -208,7 +210,7 @@ function runAttempt(
     const timer = setTimeout(() => {
       current.stop('WORKER_TIMEOUT');
       finish(null, 'WORKER_TIMEOUT');
-    }, timeoutMs);
+    }, effectiveTimeoutMs);
 
     current.pending.push({ expectedLength: values.length, finish });
 

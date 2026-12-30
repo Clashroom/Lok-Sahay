@@ -135,7 +135,7 @@ async function probeDatabase(): Promise<{ status: ServiceStatus; guidance: strin
 
 async function probePresidio(force: boolean): Promise<{ status: ServiceStatus; guidance: string }> {
   try {
-    const result = await checkPresidioHealth({ force, timeoutMs: 5_000 });
+    const result = await checkPresidioHealth({ force, timeoutMs: 30_000 });
     if (result.ok) {
       return { status: 'HEALTHY', guidance: 'Privacy screening worker responded normally.' };
     }
