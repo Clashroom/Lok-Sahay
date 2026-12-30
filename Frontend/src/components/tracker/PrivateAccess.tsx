@@ -4,9 +4,9 @@ import { api, ApiError } from '../../services/api';
 
 const copy = {
   en: {
-    title: 'Private receipt', ticket: 'Ticket ID', unlock: 'Open protected ticket',
+    title: 'Private receipt', ticket: 'Ticket ID', unlock: 'Verify receipt',
     save: 'Save both your ticket ID and this secret now. It is shown only once. Enter both on Track Status to view, confirm or reopen. A lost receipt cannot be recovered.',
-    saved: 'I saved my ticket ID and receipt', leave: 'End private session',
+    saved: 'I saved my ticket ID and receipt', leave: 'End filer access',
     hint: 'Only use this on a trusted device. Access expires in 15 minutes.',
     error: 'Check the ticket ID and receipt, then try again.', limit: 'Too many attempts. Wait one minute.',
   },
@@ -42,28 +42,34 @@ export function ReceiptNotice({ secret, saved, onSaved }: {
 }
 
 export function PrivateAccess({ ticketId, unlocked, onChange }: {
-  ticketId: string; unlocked: boolean; onChange: (id: string) => void;
+  ticketId: string; unlocked: boolean; onChange: () => void;
 }) {
-  const labels = copy[useApp().language];
+  const { language } = useApp();
+  const labels = copy[language];
+  const [expanded, setExpanded] = useState(false);
+  const action = {
+    en: 'Did you file this? Take action',
+    hi: 'क्या आपने यह शिकायत दर्ज की थी? कार्रवाई करें',
+    mr: 'ही तक्रार तुम्ही नोंदवली होती का? कृती करा',
+  }[language];
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     const form = event.currentTarget;
-    const fields = new FormData(form);
     setBusy(true);
     setError('');
     try {
       if (unlocked) {
         await api('track/receipt', undefined, 'DELETE');
-        onChange('');
       } else {
-        const { id } = await api<{ id: string }>('track/receipt', {
-          id: fields.get('ticket'), receipt: fields.get('receipt'),
+        await api('track/receipt', {
+          id: ticketId, receipt: new FormData(form).get('receipt'),
         });
-        onChange(id);
       }
+      setExpanded(false);
+      onChange();
     } catch (err) {
       setError(err instanceof ApiError && err.status === 429 ? labels.limit : labels.error);
     } finally {
@@ -71,13 +77,15 @@ export function PrivateAccess({ ticketId, unlocked, onChange }: {
       setBusy(false);
     }
   }
-  return <details open={unlocked || !!ticketId} className="rounded-2xl border border-slate-300 bg-white p-4 text-sm text-[#0B2545]">
-    <summary className="font-bold cursor-pointer">{labels.title}</summary>
-    <form autoComplete="off" onSubmit={submit} className="mt-3 grid gap-3">
-      <p>{labels.hint}</p>
+  return <div className="text-sm text-[#0B2545]">
+    {!unlocked && <button type="button" aria-expanded={expanded}
+      onClick={() => setExpanded(!expanded)}
+      className="w-full rounded-xl bg-[#C2410C] px-4 py-3 font-bold text-white cursor-pointer">
+      {action}
+    </button>}
+    {(expanded || unlocked) && <form autoComplete="off" onSubmit={submit} className="mt-3 grid gap-3">
       {!unlocked && <>
-        <label>{labels.ticket}<input name="ticket" defaultValue={ticketId} required maxLength={64}
-          className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label>
+        <p>{labels.hint}</p>
         <label>{labels.title}<input name="receipt" type="password" autoComplete="off" required maxLength={128}
           className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label>
       </>}
@@ -85,6 +93,6 @@ export function PrivateAccess({ ticketId, unlocked, onChange }: {
       <button disabled={busy} className="rounded-lg bg-[#0B2545] p-3 text-white font-bold">
         {unlocked ? labels.leave : labels.unlock}
       </button>
-    </form>
-  </details>;
+    </form>}
+  </div>;
 }

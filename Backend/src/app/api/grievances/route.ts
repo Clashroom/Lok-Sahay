@@ -6,7 +6,7 @@ import { initialDelivery } from '@/lib/webhooks';
 import { designatedOfficer } from '@/lib/assignment';
 import { activePolicy, allegationId, categoryRows, evaluatePolicy, policyDetails } from '@/lib/livePolicy';
 import { failure, recordEvent, session } from '@/lib/portal';
-import { parseCsvBoolean } from '@/lib/datasets';
+import { parseCsvBoolean, screenedLocation } from '@/lib/datasets';
 import { canonicalPairKey, duplicateWindowDays, findDuplicateProposal } from '@/lib/caseAgents';
 import { cosineSimilarity, embedText } from '@/lib/embeddings';
 import { screenIntake } from '@/lib/intakeSafety';
@@ -16,6 +16,7 @@ import { recordAgentResult, withTrace } from '@/lib/telemetry/tracing';
 import { summarizeCaseEvidence } from '@/lib/telemetry/caseEvidence';
 import { validateEvidenceContent } from '@/lib/evidenceValidation';
 import { enqueueIndexJob, grievanceContentRevision } from '@/lib/vectorStore';
+import { attachmentStorageKey, deleteAttachmentBlob, writeAttachmentBlob } from '@/lib/attachmentStorage';
 import {
   calculateDueDate,
   classifyProtectedAllegation,
@@ -29,7 +30,7 @@ const schema = z.object({
   description: z.string().trim().min(10).max(5000),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
   policyVersion: z.string().optional(),
-  answers: z.record(z.union([z.boolean(), z.number(), z.string().max(300)])).optional(),
+  answers: z.record(z.string(), z.union([z.boolean(), z.number(), z.string().max(300)])).optional(),
   categoryId: z.string().trim().min(1).max(64),
   taluka: z.string().trim().min(1).max(100),
   locality: z.string().trim().min(1).max(100),
@@ -66,6 +67,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'Grievance details are incomplete' } }, { status: 400 });
   }
 
+  const storedAttachmentKeys: string[] = [];
   try {
     const snapshot = await activePolicy();
     if (parsed.data.policyVersion && parsed.data.policyVersion !== snapshot.version)
@@ -101,7 +103,8 @@ export async function POST(request: NextRequest) {
 
     const { protectedFiling: screenedProtected, reasonCodes: baseReasons, safetyFlagged } = screening;
     const protectedFiling = screenedProtected || categoryProtected || !!allegationCategoryId;
-    const [summary, safeTaluka, safeLocality, safeLandmark] = screening.fields;
+    const [summary, , , safeLandmark] = screening.fields;
+    const [safeTaluka, safeLocality] = await screenedLocation(taluka, locality, screening.fields);
     const user = await session(request);
     if (!protectedFiling && (user?.role !== 'citizen' || !user.phone_hash)) {
       return failure('Verify your Aadhaar OTP before filing', 401);
@@ -250,12 +253,6 @@ export async function POST(request: NextRequest) {
           protectedFiling: decision.protectedFiling,
           submittedAt,
           citizenId: citizen?.id ?? null,
-          attachments: { create: attachments.map((file, index) => {
-            const id = crypto.randomUUID();
-            const suffix = file.name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? '';
-            return { id, name: 'evidence-' + (index + 1) + suffix,
-              content: encryptField(file.content, ticketId + ':file:' + id) };
-          }) },
           phoneHash,
           trackingCodeHash: receipt?.verifier,
           assignee: owner?.id,
@@ -266,6 +263,24 @@ export async function POST(request: NextRequest) {
           workflow,
         },
       });
+      for (const [index, file] of attachments.entries()) {
+        const id = crypto.randomUUID();
+        const storageKey = attachmentStorageKey(id);
+        await writeAttachmentBlob(
+          storageKey,
+          encryptField(file.content, ticketId + ':file:' + id),
+        );
+        storedAttachmentKeys.push(storageKey);
+        await tx.attachment.create({
+          data: {
+            id,
+            grievanceId: ticketId,
+            name: 'evidence-' + (index + 1) + (file.name.match(/\.[a-z0-9]{1,6}$/i)?.[0] ?? ''),
+            content: null,
+            storageKey,
+          },
+        });
+      }
 
       // P2-05: create pending IncidentProposal suggestions WITHOUT mutating any ticket's incidentId/status.
       let proposalId: string | null = null;
@@ -387,6 +402,9 @@ export async function POST(request: NextRequest) {
       } }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
     }, Date.now());
   } catch (error) {
+    await Promise.all(storedAttachmentKeys.map(key => deleteAttachmentBlob(key).catch(cleanupError => {
+      console.error('Failed to clean up an uncommitted attachment blob.', cleanupError);
+    })));
     if (error instanceof Error && error.message === 'POLICY_CHANGED') return failure('Policy changed. Review and retry.', 409);
     return NextResponse.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Could not save the grievance' } }, { status: 503 });
   }

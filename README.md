@@ -32,7 +32,9 @@ On a fresh development setup, from `Backend` run `npx prisma migrate deploy`, `n
 | V3 | D021 | 31 Dec 2026 | Landmark, access blocked | 24 / 12 |
 | V4 | D021 | 1 Jan 2027 | Landmark, access blocked, days seen | 12 / 6 |
 
-Live changes persist and move forward. To rehearse without advancing a V1 development database, run `npm run demo:policy` in `Backend` (transaction rolled back, external screening/inference stubbed). `npm run test:policy` runs the offline CSV and retrieval checks. V1's private C031–C033 extensions use P031–P033 under replacement snapshots so their reports cannot be routed to the new specialist categories. V4's protected C060 handles new retaliation reports.
+Only one policy is active at a time. You can select V2, V3, or V4 directly, including returning to an earlier snapshot. Each activation replaces the four policy files together without importing the other versions or any example cases. Rechecking the active version makes no changes. Open reports whose category is absent from the selected snapshot keep their reference, history, deadline, and privacy protections; they require human classification before resolution. Resolved and closed reports are not changed.
+
+To rehearse without changing the active policy, run `npm run demo:policy` in `Backend` (transaction rolled back, external screening and inference stubbed). `npm run test:policy` checks all 24,000 examples and verifies that switching only reads the selected configuration files. The app's private C031–C033 extensions use separate P031–P033 IDs under replacement snapshots so existing protected reports cannot be routed to the new specialist categories. V4's protected C060 handles new retaliation reports.
 
 ## Repository Structure
 
@@ -124,6 +126,14 @@ cd Lok-Sahay
    ASR_CHUNK_SECONDS=25
    ASR_MAX_NEW_TOKENS=256
    ```
+
+   Uploaded evidence is encrypted and stored in the backend's private local
+   bucket (`Backend/data/attachments` by default), not in PostgreSQL or a public
+   web directory. Set `LOK_ATTACHMENT_STORAGE_PATH` to a persistent local folder
+   if you want the bucket outside the repository. After applying the database
+   migration, move existing PostgreSQL attachment blobs with
+   `npm run db:migrate-attachments` from `Backend`; keep the bucket folder and
+   `LOK_DATA_KEY` together in backups because the files require that key to open.
 
    **Local voice setup (Windows PowerShell, Hugging Face CLI):**
    ```powershell

@@ -237,9 +237,9 @@ export default function TrackerSidebar({
               <dt className="text-slate-600 font-medium">{labels.departmentLabel}</dt>
               <dd className="text-sm font-bold text-slate-900 mt-0.5">
                 {localizedDepartment}{' '}
-                <span className="font-mono text-xs font-semibold text-slate-600">
+                {record.department_id && <span className="font-mono text-xs font-semibold text-slate-600">
                   ({record.department_id})
-                </span>
+                </span>}
               </dd>
             </div>
 
@@ -335,9 +335,11 @@ export default function TrackerSidebar({
                 <MapPinGovIcon className="w-3.5 h-3.5 text-[#C2410C]" />
                 <span>{extra.grievantLocationLabel}</span>
               </dt>
-              <dd className="text-xs sm:text-sm font-semibold text-slate-800 mt-0.5">
-                {record.broad_location_taluka} • {record.broad_location_locality}
-              </dd>
+              {(record.broad_location_taluka || record.broad_location_locality) && (
+                <dd className="text-xs sm:text-sm font-semibold text-slate-800 mt-0.5">
+                  {[record.broad_location_taluka, record.broad_location_locality].filter(Boolean).join(' • ')}
+                </dd>
+              )}
               {hideIdentityDetails ? (
                 <dd className="text-xs text-slate-600 mt-0.5">{extra.protectedLocationHidden}</dd>
               ) : (

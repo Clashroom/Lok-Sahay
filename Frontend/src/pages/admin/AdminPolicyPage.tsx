@@ -1,6 +1,6 @@
 import LivePolicy from './LivePolicy';
 import { ENABLE_BACKEND_API } from '../../config/siteConfig';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
@@ -18,7 +18,7 @@ import {
   RequireRole,
   type ColumnDef,
 } from '../../components/shared';
-import { getCategories, getDepartments, getSeedMeta } from '../../services/dataRepo';
+import { getCategories, getDepartments } from '../../services/dataRepo';
 import type { CategoryMasterRow, DepartmentDirectoryRow } from '../../types/domain';
 
 type PolicyTab = 'categories' | 'departments';
@@ -52,9 +52,12 @@ export default function AdminPolicyPage() {
   }, [activeTab, search, catFilter, catPage, searchParams, setSearchParams]);
 
   const [revision, setRevision] = useState(0);
+  const refreshPolicyTable = useCallback((resetPage: boolean) => {
+    setRevision(v => v + 1);
+    if (resetPage) setCatPage(1);
+  }, []);
   const categories = useMemo(() => getCategories().filter(c => !c.category_id.startsWith('P')), [revision]);
   const departments = useMemo(() => [...getDepartments()], [revision]);
-  const seedMeta = useMemo(() => getSeedMeta(), [revision]);
 
   const stats = useMemo(() => {
     const sensitiveCount = categories.filter((c) => c.sensitive).length;
@@ -265,7 +268,7 @@ export default function AdminPolicyPage() {
         title="Policy & Department Directory"
         subtitle="Synthetic Nanded category rules and department directory"
       >
-        {ENABLE_BACKEND_API && <LivePolicy refresh={() => { setRevision(v => v + 1); setCatPage(1); }} />}
+        {ENABLE_BACKEND_API && <LivePolicy refresh={refreshPolicyTable} />}
         {/* Summary KPI Strip — Numbers aligned to the right */}
         <section aria-label="Policy Summary Metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs flex items-center justify-between gap-3">
@@ -522,10 +525,9 @@ export default function AdminPolicyPage() {
               Synthetic HackFusion 4.0 Policy Pack • Category Master Source of Truth
             </p>
             <p className="text-amber-900">
-              All {categories.length} category rules, {seedMeta.counts.departments}{' '}
+              All {categories.length} category rules, {departments.length}{' '}
               departments, SLA targets, placeholder emails, and mock webhook IDs are synthetic demo
-              records for Nanded district prototyping. Policy anomalies detected:{' '}
-              <strong className="tabular-nums">{seedMeta.policyAnomalyCount}</strong>.
+              records for Nanded district prototyping.
             </p>
           </div>
         </section>

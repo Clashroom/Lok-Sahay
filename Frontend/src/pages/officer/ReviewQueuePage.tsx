@@ -1,3 +1,4 @@
+import { useWorkspaceVersion } from '../../context/WorkspaceVersion';
 import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -34,6 +35,7 @@ import type { HistoryCaseRow } from '../../types/domain';
 type ReviewTab = 'all' | 'sensitive' | 'low_confidence' | 'reopened';
 
 export default function ReviewQueuePage() {
+  const workspaceVersion = useWorkspaceVersion();
   const [activeTab, setActiveTab] = useState<ReviewTab>('all');
   const [refreshTick, setRefreshTick] = useState(0);
   const [statusMessage, setStatusMessage] = useState<{ text: string; viewId?: string } | null>(null);
@@ -51,7 +53,7 @@ export default function ReviewQueuePage() {
   const allCases = useMemo(() => {
     void refreshTick;
     return getHistoryCases().filter(row => !row.parallel_only && !row.routing_locked && !row.escalation_hold);
-  }, [refreshTick]);
+  }, [refreshTick, workspaceVersion]);
 
   const queueItems = useMemo(() => {
     const openOrReview = allCases.filter(

@@ -234,13 +234,18 @@ test('Baileys: private pairing, OTP delivery, offline failure and opt-in updates
   const body = url.searchParams.get('text');
   const recipient = '12025550198@s.whatsapp.net';
   const pair = t.mock.fn(wa.pairChat);
-  const receive = key => handlePairing({ key, message: { extendedTextMessage: { text: body } } }, pair, async () => null);
+  const confirm = t.mock.fn(async () => {});
+  const receive = key => handlePairing(
+    { key, message: { extendedTextMessage: { text: body } } }, pair, confirm, async () => null,
+  );
   await receive({ remoteJid: '123@g.us', remoteJidAlt: recipient });
   await receive({ remoteJid: recipient, fromMe: true });
   await receive({ remoteJid: '12345678901@lid' });
   assert.equal(pair.mock.callCount(), 0);
   await receive({ remoteJid: '12345678901@lid', remoteJidAlt: recipient });
   assert.equal(pair.mock.callCount(), 1);
+  assert.equal(confirm.mock.callCount(), 1);
+  assert.deepEqual(confirm.mock.calls[0].arguments, [recipient.slice(0, -'@s.whatsapp.net'.length), false]);
   const request = data => new Request(origin, { method: 'POST', body: JSON.stringify(data) });
   const response = await requestOtp(request({ aadhaar }));
   assert.equal((await response.json()).data.channel, 'whatsapp');
@@ -261,9 +266,14 @@ test('Baileys: private pairing, OTP delivery, offline failure and opt-in updates
   await prisma.whatsAppLink.delete({ where });
   const pairing = await wa.createPairingLink(citizen.id);
   const textWithUpdates = new URL(pairing.url).searchParams.get('text');
-  await handlePairing({ key: { remoteJid: recipient }, message: { conversation: textWithUpdates } }, wa.pairChat, async () => null);
+  await handlePairing({ key: { remoteJid: recipient }, message: { conversation: textWithUpdates } },
+    wa.pairChat, wa.sendWhatsAppPairingConfirmation, async () => null);
   const link = await prisma.whatsAppLink.findUniqueOrThrow({ where });
   assert.ok(link.updatesEnabled && link.linkedAt);
+  assert.equal(sendMessage.mock.callCount(), 2);
+  const [confirmationTarget, confirmation] = sendMessage.mock.calls[1].arguments;
+  assert.equal(confirmationTarget, recipient);
+  assert.match(confirmation.text, /notifications are now enabled.*sign-in OTPs.*grievance updates/i);
   // Keep the fixture out of any independently running worker's time window.
   const eventTime = new Date(link.linkedAt.getTime() - 60000);
   await prisma.grievance.create({ data: {
@@ -276,10 +286,10 @@ test('Baileys: private pairing, OTP delivery, offline failure and opt-in updates
     ] },
   } });
   await wa.dispatchWhatsApp({ ...link, phoneHash });
-  assert.equal(sendMessage.mock.callCount(), 1);
-  await wa.dispatchWhatsApp({ ...link, phoneHash, linkedAt: eventTime });
   assert.equal(sendMessage.mock.callCount(), 2);
-  const [target, update] = sendMessage.mock.calls[1].arguments;
+  await wa.dispatchWhatsApp({ ...link, phoneHash, linkedAt: eventTime });
+  assert.equal(sendMessage.mock.callCount(), 3);
+  const [target, update] = sendMessage.mock.calls[2].arguments;
   assert.equal(target, recipient);
   assert.ok(update.text.includes(ticket) && !update.text.includes('Private text') && !update.text.includes(aadhaar));
 });

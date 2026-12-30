@@ -4,6 +4,12 @@ import { staffCaseScope } from '@/lib/caseAccess';
 import { encryptField, decryptField } from '@/lib/dataProtection';
 import { failure, recordEvent, session } from '@/lib/portal';
 import { validateEvidenceContent } from '@/lib/evidenceValidation';
+import {
+  attachmentStorageKey,
+  deleteAttachmentBlob,
+  readAttachmentBlob,
+  writeAttachmentBlob,
+} from '@/lib/attachmentStorage';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
@@ -19,7 +25,6 @@ const ALLOWED_EXTENSIONS = new Set([
   'docx',
   'txt',
 ]);
-
 function sanitizeFileName(raw: string): string {
   const base = raw.split(/[\\/]/).pop()?.trim() || 'evidence';
   return base.replace(/[^\w.\- ()]/g, '_').slice(0, 120);
@@ -41,7 +46,13 @@ export async function GET(request: NextRequest) {
   const file = await prisma.attachment.findFirst({ where: { id, grievance: scope.readWhere } });
   if (!file) return failure('Attachment not found', 404);
   let bytes;
-  try { bytes = decryptField(file.content, file.grievanceId + ':file:' + file.id); }
+  try {
+    const encrypted = file.storageKey
+      ? await readAttachmentBlob(file.storageKey)
+      : file.content;
+    if (!encrypted) return failure('Evidence file is missing.', 404);
+    bytes = decryptField(encrypted, file.grievanceId + ':file:' + file.id);
+  }
   catch { return failure('Evidence failed integrity verification or requires migration.', 409); }
   return new NextResponse(bytes, {
     headers: {
@@ -51,6 +62,71 @@ export async function GET(request: NextRequest) {
       'Cache-Control': 'private, no-store',
     },
   });
+}
+
+export async function DELETE(request: NextRequest) {
+  const user = await session(request);
+  if (!user || user.role === 'citizen') return failure('Staff session required', 403);
+  const id = request.nextUrl.searchParams.get('id');
+  if (!id) return failure('Missing attachment ID', 400);
+
+  const removedBlob: { current: { key: string; bytes: Buffer } | null } = { current: null };
+  try {
+    const deleted = await prisma.$transaction(async tx => {
+      const initialScope = await staffCaseScope(tx, user);
+      if (!initialScope) return null;
+      const initial = await tx.attachment.findFirst({
+        where: { id, grievance: initialScope.readWhere },
+        select: { grievanceId: true },
+      });
+      if (!initial) return null;
+
+      await tx.$queryRaw`SELECT id FROM grievances WHERE id = ${initial.grievanceId} FOR UPDATE`;
+      const scope = await staffCaseScope(tx, user);
+      if (!scope) return null;
+      const attachment = await tx.attachment.findFirst({
+        where: {
+          id,
+          grievance: {
+            ...scope.readWhere,
+            routingLocked: false,
+            escalationHold: null,
+          },
+        },
+      });
+      if (!attachment) return null;
+
+      if (attachment.storageKey) {
+        const bytes = await readAttachmentBlob(attachment.storageKey);
+        await deleteAttachmentBlob(attachment.storageKey);
+        removedBlob.current = { key: attachment.storageKey, bytes };
+      }
+
+      await tx.attachment.delete({ where: { id: attachment.id } });
+      await recordEvent(
+        tx,
+        user.id,
+        user.role,
+        'EVIDENCE_DELETED',
+        attachment.grievanceId,
+        `Deleted evidence file ${attachment.id}`,
+        'case',
+      );
+      return true;
+    });
+
+    if (!deleted) return failure('Attachment not found.', 404);
+    return NextResponse.json({ data: { deleted: true } });
+  } catch {
+    if (removedBlob.current) {
+      try {
+        await writeAttachmentBlob(removedBlob.current.key, removedBlob.current.bytes);
+      } catch {
+        return failure('Could not delete the evidence file or restore it after a failed deletion.');
+      }
+    }
+    return failure('Could not delete the evidence file.');
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -106,6 +182,7 @@ export async function POST(request: NextRequest) {
     });
   }
 
+  const storedKeys: string[] = [];
   try {
     const created = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM grievances WHERE id = ${grievanceId} FOR UPDATE`;
@@ -120,11 +197,18 @@ export async function POST(request: NextRequest) {
       const rows: { id: string; name: string }[] = [];
       for (const item of prepared) {
         const id = crypto.randomUUID();
+        const storageKey = attachmentStorageKey(id);
+        await writeAttachmentBlob(
+          storageKey,
+          encryptField(item.content, grievanceId + ':file:' + id),
+        );
+        storedKeys.push(storageKey);
         const saved = await tx.attachment.create({
           data: {
             id, grievanceId,
             name: 'officer-' + id.slice(0, 8) + item.name.slice(item.name.lastIndexOf('.')),
-            content: encryptField(item.content, grievanceId + ':file:' + id),
+            content: null,
+            storageKey,
           },
           select: { id: true, name: true },
         });
@@ -147,6 +231,9 @@ export async function POST(request: NextRequest) {
     if (!created) return failure('Grievance not found.', 404);
     return NextResponse.json({ data: { attachments: created } }, { status: 201 });
   } catch {
+    await Promise.all(storedKeys.map(key => deleteAttachmentBlob(key).catch(error => {
+      console.error('Failed to clean up an uncommitted attachment blob.', error);
+    })));
     return failure('Could not save evidence files.');
   }
 }

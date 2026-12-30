@@ -221,9 +221,19 @@ export default function AuthModal() {
   const [statusMessage, setStatusMessage] = useState<AuthStatusMessageData | null>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
+  const pointerDownOnBackdropRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const citizenTabRef = useRef<HTMLButtonElement>(null);
   const authorityTabRef = useRef<HTMLButtonElement>(null);
+
+  const hasFormInput = useCallback(() => {
+    if (aadhaar.trim().length > 0 || portalId.trim().length > 0) return true;
+    const fields = dialogRef.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      'input:not([type="checkbox"]):not([type="radio"]), textarea'
+    );
+    if (!fields) return false;
+    return Array.from(fields).some((el) => el.value.trim().length > 0);
+  }, [aadhaar, portalId]);
 
   const handleClose = useCallback(() => {
     if (isBusy) return;
@@ -323,8 +333,13 @@ export default function AuthModal() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-heading"
+      onPointerDown={(e) => {
+        pointerDownOnBackdropRef.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isBusy) {
+        const startedOnBackdrop = pointerDownOnBackdropRef.current;
+        pointerDownOnBackdropRef.current = false;
+        if (startedOnBackdrop && e.target === e.currentTarget && !isBusy && !hasFormInput()) {
           handleClose();
         }
       }}

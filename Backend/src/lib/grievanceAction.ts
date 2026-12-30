@@ -2,6 +2,7 @@ import { activePolicy, evaluatePolicy, policyDetails, type Answers } from './liv
 import { readLandmark, encryptField } from './dataProtection';
 import { resolutionProblem } from './policyEvidence';
 import { escalate } from '@/lib/escalation';
+import { invalidateGrantsForGrievance } from '@/lib/disclosureAuthorization';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -23,7 +24,7 @@ import {
 } from '@/lib/policyAgent';
 
 const note = z.string().trim().min(1).max(5000);
-const policyAnswers = z.record(z.union([z.boolean(), z.number(), z.string().max(80)]));
+const policyAnswers = z.record(z.string(), z.union([z.boolean(), z.number(), z.string().max(80)]));
 const policyLandmark = z.string().trim().max(300).optional();
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('CITIZEN_POLICY_REPLY'), landmark: policyLandmark, answers: policyAnswers }),
@@ -133,10 +134,26 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
       if (citizen && row.protectedFiling && !await receiptOwns(request, row)) return failure('Ticket not found', 404);
       const actor = citizen && restricted(row) ? 'PROTECTED_CITIZEN' : user!.id;
       const role = citizen ? 'citizen' : user!.role;
+      const currentWorkflow = workflowOf(row);
+      const reportToAdmin = input.action === 'CITIZEN_REOPEN_CASE' && Boolean(input.reportToAdmin);
+      const timelineEvents = Array.isArray(currentWorkflow.timeline_events) ? currentWorkflow.timeline_events : [];
+      const lastCitizenClosureActionTitle = [...timelineEvents].reverse().map(event => {
+        if (!event || typeof event !== 'object' || Array.isArray(event) || typeof event.title !== 'string') return undefined;
+        return /^(CITIZEN REOPEN CASE|CITIZEN REPORTED TO ADMIN|CITIZEN CONFIRM CLOSURE)$/i.test(event.title.trim())
+          ? event.title : undefined;
+      }).find(Boolean);
+      const canReportAfterReopen = reportToAdmin && (row.status === 'RESOLVED' || row.status === 'CLOSED') &&
+        row.escalationHold !== 'ADMIN_REPORT_REVIEW' &&
+        lastCitizenClosureActionTitle === 'CITIZEN REOPEN CASE';
+      if (reportToAdmin && !canReportAfterReopen) {
+        return failure('Report to Admin is available after the reopened case has been reviewed.', 409);
+      }
       const resolved = row.status === 'RESOLVED';
       const closed = row.status === 'CLOSED';
       const requiresOpenCase = !citizen || input.action === 'CITIZEN_REPLY_INFO' || input.action === 'CITIZEN_POLICY_REPLY';
-      if (requiresOpenCase ? resolved || closed : !(resolved || (closed && (input.action === 'CITIZEN_FEEDBACK' || input.action === 'CITIZEN_REOPEN_CASE')))) {
+      if (requiresOpenCase ? resolved || closed : !(resolved ||
+          (closed && (input.action === 'CITIZEN_FEEDBACK' || input.action === 'CITIZEN_REOPEN_CASE')) ||
+          canReportAfterReopen)) {
         return failure('Action not available for this ticket status', 409);
       }
       const now = new Date().toISOString();
@@ -169,7 +186,7 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
           isProtectedCategoryRow(category)) {
         return failure('Split this ticket before assigning a protected category.', 409);
       }
-      const workflow = { ...workflowOf(row) };
+      const workflow = { ...currentWorkflow };
       const patch: Prisma.GrievanceUpdateInput = {};
       let detail: string;
       let eventDetail: string = input.action.replaceAll('_', ' ');
@@ -420,7 +437,6 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
           if (!row.slaCycle) patch.escalationLevel = 0;
         }
       }
-      const reportToAdmin = input.action === 'CITIZEN_REOPEN_CASE' && Boolean(input.reportToAdmin);
       const eventTitle = reportToAdmin ? 'CITIZEN REPORTED TO ADMIN' : input.action.replaceAll('_', ' ');
       const event = await recordEvent(tx, actor, role, reportToAdmin ? 'CITIZEN_REPORT_REOPEN' : input.action, row.id, agent ? 'Admin agent · ' + eventDetail : eventDetail);
       const previous = Array.isArray(workflow.timeline_events) ? workflow.timeline_events : [];
@@ -454,6 +470,16 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
             status: 'UNCONFIRMED',
           },
         });
+      }
+
+      // Revoke pending or unused CCID grants if transferred, closed, or reclassified as protected.
+      if (saved.departmentId !== row.departmentId || saved.status === 'CLOSED' || becameProtected || saved.protectedFiling || saved.sensitive || saved.identityHiding) {
+        const reason = saved.departmentId !== row.departmentId
+          ? 'Grievance transferred to another department.'
+          : saved.status === 'CLOSED'
+            ? 'Grievance was closed.'
+            : 'Grievance was reclassified as protected.';
+        await invalidateGrantsForGrievance(tx, saved.id, reason);
       }
 
       // Immediately evict stale vectors if protected; otherwise enqueue reindex job.

@@ -32,8 +32,8 @@ export default function WhatsAppSettings() {
   const messages = connection.updates ? 'sign-in codes and grievance updates' : 'sign-in codes';
   return <section className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3 text-sm">
     <h3 className="font-bold text-[#0B2545] flex items-center gap-2"><Send size={17}/> WhatsApp notifications</h3>
-    <p className="text-slate-600">{connection.linked
-      ? 'Connected. You will receive ' + messages + ' in your private chat.'
+    <p className="text-slate-600" role={connection.linked ? 'status' : undefined}>{connection.linked
+      ? 'WhatsApp connected successfully. You have opted in to receive ' + messages + ' in your private chat.'
       : 'Receive ' + messages + ' in your private chat. Never share the link or your codes.'}</p>
     {ready && <p><a className="text-blue-800 font-semibold underline" href={connection.url} rel="noreferrer" target="_blank">
       Open WhatsApp and send the prefilled message</a> · Link expires in one hour.</p>}

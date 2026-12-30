@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { pairChat, metaEnabled } from '@/lib/whatsapp';
+import { pairChat, metaEnabled, sendWhatsAppPairingConfirmation } from '@/lib/whatsapp';
 
 const denied = () => new Response(null, { status: 403 });
 
@@ -25,7 +25,9 @@ export async function POST(request: Request) {
         if (field !== 'messages' || value.metadata?.phone_number_id !== process.env.WHATSAPP_PHONE_NUMBER_ID) continue;
         for (const message of value.messages ?? []) {
           if (message.type === 'text' && typeof message.text?.body === 'string' && typeof message.from === 'string') {
-            await pairChat(message.from, message.text.body);
+            if (await pairChat(message.from, message.text.body)) {
+              await sendWhatsAppPairingConfirmation(message.from, message.text.body.includes(' and grievance updates:'));
+            }
           }
         }
       }

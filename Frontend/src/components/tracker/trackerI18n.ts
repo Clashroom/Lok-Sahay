@@ -91,6 +91,10 @@ export interface TrackerExtendedStrings {
   reportCancelBtn: string;
   reportConfirmBtn: string;
   reportTimerHint: (seconds: number) => string;
+  reopenModalTitle: string;
+  reopenModalBody: string;
+  reopenReasonLabel: string;
+  reopenConfirmBtn: string;
 }
 
 export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
@@ -189,6 +193,11 @@ export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
     reportCancelBtn: 'Cancel',
     reportConfirmBtn: 'Report',
     reportTimerHint: (s) => `Please wait ${s}s before confirming to report this grievance to Admin.`,
+    reopenModalTitle: 'Reopen Grievance?',
+    reopenModalBody:
+      'Are you unsatisfied with the resolution? Reopening this grievance sends it back to the department for further action and review.',
+    reopenReasonLabel: 'Reason for reopening',
+    reopenConfirmBtn: 'Reopen',
   },
   hi: {
     trackerHeading: 'शिकायत ट्रैकर',
@@ -280,6 +289,11 @@ export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
     reportCancelBtn: 'रद्द करें',
     reportConfirmBtn: 'रिपोर्ट करें',
     reportTimerHint: (s) => `व्यवस्थापक को रिपोर्ट करने से पहले कृपया ${s} सेकंड प्रतीक्षा करें।`,
+    reopenModalTitle: 'शिकायत पुनः खोलें?',
+    reopenModalBody:
+      'क्या आप समाधान से असंतुष्ट हैं? इस शिकायत को पुनः खोलने से यह आगे की कार्रवाई और समीक्षा के लिए विभाग को वापस भेजी जाएगी।',
+    reopenReasonLabel: 'पुनः खोलने का कारण',
+    reopenConfirmBtn: 'पुनः खोलें',
   },
   mr: {
     trackerHeading: 'तक्रार ट्रॅकर',
@@ -371,6 +385,11 @@ export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
     reportCancelBtn: 'रद्द करा',
     reportConfirmBtn: 'रिपोर्ट करा',
     reportTimerHint: (s) => `व्यवस्थापकाकडे रिपोर्ट करण्यापूर्वी कृपया ${s} सेकंद थांबा.`,
+    reopenModalTitle: 'तक्रार पुन्हा सुरू करायची का?',
+    reopenModalBody:
+      'तुम्ही निवारणाबद्दल असमाधानी आहात का? ही तक्रार पुन्हा सुरू केल्यास ती पुढील कार्यवाही व तपासणीसाठी विभागाकडे परत पाठवली जाईल.',
+    reopenReasonLabel: 'पुन्हा सुरू करण्याचे कारण',
+    reopenConfirmBtn: 'पुन्हा सुरू करा',
   },
 };
 

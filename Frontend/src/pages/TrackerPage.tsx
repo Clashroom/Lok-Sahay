@@ -1,6 +1,7 @@
+import { liveRead } from '../services/liveRead';
 import PolicyQuestions, { type PolicyAnswers } from '../components/shared/PolicyQuestions';
 import { ENABLE_BACKEND_API } from '../config/siteConfig';
-import { api, ApiError } from '../services/api';
+import { api, ApiError, isTransientNetworkError } from '../services/api';
 import { subscribeSession } from '../services/authSession';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -60,7 +61,7 @@ function TrackerContent({
   const [isLoading, setIsLoading] = useState(ENABLE_BACKEND_API && !!trimmedQueryParam);
   const [storeVersion, setStoreVersion] = useState<number>(0);
 
-  const [ticket, setTicket] = useState<{ grievance: HistoryCaseRow; owner: boolean } | null>(null);
+  const [ticket, setTicket] = useState<{ grievance: HistoryCaseRow; owner: boolean; anonymous?: boolean } | null>(null);
   const [policyAnswers, setPolicyAnswers] = useState<PolicyAnswers>({});
   const [policyError, setPolicyError] = useState('');
   useEffect(() => { setPolicyAnswers({}); setPolicyError(''); }, [trimmedQueryParam]);
@@ -68,18 +69,22 @@ function TrackerContent({
   useEffect(() => {
     if (!ENABLE_BACKEND_API || !trimmedQueryParam) return;
     let active = true;
-    api<NonNullable<typeof ticket>>('track?id=' + encodeURIComponent(trimmedQueryParam))
+    const stop = liveRead(() => api<NonNullable<typeof ticket>>('track?id=' + encodeURIComponent(trimmedQueryParam))
       .then(result => {
         if (active) { setTicket(result); setLookupError(''); }
       })
       .catch(error => {
         if (!active) return;
         // A 404 can be an access denial. Never replace it with a local record.
+        if (isTransientNetworkError(error) && !(error instanceof ApiError && [401, 403, 404].includes(error.status))) {
+          setLookupError('Tracker unavailable. Retrying automatically.');
+          throw error;
+        }
         setTicket(null);
         setLookupError(error instanceof ApiError && error.status === 404 ? '' : 'Tracker unavailable. Please retry.');
       })
-      .finally(() => { if (active) setIsLoading(false); });
-    return () => { active = false; };
+      .finally(() => { if (active) setIsLoading(false); }));
+    return () => { active = false; stop(); };
   }, [trimmedQueryParam, storeVersion]);
   useEffect(() => subscribeSession(() => {
     setTicket(null);
@@ -112,20 +117,6 @@ function TrackerContent({
     }
     return ENABLE_BACKEND_API ? ticket?.grievance ?? null : getCaseById(trimmedQueryParam);
   }, [emptySubmitted, trimmedQueryParam, storeVersion, ticket]);
-
-  // Refetch open ticket state on window focus and every 30 seconds
-  useEffect(() => {
-    if (!activeRecord) return;
-    const refreshTicket = () => {
-      setStoreVersion((v) => v + 1);
-    };
-    window.addEventListener('focus', refreshTicket);
-    const intervalId = window.setInterval(refreshTicket, 30_000);
-    return () => {
-      window.removeEventListener('focus', refreshTicket);
-      window.clearInterval(intervalId);
-    };
-  }, [activeRecord]);
 
   const notFoundQuery =
     !lookupError && !emptySubmitted && trimmedQueryParam && !activeRecord
@@ -290,7 +281,7 @@ function TrackerContent({
               const result = await api<{ grievance: HistoryCaseRow }>('grievances/action', {
                 id: activeRecord.grievance_id, action: 'CITIZEN_POLICY_REPLY', answers, landmark,
               });
-              setTicket({ owner: true, grievance: result.grievance });
+              setTicket({ ...ticket, owner: true, grievance: result.grievance });
               setPolicyAnswers({});
             } catch (error) { setPolicyError(error instanceof Error ? error.message : 'Please retry.'); }
           }}>Save answers</button>
@@ -361,6 +352,12 @@ function TrackerContent({
           } space-y-6`}
         >
           <TrackerStatusPanel
+            anonymousLabel={ticket?.anonymous ? tracker.anonymousBadge : undefined}
+            onAccessChange={() => {
+              setTicket(null);
+              setIsLoading(true);
+              setStoreVersion(v => v + 1);
+            }}
             searchInput={searchInput}
             onSearchInputChange={setSearchInput}
             onSearchSubmit={handleSearchSubmit}
@@ -389,6 +386,7 @@ function TrackerContent({
             }}
           />
 
+
           <AnimatePresence mode="wait">
             {isLoading ? (
               <motion.div
@@ -415,10 +413,48 @@ function TrackerContent({
                 >
                   {(!ENABLE_BACKEND_API || ticket?.owner) && (
                     <InfoRequests row={activeRecord} onReply={updated => {
-                      if (ENABLE_BACKEND_API) setTicket({ grievance: updated, owner: true });
+                      if (ENABLE_BACKEND_API && ticket?.owner) setTicket({ ...ticket, grievance: updated });
                       setStoreVersion(v => v + 1);
                     }} />
                   )}
+                  {ENABLE_BACKEND_API && ticket?.owner && activeRecord.resolution_photos?.length ? (
+                    <section
+                      aria-labelledby="resolution-photos-heading"
+                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
+                    >
+                      <div>
+                        <h2 id="resolution-photos-heading" className="text-base font-extrabold text-[#0B2545]">
+                          Resolution photos
+                        </h2>
+                        <p className="mt-1 text-sm text-slate-600">
+                          Field photos attached by the officer. Select a photo to open or download it in its original format.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {activeRecord.resolution_photos.map(photo => {
+                          const photoUrl = `/api/track/photo?id=${encodeURIComponent(photo.id)}`;
+                          return (
+                            <a
+                              key={photo.id}
+                              href={photoUrl}
+                              download={photo.name}
+                              className="group overflow-hidden rounded-xl border border-slate-200 bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B2545]"
+                            >
+                              <img
+                                src={photoUrl}
+                                alt={`Officer resolution photo ${photo.name}`}
+                                loading="lazy"
+                                className="h-52 w-full object-contain bg-slate-100"
+                              />
+                              <span className="block truncate px-3 py-2 text-sm font-semibold text-[#0B2545] group-hover:underline">
+                                {photo.name}
+                              </span>
+                            </a>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ) : null}
                   {(!ENABLE_BACKEND_API || ticket?.owner) && <TrackerFeedbackCard
                     key={`${activeRecord.grievance_id}-${activeRecord.status}`}
                     record={activeRecord}

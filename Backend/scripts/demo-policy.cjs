@@ -1,10 +1,10 @@
-// Exercises the real update transaction on a V1 development database, then rolls it back.
+// Exercises real policy routes on a development database, then rolls all changes back.
 require('@next/env').loadEnvConfig(process.cwd(), true);
 require('./register-ts.cjs');
 const assert = require('node:assert/strict');
 const { prisma } = require('../src/lib/db.ts');
 const { applySnapshot } = require('../src/lib/activatePolicy.ts');
-const { loadSnapshot, badMasters, InvalidPolicy } = require('../src/lib/livePolicy.ts');
+const { activePolicy, evaluatePolicy, policyDetails, loadSnapshot, badMasters } = require('../src/lib/livePolicy.ts');
 const { escalate } = require('../src/lib/escalation.ts');
 const { workflowOf } = require('../src/lib/portal.ts');
 const { designatedOfficer } = require('../src/lib/assignment.ts');
@@ -18,32 +18,58 @@ const submittedAt = new Date('2026-12-29');
 const id = 'DEMO-' + require('node:crypto').randomUUID();
 
 async function demo(tx) {
-  assert.equal(await tx.policyLog.count(), 0, 'Use a V1 development database for the rollback demo.');
   // Bind the route modules to this one disposable transaction, including reads
   // of the current snapshot. No application process or other database is changed.
   require('../src/lib/db.ts').prisma = new Proxy(tx, {
     get(target, key) {
-      return key === '$transaction' ? fn => fn(tx) : target[key];
+      return key === '$transaction' ? fn => fn(tx).catch(error => {
+        if (error.name !== 'InvalidPolicy') console.error(error);
+        throw error;
+      }) : target[key];
     },
   });
-  const officer = await designatedOfficer(tx, 'D001');
+  const start = await activePolicy();
+  const baseline = evaluatePolicy(start, start.categories.find(c => c.category_id === 'C001'), 'Nanded', submittedAt);
+  const officer = await designatedOfficer(tx, baseline.departmentId);
   await tx.grievance.create({ data: {
-    id, categoryId: 'C001', departmentId: 'D001', assignee: officer.id, status: 'ASSIGNED',
+    id, categoryId: 'C001', departmentId: baseline.departmentId, assignee: officer.id, status: 'ASSIGNED',
     language: 'en', priority: 'HIGH', descriptionMasked: 'Pothole near square',
     descriptionEnc: encryptField('Pothole near square', id + ':description'),
-    taluka: 'Nanded', locality: 'Square', submittedAt, dueAt: new Date('2027-01-03'),
+    taluka: 'Nanded', locality: 'Square', submittedAt, dueAt: baseline.dueAt, workflow: policyDetails(baseline),
     sensitive: false, identityHiding: false, protectedFiling: false,
   } });
   const count = await tx.grievance.count();
-  const notifications = await tx.notification.count();
+  const caseNotifications = () => tx.notification.count({ where: { grievanceId: id } });
+  const notifications = await caseNotifications();
   const get = () => tx.grievance.findUniqueOrThrow({ where: { id } });
-  for (const [version, days] of [['V1',5],['V2',4],['V3',2],['V4',3]]) {
+  const admin = await createAuthToken({ role: 'admin', id: 'ADM-NANDED-01', display_name: 'Demo', department_id: 'D020' });
+  const policyRoute = require('../src/app/api/admin/policy/route.ts');
+  const adminRequest = body => new NextRequest('http://localhost/api/admin/policy', {
+    method: body ? 'POST' : 'GET', headers: { cookie: AUTH_COOKIE_NAME + '=' + admin, 'content-type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+  const activate = body => policyRoute.POST(adminRequest(body));
+  let changes = 0;
+  const sequence = [['V2',4], ['V3',2], ['V4',3]];
+  if (start.version === 'V1') sequence.unshift(['V1',5]);
+  for (const [version, days] of sequence) {
     if (version === 'V3') for (const bad of badMasters) {
-      await assert.rejects(loadSnapshot(version, bad), e => { console.log(bad, e.message); return e instanceof InvalidPolicy; });
+      const before = await tx.policyLog.count();
+      const rejected = await activate({ version, bad });
+      assert.equal(rejected.status, 400);
+      console.log(bad, (await rejected.json()).error.message);
+      assert.equal(await tx.policyLog.count(), before);
       assert.equal((await get()).workflow.policy_version, 'V2');
     }
-    const snapshot = await loadSnapshot(version);
-    await applySnapshot(tx, snapshot);
+    const activation = await activate({ version });
+    assert.equal(activation.status, 200);
+    if (!(await activation.json()).data.repeated) changes++;
+    const lab = (await (await policyRoute.GET(adminRequest())).json()).data;
+    assert.equal(lab.version, version);
+    assert.equal(lab.directory.categories.filter(row => !row.category_id.startsWith('P')).length, new Map([
+      ['V1', 33], ['V2', 40], ['V3', 50], ['V4', 60],
+    ]).get(version));
+    assert.ok(lab.directory.categories.every(row => row.policy_version === version));
     const rag = await retrieveCategoriesHybrid('pothole', { disableEmbeddings: true });
     const row = await get();
     assert.equal(rag.candidates[0].row.responsible_department_id, row.departmentId);
@@ -52,9 +78,9 @@ async function demo(tx) {
     assert.equal(+row.submittedAt, +submittedAt);
     assert.equal(+row.dueAt, +submittedAt + days * 86400000);
     console.log(version, id, submittedAt.toISOString(), row.departmentId, row.assignee, row.dueAt.toISOString(), row.workflow.missing_fields);
-    assert.equal((await applySnapshot(tx, snapshot)).repeated, true);
+    assert.equal((await (await activate({ version })).json()).data.repeated, true);
     assert.equal(await tx.grievance.count(), count);
-    assert.equal(await tx.notification.count(), notifications);
+    assert.equal(await caseNotifications(), notifications);
   }
   // Submit an incomplete NEW case and finish it through the owner's tracker.
   // Stub only external screening and inference; the policy, SQL and auth are real.
@@ -117,7 +143,7 @@ async function demo(tx) {
   console.log('Verified V4 new intake, local review, tracker follow-up and evidence checks.');
   let row = await get();
   const workflow = workflowOf(row);
-  assert.equal(workflow.policy_history.length, 3);
+  assert.equal(workflow.policy_history.length, changes);
   for (const hours of [12,6,0]) {
     const now = row.dueAt;
     const patch = await escalate(tx, row, workflow, 'deadline', now);
@@ -125,6 +151,40 @@ async function demo(tx) {
     row = { ...row, ...patch };
   }
   assert.equal(row.escalationHold, 'SENIOR_REVIEW');
+  const lockedCase = await tx.grievance.create({ data: {
+    id: id + '-locked', categoryId: 'C001', departmentId: 'D001', status: 'PENDING_REVIEW', routingLocked: true,
+    language: 'en', priority: 'HIGH', descriptionMasked: 'Synthetic locked report',
+    descriptionEnc: encryptField('Synthetic locked report', id + '-locked:description'),
+    taluka: 'Nanded', locality: 'Square', submittedAt, dueAt: new Date('2027-01-03'),
+    sensitive: false, identityHiding: false, protectedFiling: false,
+  } });
+  const lateCategory = await tx.grievance.create({ data: {
+    id: id + '-later', categoryId: 'C060', departmentId: 'D020', status: 'PENDING_REVIEW',
+    language: 'en', priority: 'CRITICAL', descriptionMasked: 'Restricted',
+    descriptionEnc: encryptField('Synthetic protected report', id + '-later:description'),
+    taluka: 'Nanded', locality: 'Restricted', submittedAt, dueAt: new Date('2026-12-30'),
+    sensitive: true, identityHiding: true, protectedFiling: true,
+  } });
+  const switchBack = await activate({ version: 'V2' });
+  assert.equal(switchBack.status, 200);
+  const unavailable = await tx.grievance.findUniqueOrThrow({ where: { id: lateCategory.id } });
+  const unavailableWorkflow = workflowOf(unavailable);
+  assert.equal(unavailable.categoryId, 'C060');
+  assert.deepEqual(unavailable.dueAt, lateCategory.dueAt);
+  assert.equal(unavailable.identityHiding, true);
+  assert.equal(unavailable.assignee, null);
+  assert.equal(unavailableWorkflow.policy_category_unavailable, true);
+  assert.match(await resolutionProblem(tx, unavailable.id, unavailableWorkflow, 'Demo note'), /Classify this case/);
+  const locked = await tx.grievance.findUniqueOrThrow({ where: { id: lockedCase.id } });
+  assert.equal(locked.departmentId, lockedCase.departmentId);
+  assert.equal(locked.routingLocked, true);
+  assert.equal(locked.gateOutcome, 'HUMAN_REVIEW');
+  assert.deepEqual(await tx.grievance.findUniqueOrThrow({ where: { id: resolved.id } }), resolved);
+  await applySnapshot(tx, await loadSnapshot('V4'));
+  const restored = await tx.grievance.findUniqueOrThrow({ where: { id: lateCategory.id } });
+  assert.equal(workflowOf(restored).policy_category_unavailable, false);
+  assert.equal(restored.identityHiding, true);
+  console.log('Verified V4 → V2 → V4, including retired category review and unchanged resolved history.');
   throw rollback;
 }
 

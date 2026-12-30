@@ -95,22 +95,18 @@ async function main() {
   assert.equal((await a.notices(admin)).filter(n => n.action === 'HUMAN_INTERVENTION').length, 1);
   console.log(second.dueAt.toISOString(), 'Senior deadline missed: admin intervention required');
 
-  const b = await fixture('HIGH', sup);
-  await b.resolve(sup);
+  const b = await fixture('CRITICAL', duty);
+  await b.resolve(duty);
   await b.dispute(0);
-  assert.equal((await b.read()).escalationHold, 'PRIORITY_REVIEW');
-  await b.desk(sup, 404);
+  assert.equal((await b.read()).escalationHold, null);
+  assert.equal((await b.read()).assignee, sup);
+  await b.desk(sup, 200);
   await b.desk(senior, 404);
-  assert.equal((await b.notices(admin)).filter(n => n.action === 'PRIORITY_REVIEW').length, 1);
-  await b.act(admin, 'RESOLVE_CASE', { resolutionText: 'Not allowed' }, 409);
-  const approve = { cycle: 1, note: 'Inspected the evidence. Check the valve again.' };
-  await b.act(admin, 'APPROVE_ESCALATION', approve);
-  await b.act(admin, 'APPROVE_ESCALATION', approve, 409);
-  assert.equal((await b.read()).assignee, senior);
-  assert.equal((await b.notices(senior)).filter(n => n.action === 'ESCALATION_ASSIGNED').length, 1);
-  await b.resolve(senior);
+  assert.equal((await b.notices(admin)).filter(n => n.action === 'PRIORITY_REVIEW').length, 0);
+  assert.equal((await b.notices(sup)).filter(n => n.action === 'ESCALATION_ASSIGNED').length, 1);
+  await b.resolve(sup);
   await b.dispute(0, 409);
-  console.log('PASS: high-priority dispute held for admin, released to senior exactly once.');
+  console.log('PASS: critical dispute escalated to supervisor without admin approval.');
 
   const c = await fixture('MEDIUM', duty);
   await checkDeadlines(c.id, c.dueAt);

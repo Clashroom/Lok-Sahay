@@ -1,3 +1,4 @@
+import { liveRead } from '../../services/liveRead';
 import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -242,12 +243,10 @@ export default function CaseDetailPage() {
         setRefreshTick(t => t + 1);
       }
     };
-    const interval = window.setInterval(refresh, 20_000);
-    window.addEventListener('focus', refresh);
+    const stop = liveRead(refresh, 20000, false);
     return () => {
       controller.abort();
-      window.clearInterval(interval);
-      window.removeEventListener('focus', refresh);
+      stop();
     };
   }, [decodedId, saving, sendingInfo, evidenceUploading]);
   const resolveFileInputRef = useRef<HTMLInputElement>(null);
@@ -428,6 +427,35 @@ export default function CaseDetailPage() {
         type: 'success',
         text: `Marked ${caseRow.grievance_id} as Resolved by human officer (${actorId}). Citizen can now confirm closure on /tracker.`,
       });
+    }
+  };
+
+  const handleRemoveAttachment = async (file: { id: string; name: string }) => {
+    if (evidenceUploading) return;
+    const remaining = activeAttachments.filter(item => item.id !== file.id);
+    if (!ENABLE_BACKEND_API || file.id.startsWith('local-')) {
+      setUploadedAttachments(remaining);
+      return;
+    }
+
+    setEvidenceUploading(true);
+    try {
+      await api<{ deleted: boolean }>(
+        `officer/attachment?id=${encodeURIComponent(file.id)}`,
+        undefined,
+        'DELETE',
+      );
+      setUploadedAttachments(remaining);
+      setActionBanner({ type: 'success', text: `Deleted ${file.name}.` });
+    } catch (error) {
+      setActionBanner({
+        type: 'error',
+        text: error instanceof Error && error.message
+          ? error.message
+          : `Could not delete ${file.name}. Please retry.`,
+      });
+    } finally {
+      setEvidenceUploading(false);
     }
   };
 
@@ -1301,11 +1329,8 @@ export default function CaseDetailPage() {
                                   type="button"
                                   aria-label={`Remove ${file.name}`}
                                   title={`Remove ${file.name}`}
-                                  onClick={() => {
-                                    setUploadedAttachments(
-                                      activeAttachments.filter((item) => item.id !== file.id),
-                                    );
-                                  }}
+                                  disabled={evidenceUploading}
+                                  onClick={() => void handleRemoveAttachment(file)}
                                   className="inline-flex items-center justify-center w-5 h-5 rounded-md text-slate-500 hover:text-red-700 hover:bg-red-100 transition-colors shrink-0 cursor-pointer"
                                 >
                                   <X className="w-3.5 h-3.5" aria-hidden="true" />

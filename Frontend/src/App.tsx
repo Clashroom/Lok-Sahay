@@ -1,3 +1,6 @@
+import { WorkspaceVersion } from './context/WorkspaceVersion';
+import { liveRead } from './services/liveRead';
+import { ApiError } from './services/api';
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { MotionConfig, motion } from 'motion/react';
@@ -6,7 +9,7 @@ import ErrorBoundary from './components/shared/ErrorBoundary';
 import { Skeleton, SkeletonCard, SkeletonTable } from './components/shared/Skeleton';
 import LandingPreloader from './components/hero/LandingPreloader';
 import { ENABLE_BACKEND_API } from './config/siteConfig';
-import { clearWorkspace, loadDirectory, loadWorkspace } from './services/dataRepo';
+import { clearWorkspace, loadDirectory, loadWorkspace, refreshWorkspace } from './services/dataRepo';
 import { getSession, subscribeSession, syncBackendSession } from './services/authSession';
 import lokSahayIcon from './assets/lok-sahay-icon.png';
 import lokSahayWordmark from './assets/lok-sahay-wordmark.png';
@@ -20,6 +23,8 @@ const OfficerDashboardPage = lazy(() => import('./pages/officer/OfficerDashboard
 const ReviewQueuePage = lazy(() => import('./pages/officer/ReviewQueuePage'));
 const CaseDetailPage = lazy(() => import('./pages/officer/CaseDetailPage'));
 const IncidentsPage = lazy(() => import('./pages/officer/IncidentsPage'));
+const CCIDPage = lazy(() => import('./pages/officer/CCIDPage'));
+const AdminCCIDPage = lazy(() => import('./pages/admin/AdminCCIDPage'));
 const AlertsPage = lazy(() => import('./pages/officer/AlertsPage'));
 const ProfileDetailsPage = lazy(() => import('./pages/officer/ProfileDetailsPage'));
 const ChangePasswordPage = lazy(() => import('./pages/officer/ChangePasswordPage'));
@@ -105,6 +110,10 @@ function WorkspaceGate({ children }: { children: ReactNode }) {
 }
 
 function WorkspaceLoader({ path, children }: { path: string; children: ReactNode }) {
+  const { pathname } = useLocation();
+  const dashboard = /^\/(citizen(?:\/dashboard)?|officer(?:\/(?:review|alerts|incidents))?|admin(?:\/action-needed)?)\/?$/.test(pathname);
+  const [version, setVersion] = useState(0);
+  const [stale, setStale] = useState(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
   useEffect(() => {
     const controller = new AbortController();
@@ -116,8 +125,29 @@ function WorkspaceLoader({ path, children }: { path: string; children: ReactNode
       clearWorkspace();
     };
   }, [path]);
+  useEffect(() => {
+    if (!dashboard || status !== 'ready') return;
+    const controller = new AbortController();
+    const stop = liveRead(async () => {
+      try {
+        if (await refreshWorkspace(path, controller.signal)) setVersion(v => v + 1);
+        if (!controller.signal.aborted) setStale(false);
+      } catch (error) {
+        if (!controller.signal.aborted) setStale(true);
+        if (!controller.signal.aborted && error instanceof ApiError && [401, 403].includes(error.status)) {
+          clearWorkspace();
+          setStatus('failed');
+        }
+        throw error;
+      }
+    }, 30000, false);
+    return () => { controller.abort(); stop(); };
+  }, [dashboard, status, path]);
   if (status === 'failed') return <BackendError />;
-  return status === 'ready' ? children : <WorkspaceSkeleton />;
+  return status === 'ready' ? <WorkspaceVersion.Provider value={version}>
+    {dashboard && stale && <p role="status" className="bg-amber-50 p-2 text-center">Showing the last available data. Retrying automatically.</p>}
+    {children}
+  </WorkspaceVersion.Provider> : <WorkspaceSkeleton />;
 }
 
 function BackendError() {
@@ -166,6 +196,7 @@ export default function App() {
                 <Route path="/officer/incidents" element={<IncidentsPage />} />
                 <Route path="/officer/incidents/:id" element={<IncidentsPage />} />
                 <Route path="/officer/alerts" element={<AlertsPage />} />
+                <Route path="/officer/ccid" element={<CCIDPage />} />
                 <Route path="/officer/profile" element={<ProfileDetailsPage />} />
                 <Route path="/officer/change-password" element={<ChangePasswordPage />} />
 
@@ -173,6 +204,7 @@ export default function App() {
                 <Route path="/admin/action-needed" element={<AdminActionNeededPage />} />
                 <Route path="/admin/agent" element={<AdminAgentPage />} />
                 <Route path="/admin/policy" element={<AdminPolicyPage />} />
+                <Route path="/admin/ccid" element={<AdminCCIDPage />} />
                 <Route path="/admin/audit" element={<AdminAuditPage />} />
                 <Route path="/admin/traces" element={<AdminTracesPage />} />
                 <Route path="/admin/profile" element={<ProfileDetailsPage />} />

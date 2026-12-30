@@ -5,6 +5,7 @@ import { readDataset } from './datasets';
 import { readLandmark } from './dataProtection';
 import { decryptWorkflow } from './protectedWorkflow';
 import { originalPolicy } from './livePolicy';
+import { isProtectedCategoryRow } from './policyAgent';
 export { recordEvent } from './audit';
 
 export function failure(message: string, status = 503) {
@@ -38,7 +39,10 @@ export async function caseView(row: Grievance, full = true, staff = false) {
   const category = /^C03[123]$/.test(row.categoryId) && (!legacy || legacy === 'phase2-v1' || legacy === 'V1')
     ? (await originalPolicy()).categories.find(c => c.category_id === row.categoryId)
     : await categoryFor(row.categoryId);
-  const hideLocation = !full && (row.identityHiding || row.sensitive);
+  const publicAnonymous = !full && row.protectedFiling;
+  const hideLocation = !full && (row.identityHiding || row.sensitive || row.protectedFiling);
+  // Anonymous routing sets row.sensitive even for ordinary civic categories.
+  const hideCategory = publicAnonymous && (!category || isProtectedCategoryRow(category));
   const workflow = full ? protectedWorkflowOf(row) : {};
   if (row.sensitive || row.identityHiding || row.protectedFiling) {
     if (Array.isArray(workflow.priority_audit)) workflow.priority_audit = workflow.priority_audit.map(entry =>
@@ -54,10 +58,18 @@ export async function caseView(row: Grievance, full = true, staff = false) {
     : [];
   const isRoutine = !row.sensitive && !row.identityHiding && !row.protectedFiling;
   const rawWorkflow = (row.workflow ?? {}) as Prisma.JsonObject;
-  const publicTimelineEvents = !full && isRoutine && Array.isArray(rawWorkflow.timeline_events)
+  const publicTimelineEvents = !full && (isRoutine || publicAnonymous) && Array.isArray(rawWorkflow.timeline_events)
     ? rawWorkflow.timeline_events.map((event, idx) => {
         if (!event || typeof event !== 'object' || Array.isArray(event)) return null;
         const ev = event as Prisma.JsonObject;
+        if (publicAnonymous) {
+          // Publish milestones, never staff notes, names, or arbitrary event text.
+          const title = String(ev.title);
+          if (!['ASSIGN CASE', 'START WORK', 'RESOLVE CASE', 'CITIZEN REOPEN CASE',
+            'CITIZEN CONFIRM CLOSURE', 'REQUEST INFO', 'CITIZEN REPLY INFO', 'TRANSFER CASE'].includes(title)) return null;
+          return { id: 'milestone-' + idx, timestamp: typeof ev.timestamp === 'string' ? ev.timestamp : '',
+            actor: 'Portal', title, detail: '', status: 'completed' };
+        }
         return {
           id: typeof ev.id === 'string' ? ev.id : `evt-${idx + 1}`,
           timestamp: typeof ev.timestamp === 'string' ? ev.timestamp : '',
@@ -110,8 +122,9 @@ export async function caseView(row: Grievance, full = true, staff = false) {
     previous_department_id: staff ? row.previousDepartmentId : undefined,
     transfer_streak: staff ? row.transferStreak : undefined,
     partial_closure: full ? workflow.partial_closure : undefined,
-    grievance_id: row.id, category_id: row.categoryId, department_id: row.departmentId,
-    category: category?.category ?? row.categoryId, subcategory: category?.subcategory ?? '',
+    grievance_id: row.id, category_id: hideCategory ? '' : row.categoryId, department_id: hideCategory ? '' : row.departmentId,
+    category: hideCategory ? 'Anonymous grievance' : category?.category ?? row.categoryId,
+    subcategory: hideCategory ? 'Restricted review' : category?.subcategory ?? '',
     complaint_text: full ? row.descriptionMasked : '',
     broad_location_taluka: hideLocation ? '' : row.taluka,
     broad_location_locality: hideLocation ? '' : row.locality,
@@ -121,12 +134,12 @@ export async function caseView(row: Grievance, full = true, staff = false) {
     status: statuses[row.status], priority: row.priority, language: row.language,
     sla_days: Math.round((+row.dueAt - +(row.slaStartedAt ?? row.submittedAt)) / 86400000),
     sensitive: row.sensitive, identity_hiding: row.identityHiding || row.protectedFiling,
-    assigned_officer: full && row.escalationHold ? (row.protectedFiling ? "Restricted review" : "Admin review") : row.assignee ?? (category?.responsible_department_id === row.departmentId
+    assigned_officer: publicAnonymous ? 'Restricted review' : full && row.escalationHold ? (row.protectedFiling ? "Restricted review" : "Admin review") : row.assignee ?? (category?.responsible_department_id === row.departmentId
       ? category.default_assignee.replace(/\s*\(Demo\)/gi, '') : 'Department duty desk'),
     assigned_officer_portal_id: full && !row.escalationHold ? row.assignee : undefined,
     incident_id: full ? row.incidentId : undefined,
-    ai_confidence: typeof row.confidence === 'number' ? row.confidence : null,
-    ai_rationale: row.gateReason,
+    ai_confidence: !publicAnonymous && typeof row.confidence === 'number' ? row.confidence : null,
+    ai_rationale: publicAnonymous ? '' : row.gateReason,
     gate_outcome: full ? (row.gateOutcome ?? 'HUMAN_REVIEW') : undefined,
     requires_human_review: full
       ? (typeof workflow.requiresHumanReview === 'boolean' ? workflow.requiresHumanReview : row.gateOutcome !== 'AUTO_ROUTED')
