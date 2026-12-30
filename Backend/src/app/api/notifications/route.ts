@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import type { AuthUser } from '@/lib/authJwt';
 import { prisma } from '@/lib/db';
+import { citizenInbox } from '@/lib/citizenInbox';
 import { staffCaseScope } from '@/lib/caseAccess';
 import { failure, session } from '@/lib/portal';
 import { initialDelivery, webhookConfig } from '@/lib/webhooks';
@@ -20,18 +21,16 @@ async function accessibleEvents(user: AuthUser): Promise<Prisma.NotificationWher
       { grievance: scope.readWhere, departmentId: user.department_id, action: { in: ['ASSIGN_PARALLEL', 'REOPEN_PARALLEL'] } },
     ] };
   }
-  if (!user.phone_hash) return { OR: [] };
-  return { grievance: { phoneHash: user.phone_hash, protectedFiling: false },
-    NOT: { action: { in: ['ROUTING_LOOP', 'ASSIGN_PARALLEL', 'REOPEN_PARALLEL', 'COMPLETE_PARALLEL', 'REMOVE_PARALLEL'] } } };
+  return citizenInbox(user.phone_hash);
 }
 
 // Both parties can see the full thread, but only incoming messages belong in the bell.
 // Filter before pagination and counting, including for messages sent before this change.
 function inboxFor(user: AuthUser, scope: Prisma.NotificationWhereInput): Prisma.NotificationWhereInput {
-  const excluded = user.role === 'citizen' ? ['CITIZEN_REPLY_INFO'] : ['REQUEST_INFO'];
+  if (user.role === 'citizen') return scope;
+  const excluded = ['REQUEST_INFO'];
   if (user.role === 'admin') excluded.push('ASSIGN_PARALLEL', 'REOPEN_PARALLEL');
-  if (user.role === 'citizen') excluded.push('PRIORITY_REVIEW', 'HUMAN_INTERVENTION', 'ESCALATION_ASSIGNED', 'SLA_BREACH');
-  const recipients = user.role === 'admin' ? ['@admin', user.id] : user.role === 'citizen' ? [] : [user.id];
+  const recipients = user.role === 'admin' ? ['@admin', user.id] : [user.id];
   return { AND: [scope, { OR: [{ recipientId: null }, { recipientId: { in: recipients } }] }],
     action: { notIn: excluded } };
 }

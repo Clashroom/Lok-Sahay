@@ -78,6 +78,7 @@ export default function CitizenAuthForm({
   const prefersReduced = useReducedMotion();
   const [phase, setPhase] = useState<CitizenAuthPhase>('aadhaar_entry');
   const [otp, setOtp] = useState('');
+  const [delivery, setDelivery] = useState('');
   const [aadhaarError, setAadhaarError] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
@@ -153,8 +154,9 @@ export default function CitizenAuthForm({
     }
 
     try {
-      await requestOtp(aadhaarDigits);
+      const hint = await requestOtp(aadhaarDigits);
       if (!mountedRef.current || reqId !== requestIdRef.current) return;
+      setDelivery(hint);
       setOtp('');
       setPhase('otp_sent');
       setCooldown(OTP_RESEND_COOLDOWN_SECONDS);
@@ -408,7 +410,7 @@ export default function CitizenAuthForm({
                 onResend={() => handleSendOtp(true)}
                 label={ENABLE_BACKEND_API ? copy.otpLabelBackend : copy.otpLabel}
                 placeholder={copy.otpPlaceholder}
-                deliveryMessage={copy.otpSentMessage}
+                deliveryMessage={delivery || copy.otpSentMessage}
                 resendLabel={copy.resendOtpBtn}
                 resendCooldownLabel={copy.resendCooldownLabel}
               />

@@ -1,4 +1,7 @@
-import { extractAssetIdentifiers, extractSiteTokens, normalizeLocationAlias } from './caseAgents';
+import {
+  extractAssetIdentifiers, extractCivicConcepts, extractSiteTokens, normalizeLocationAlias,
+  type MemoryEvidenceCard,
+} from './caseAgents';
 import { isProtectedAllegationCategoryId } from './policyAgent';
 
 export const DEFAULT_RECURRENCE_WINDOW_DAYS = 90;
@@ -273,4 +276,67 @@ export function detectPossibleRecurrence(
   );
 
   return matches;
+}
+
+/** Informational only: the longer memory lookback does not widen the alert window. */
+export function describeRepairHistory(
+  current: RecurrenceTicketInput,
+  memory: {
+    matches: MemoryEvidenceCard[];
+    repairs: RecurrencePriorCandidate[];
+    linkedReports: { id: string; submittedAt: Date }[];
+    dismissedIds: Set<string>;
+  },
+): string {
+  const place = [current.locality, current.taluka].filter(Boolean).join(', ');
+  const ticket = { id: current.id, submittedAt: new Date(current.submittedAt) };
+  const linked = [...memory.linkedReports].sort((a, b) =>
+    a.submittedAt.getTime() - b.submittedAt.getTime() || a.id.localeCompare(b.id));
+  const cite = (report: typeof ticket) =>
+    `${report.id} (${report.submittedAt.toISOString().slice(0, 10)})`;
+  const first = linked.length && linked[0].submittedAt < ticket.submittedAt ? linked[0] : ticket;
+  const citations = [ticket, ...linked.slice(0, 2)].map(cite).join(', ');
+  const cluster = linked.length
+    ? `In ${place}, ${linked.length + 1} reports describe one incident: ${citations}${linked.length > 2 ? ', …' : ''}. They do not count as separate failures.`
+    : '';
+
+  // A late duplicate must not move the start of the incident past a repair.
+  const [prior] = detectPossibleRecurrence(
+    { ...current, submittedAt: first.submittedAt },
+    memory.repairs.filter(r => !memory.dismissedIds.has(r.grievanceId)), new Set(), new Date(), 365,
+  );
+  if (!prior) {
+    if (cluster) return cluster;
+    const nearby = memory.matches.find(card =>
+      card.source_kind === 'Operational'
+      && normalizePlace(card.taluka) === normalizePlace(current.taluka)
+      && normalizePlace(card.locality) === normalizePlace(current.locality)
+      && !memory.dismissedIds.has(card.grievance_id),
+    );
+    if (nearby) {
+      const reason = nearby.verified_fix
+        ? 'The records do not establish a separate failure at the same site after that repair.'
+        : nearby.outcome_label === 'Repair reported'
+          ? 'An officer reported a repair, but the citizen has not confirmed it.'
+          : 'The earlier case has no confirmed repair.';
+      return `${cite(ticket)} and ${nearby.grievance_id} (${nearby.date}) both concern ${place}. ${reason} Similar reports alone do not establish recurrence.`;
+    }
+    return `For ${cite(first)} in ${place}, the records checked show no matching citizen-confirmed repair in the preceding year. Similar reports alone do not establish recurrence.`;
+  }
+
+  const concepts = extractCivicConcepts(current.description);
+  const advice = concepts.has('pipe_burst') || /\bwater leak\w*\b/i.test(current.description)
+    ? 'A damaged pipe or joint could explain the leak. Consider a preventive pressure test and inspection of nearby joints.'
+    : concepts.has('pothole_road')
+      ? 'Poor drainage could be weakening the road. Consider inspecting the drains and road base before resurfacing.'
+      : 'An underlying fault may remain. Consider a preventive site inspection and review the earlier repair record.';
+  const days = prior.daysSinceClosure;
+  const gap = days === 0 ? 'less than a day' : `${days} day${days === 1 ? '' : 's'}`;
+  const subject = cluster ? 'The first report came' : `${cite(first)} in ${place} came`;
+  return [
+    cluster,
+    `${subject} ${gap} after a citizen-confirmed repair at ${prior.matchedAssetOrSite} (${prior.priorGrievanceId}, closed ${prior.closedAt.slice(0, 10)}).`,
+    'This suggests a possible recurrence, but the cause is uncertain.',
+    `For officer review: ${advice}`,
+  ].filter(Boolean).join(' ');
 }

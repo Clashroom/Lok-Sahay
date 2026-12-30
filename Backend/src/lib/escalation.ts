@@ -58,6 +58,14 @@ export async function escalate(tx: Prisma.TransactionClient, row: Grievance,
     recipientId: privateCase ? null : assignee ?? '@admin',
     dedupeKey: row.id + ':escalation:' + cycle, createdAt: now,
   } });
+  // Give the citizen a separate public update, never the private staff escalation.
+  if (!privateCase && row.phoneHash) {
+    await tx.notification.create({ data: {
+      grievanceId: row.id, departmentId: row.departmentId, recipientId: '@citizen',
+      action: trigger === 'deadline' ? 'CASE_OVERDUE' : approval ? 'ESCALATION_APPROVED' : 'CASE_REOPENED',
+      dedupeKey: row.id + ':citizen-escalation:' + cycle, createdAt: now, delivery: initialDelivery(),
+    } });
+  }
   return { escalationLevel: level, escalationHold: hold, assignee, slaCycle: cycle,
     slaStartedAt: hold ? row.slaStartedAt : now, dueAt };
 }

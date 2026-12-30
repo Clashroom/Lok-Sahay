@@ -46,6 +46,7 @@ function deriveOutcomeLabel(match: CaseMemoryMatch): CaseMemoryOutcomeLabel {
 
 export default function CaseMemory({ id }: { id: string }) {
   const [matches, setMatches] = useState<CaseMemoryMatch[]>([]);
+  const [analysis, setAnalysis] = useState('');
   const [message, setMessage] = useState('Finding reliable prior incidents…');
   const [retrievalMode, setRetrievalMode] = useState<string | null>(null);
   const [modelVersion, setModelVersion] = useState<string | null>(null);
@@ -61,6 +62,7 @@ export default function CaseMemory({ id }: { id: string }) {
     let active = true;
     api<{
       matches: CaseMemoryMatch[];
+      analysis?: string;
       restricted?: boolean;
       retrieval_mode?: string;
       retrievalMode?: string;
@@ -71,6 +73,7 @@ export default function CaseMemory({ id }: { id: string }) {
         if (!active) return;
         const distinct = (data.matches ?? []).slice(0, MAX_EVIDENCE_CARDS);
         setMatches(distinct);
+        setAnalysis(data.restricted ? '' : data.analysis ?? '');
         setRetrievalMode(
           data.retrieval_mode ?? data.retrievalMode ?? distinct[0]?.retrieval_mode ?? null,
         );
@@ -78,7 +81,7 @@ export default function CaseMemory({ id }: { id: string }) {
         setMessage(
           data.restricted
             ? 'Lookup disabled for protected cases.'
-            : distinct.length
+            : distinct.length || data.analysis
               ? ''
               : data.empty_message || 'No reliable previous repair found.',
         );
@@ -126,6 +129,8 @@ export default function CaseMemory({ id }: { id: string }) {
         'PATCH',
       );
       if (decision === 'DISMISSED') {
+        setAnalysis('');
+        setRetry(value => value + 1);
         setRecurrences((prev) => prev.filter((r) => r.pairKey !== item.pairKey));
         setRecurrenceNote(`Dismissed link to ${item.priorGrievanceId}. Pair will stay suppressed.`);
       } else {
@@ -177,6 +182,13 @@ export default function CaseMemory({ id }: { id: string }) {
           </div>
         )}
       </div>
+
+      {analysis && (
+        <p className="rounded-xl border border-blue-200 bg-blue-50/60 px-3.5 py-3 text-sm leading-relaxed text-slate-800 break-words">
+          <strong className="text-[#0B2545]">Repair history: </strong>
+          {analysis}
+        </p>
+      )}
 
       {/* P3-04: Possible Recurrence after Citizen-Confirmed Repair */}
       {(recurrences.length > 0 || recurrenceNote) && (

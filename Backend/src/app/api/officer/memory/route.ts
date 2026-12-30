@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { failure, session } from '@/lib/portal';
 import { memoryAgent } from '@/lib/caseAgents';
+import { readLandmark } from '@/lib/dataProtection';
+import { describeRepairHistory } from '@/lib/recurrence';
 import { restricted, staffCaseScope } from '@/lib/caseAccess';
 import { recordAgentResult, withTrace } from '@/lib/telemetry/tracing';
 
@@ -26,13 +28,21 @@ export async function GET(request: NextRequest) {
       });
     }
     return await withTrace('memory-agent', request, { knownDetails: { categoryId: row.categoryId } }, async () => {
-      const matches = await memoryAgent(row);
+      const memory = await memoryAgent(row, { scope: scope.where });
+      const matches = memory?.matches ?? [];
+      const analysis = memory ? describeRepairHistory({
+        id: row.id, incidentId: row.incidentId, submittedAt: row.submittedAt,
+        categoryId: row.categoryId, departmentId: row.departmentId,
+        taluka: row.taluka, locality: row.locality, landmark: readLandmark(row),
+        description: row.descriptionMasked,
+      }, memory) : undefined;
       recordAgentResult(matches.length, 'matches');
       return NextResponse.json({
         data: {
           matches,
+          analysis,
           retrieval_mode: matches[0]?.retrieval_mode ?? 'lexical-multilingual-fallback',
-          empty_message: matches.length ? undefined : 'No reliable previous repair found.',
+          empty_message: matches.length || analysis ? undefined : 'No reliable previous repair found.',
           operational_count: matches.filter(m => m.source_kind === 'Operational').length,
           demo_count: matches.filter(m => m.source_kind === 'Demo').length,
         },

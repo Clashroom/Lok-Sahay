@@ -250,6 +250,7 @@ export default function IntakePage() {
 
   // Mock OTP preview states
   const [otpSent, setOtpSent] = useState(false);
+  const [otpDelivery, setOtpDelivery] = useState('');
   const [otpInput, setOtpInput] = useState('');
   const [otpError, setOtpError] = useState<string | null>(null);
   const [demoOtp, setDemoOtp] = useState<string | null>(null);
@@ -988,7 +989,7 @@ export default function IntakePage() {
     setOtpError(null);
     setOtpPending(true);
     try {
-      if (ENABLE_BACKEND_API) await requestOtp(clean);
+      if (ENABLE_BACKEND_API) setOtpDelivery(await requestOtp(clean));
       else setDemoOtp('123456');
       setOtpInput('');
       setOtpSent(true);
@@ -2091,7 +2092,7 @@ export default function IntakePage() {
             {demoOtp && (
               <p className="text-xs font-bold text-[#0B2545]">OTP: {demoOtp}</p>
             )}
-            <p className="text-xs text-slate-600">{ENABLE_BACKEND_API ? 'Use a fictional Aadhaar. Check the backend terminal for your test OTP.' : p2.otpDemoHint}</p>
+            <p className="text-xs text-slate-600">{ENABLE_BACKEND_API ? (otpSent ? otpDelivery : 'Use a fictional Aadhaar.') : p2.otpDemoHint}</p>
           </div>
         )}
       </div>

@@ -1,4 +1,10 @@
 const labels: Record<string, [string, string, string]> = {
+  AUTO_ASSIGN: ['Assigned to the department duty officer', 'विभागीय अधिकारी को सौंपा गया', 'विभागीय अधिकाऱ्याकडे सोपवले'],
+  STATUS_UPDATE: ['Case status update', 'शिकायत की स्थिति', 'तक्रारीची स्थिती'],
+  CASE_OVERDUE: ['Deadline missed · case escalated', 'समय सीमा बीती · मामला आगे भेजा', 'मुदत संपली · तक्रार पुढे पाठवली'],
+  CASE_REOPENED: ['Case reopened for review', 'शिकायत फिर से खोली गई', 'तक्रार पुन्हा उघडली'],
+  ESCALATION_APPROVED: ['Escalation approved', 'मामला आगे भेजने की स्वीकृति', 'तक्रार पुढे पाठवण्यास मंजुरी'],
+  TRIGGER_WEBHOOK: ['Workflow triggered', 'वर्कफ़्लो शुरू किया गया', 'कार्यप्रवाह सुरू केला'],
   PRIORITY_REVIEW: ['High-priority dispute · review before assignment', 'उच्च प्राथमिकता विवाद · आवंटन से पहले समीक्षा करें', 'उच्च प्राधान्याचा आक्षेप · नेमणुकीपूर्वी तपासा'],
   HUMAN_INTERVENTION: ['Escalation needs human intervention', 'अधिकारी का हस्तक्षेप आवश्यक है', 'अधिकाऱ्याचा हस्तक्षेप आवश्यक आहे'],
   ESCALATION_ASSIGNED: ['Reopened grievance assigned to you', 'पुनः खोली गई शिकायत आपको सौंपी गई', 'पुन्हा उघडलेली तक्रार तुमच्याकडे सोपवली आहे'],

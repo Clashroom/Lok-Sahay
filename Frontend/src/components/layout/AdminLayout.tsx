@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   ExclamationCircleIcon,
+  ChatBubbleLeftRightIcon,
   ShieldCheckIcon,
   ClipboardDocumentListIcon,
   Bars3Icon,
@@ -83,6 +84,7 @@ export default function AdminLayout({
       matchPrefixes: ['/admin', '/admin/action-needed'],
       icon: ExclamationCircleIcon,
     },
+    ...(ENABLE_BACKEND_API ? [{ label: 'Action agent', to: '/admin/agent', icon: ChatBubbleLeftRightIcon }] : []),
     { label: ol.nav.policyViewer, to: '/admin/policy', icon: ShieldCheckIcon },
     { label: ol.nav.auditLog, to: '/admin/audit', icon: ClipboardDocumentListIcon },
   ];

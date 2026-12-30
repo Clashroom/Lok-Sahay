@@ -74,6 +74,7 @@ const { issueReceipt, grantReceipt, receiptCookie } = require('@/lib/privateRece
 const { GET: alertsGET, PATCH: alertsPATCH } = require('@/app/api/officer/alerts/route');
 const { GET: analyticsGET } = require('@/app/api/officer/analytics/route');
 const { GET: recurrenceGET, PATCH: recurrencePATCH } = require('@/app/api/officer/recurrence/route');
+const { GET: memoryGET } = require('@/app/api/officer/memory/route');
 const { POST: ttsPOST } = require('@/app/api/tts/route');
 const { POST: resolveIncidentPOST } = require('@/app/api/officer/incidents/resolve/route');
 const { POST: grievanceActionPOST } = require('@/app/api/grievances/action/route');
@@ -406,6 +407,56 @@ test('Phase 3 T01-T18 Release Suite', async t => {
     assert.equal((await analyticsGET(makeReq('/api/officer/analytics', undefined, waterCookie, 'GET'))).status, 200);
   });
 
+  await t.test('Case Memory: three reports of one leak vs a new leak six months after repair', async () => {
+    const site = { locality: `Leak-${RUN}`, descriptionMasked: 'Pipe 12 leaking near school' };
+    const first = new Date(Date.now() - 185 * 86400_000);
+    const closed = new Date(first.getTime() + 2 * 86400_000);
+    const later = new Date(closed.getTime() + 181 * 86400_000);
+    const cluster = [1, 2, 3].map(n => `${RUN}-LEAK-${n}`);
+    const newId = `${RUN}-LATER`;
+    tickets.push(...cluster, newId);
+    for (const [i, id] of cluster.entries()) {
+      await createTicket({
+        ...site, id, incidentId: `${RUN}-ONE`, status: 'CLOSED',
+        submittedAt: new Date(first.getTime() + i * 60000),
+        workflow: {
+          retrievalEligible: true, resolution_text: 'Replaced pipe joint',
+          closure_feedback: { resolved: true, timestamp: closed.toISOString() },
+        },
+      });
+    }
+    const memory = async id => {
+      const res = await memoryGET(makeReq(`/api/officer/memory?id=${id}`, undefined, waterCookie, 'GET'));
+      assert.equal(res.status, 200);
+      return (await res.json()).data;
+    };
+    const single = await memory(cluster[0]);
+    assert.match(single.analysis, /3 reports.*one incident/);
+    for (const id of cluster) assert.ok(single.analysis.includes(id));
+    assert.doesNotMatch(single.analysis, /possible recurrence|pressure test/);
+    assert.ok(!single.matches.some(card => cluster.includes(card.grievance_id)));
+
+    await createTicket({ ...site, id: newId, submittedAt: later });
+    const repeated = await memory(newId);
+    for (const value of [newId, site.locality, 'Nanded', later.toISOString().slice(0, 10),
+      closed.toISOString().slice(0, 10), '181 days', 'pipe 12', 'possible recurrence',
+      'cause is uncertain', 'officer review', 'pressure test']) {
+      assert.ok(repeated.analysis.includes(value), repeated.analysis);
+    }
+    assert.equal(cluster.filter(id => repeated.analysis.includes(id)).length, 1);
+    assert.equal(repeated.matches.filter(card => cluster.includes(card.grievance_id)).length, 1);
+
+    // An unconfirmed repair is context, not evidence of a new failure.
+    await prisma.grievance.updateMany({
+      where: { id: { in: cluster } },
+      data: { workflow: { retrievalEligible: true, resolution_text: 'Replaced pipe joint',
+        resolution_date: closed.toISOString(), resolution_actor: 'OFFICER' } },
+    });
+    const reported = await memory(newId);
+    assert.match(reported.analysis, /citizen has not confirmed/);
+    assert.doesNotMatch(reported.analysis, /possible recurrence|pressure test/);
+  });
+
   await t.test('T10: Recurrence detection & dismissed suppression via API', async () => {
     const loc = `RecLoc-${RUN}`;
     const closedAt = new Date(Date.now() - 18 * 86400_000);
@@ -472,6 +523,8 @@ test('Phase 3 T01-T18 Release Suite', async t => {
 
     const getRes2 = await recurrenceGET(makeReq(`/api/officer/recurrence?id=${newId}`, undefined, waterCookie, 'GET'));
     assert.equal((await getRes2.json()).data.matches.length, 0);
+    const memoryRes = await memoryGET(makeReq(`/api/officer/memory?id=${newId}`, undefined, waterCookie, 'GET'));
+    assert.doesNotMatch((await memoryRes.json()).data.analysis, /possible recurrence/);
 
     // Pure check: detectPossibleRecurrence rejects suppressed key
     const suppressed = detectPossibleRecurrence(

@@ -4,6 +4,7 @@ import { prisma } from './db';
 import { workflowOf } from './portal';
 import { restricted, routineCases } from './caseAccess';
 import { readLandmark } from './dataProtection';
+import type { RecurrencePriorCandidate } from './recurrence';
 import { cosineSimilarity as embeddingCosine, embedText, getActiveEmbeddingMetadata } from './embeddings';
 
 export type MemoryOutcomeLabel =
@@ -482,36 +483,44 @@ export function validateGroundedMemoryAnswer(answer: string, allowedIds: Set<str
 const MIN_MEMORY_RELEVANCE = 0.48;
 const MAX_MEMORY_CARDS = 4;
 
-export async function memoryAgent(row: Grievance, options?: { retrievalMode?: string }): Promise<MemoryEvidenceCard[]> {
-  if (restricted(row) || workflowOf(row).retrievalEligible !== true) return [];
-  const activeMeta = options?.retrievalMode ? null : await getActiveEmbeddingMetadata().catch(() => null);
-  const retrievalMode = options?.retrievalMode ?? activeMeta?.mode ?? 'phrase-only';
+export async function memoryAgent(row: Grievance, options: { scope: Prisma.GrievanceWhereInput; retrievalMode?: string }) {
+  if (restricted(row) || workflowOf(row).retrievalEligible !== true) return null;
+  const activeMeta = options.retrievalMode ? null : await getActiveEmbeddingMetadata().catch(() => null);
+  const retrievalMode = options.retrievalMode ?? activeMeta?.mode ?? 'phrase-only';
   const queryEmbedding = activeMeta && activeMeta.mode !== 'disabled' && activeMeta.mode !== 'unavailable'
     ? await embedText(row.descriptionMasked, 'query').catch(() => null)
     : null;
   // All sources must respect the authorized ticket's department, including reassigned cases.
-  const earlier = {
+  const sameQueue = {
     categoryId: row.categoryId,
     departmentId: row.departmentId,
     sensitive: false,
     identityHiding: false,
-    submittedAt: { lt: row.submittedAt },
   };
-  const [portal, archive, examples] = await Promise.all([
+  const before = { submittedAt: { lt: row.submittedAt } };
+  const [portal, archive, examples, dismissed] = await Promise.all([
     prisma.grievance.findMany({
       where: {
-        ...earlier,
+        ...sameQueue,
+        // Include the current cluster even when viewing its first report. Its
+        // members explain report volume but are never prior repair evidence.
+        AND: [options.scope, row.incidentId ? { OR: [before, { incidentId: row.incidentId }] } : before],
+        id: { not: row.id },
         routingLocked: false, escalationHold: null,
         protectedFiling: false,
         workflow: { path: ['retrievalEligible'], equals: true },
       },
       select: {
         id: true, incidentId: true, descriptionMasked: true, taluka: true, locality: true,
-        workflow: true, status: true, submittedAt: true,
+        workflow: true, status: true, submittedAt: true, landmarkEnc: true,
       },
     }),
-    prisma.historicalCase.findMany({ where: earlier }),
+    prisma.historicalCase.findMany({ where: { ...sameQueue, ...before } }),
     readDataset('history'),
+    prisma.recurrenceDecision.findMany({
+      where: { newGrievanceId: row.id, decision: 'DISMISSED' },
+      select: { priorGrievanceId: true },
+    }),
   ]);
   const words = terms(row.descriptionMasked);
   const rowConcepts = extractCivicConcepts(row.descriptionMasked);
@@ -634,15 +643,33 @@ export async function memoryAgent(row: Grievance, options?: { retrievalMode?: st
     });
     for (const item of current) records.delete(item.id);
   }
+  const linkedReports: { id: string; submittedAt: Date }[] = [];
+  const repairs: RecurrencePriorCandidate[] = [];
+  function rememberRepair(id: string, closedAt: Date | string | null, item?: Pick<Grievance, 'id' | 'landmarkEnc'>) {
+    const card = records.get(id);
+    if (!card?.verified_fix || !closedAt || card.source === 'Demo') return;
+    repairs.push({
+      grievanceId: id, incidentId: card.incident_id, categoryId: row.categoryId,
+      departmentId: row.departmentId, taluka: card.taluka, locality: card.locality,
+      description: card.complaint, landmark: item ? landmarkOf(item) : undefined,
+      closedAt, outcomeLabel: card.outcome_label,
+      sourceKind: card.source_kind, status: card.status,
+    });
+  }
+  // Only use archive rows that survived the live-record visibility check.
+  for (const item of archive) rememberRepair(item.id, item.resolvedAt);
   for (const item of portal) {
-    if (row.incidentId && item.incidentId === row.incidentId) continue;
+    if (row.incidentId && item.incidentId === row.incidentId) {
+      linkedReports.push({ id: item.id, submittedAt: item.submittedAt });
+      continue;
+    }
     const workflow = workflowOf(item);
     const status = item.status.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase());
     const action = item.status === 'RESOLVED' || item.status === 'CLOSED'
       ? workflow.resolution_text
       : workflow.partial_closure;
     const closureFeedback = workflow.closure_feedback && typeof workflow.closure_feedback === 'object'
-      ? (workflow.closure_feedback as { resolved?: boolean })
+      ? (workflow.closure_feedback as { resolved?: boolean; timestamp?: string })
       : null;
     records.set(
       item.id,
@@ -660,6 +687,10 @@ export async function memoryAgent(row: Grievance, options?: { retrievalMode?: st
         closureResolved: typeof closureFeedback?.resolved === 'boolean' ? closureFeedback.resolved : null,
       }),
     );
+    if (item.status === 'CLOSED') {
+      const closedAt = closureFeedback?.timestamp ?? workflow.resolution_date;
+      if (typeof closedAt === 'string') rememberRepair(item.id, closedAt, item);
+    }
   }
   records.delete(row.id);
 
@@ -699,5 +730,13 @@ export async function memoryAgent(row: Grievance, options?: { retrievalMode?: st
     top.push(card);
     if (top.length >= MAX_MEMORY_CARDS) break;
   }
-  return top;
+  // A dismissed incident must not reappear under a sibling report's ID.
+  const dismissedIds = new Set(dismissed.map(d => d.priorGrievanceId));
+  const dismissedIncidents = new Set(portal.filter(item => dismissedIds.has(item.id)).map(item => item.incidentId));
+  for (const item of portal) {
+    if (item.incidentId && dismissedIncidents.has(item.incidentId)) dismissedIds.add(item.id);
+  }
+  // Keep the representative for a grouped repair stable across repeated lookups.
+  repairs.sort((a, b) => a.grievanceId.localeCompare(b.grievanceId));
+  return { matches: top, linkedReports, repairs, dismissedIds };
 }

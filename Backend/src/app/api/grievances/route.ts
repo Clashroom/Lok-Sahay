@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '../../../lib/db';
 import { initialDelivery } from '@/lib/webhooks';
+import { designatedOfficer } from '@/lib/assignment';
 import { categoryFor, failure, recordEvent, session } from '@/lib/portal';
 import { parseCsvBoolean } from '@/lib/datasets';
 import { canonicalPairKey, duplicateWindowDays, findDuplicateProposal } from '@/lib/caseAgents';
@@ -178,6 +179,14 @@ export async function POST(request: NextRequest) {
         ? await tx.citizen.findUnique({ where: { phoneHash }, select: { id: true } })
         : null;
       if (!protectedFiling && !citizen) throw new Error('Verified citizen record not found');
+      const owner = decision.gateOutcome === 'AUTO_ROUTED' && !suppressAutomation
+        ? await designatedOfficer(tx, decision.departmentId) : null;
+      if (decision.gateOutcome === 'AUTO_ROUTED' && !owner) {
+        decision.gateOutcome = 'HUMAN_REVIEW';
+        decision.requiresHumanReview = true;
+        decision.reasonCodes = ['NO_DUTY_OFFICER'];
+        decision.reviewReason = 'No eligible duty officer. Manual assignment required.';
+      }
       const workflow = {
         screeningVersion: 1,
         policy_version: decision.policyVersion,
@@ -221,7 +230,8 @@ export async function POST(request: NextRequest) {
           }) },
           phoneHash,
           trackingCodeHash: receipt?.verifier,
-          status: decision.requiresHumanReview ? 'PENDING_REVIEW' : 'RECEIVED',
+          assignee: owner?.id,
+          status: owner ? 'ASSIGNED' : 'PENDING_REVIEW',
           confidence: null,
           gateOutcome: decision.gateOutcome,
           gateReason: decision.reasonCodes.join(', ') || decision.reviewReason,
@@ -297,6 +307,13 @@ export async function POST(request: NextRequest) {
       await tx.notification.create({ data: {
         grievanceId: ticketId, departmentId: grievance.departmentId, action: 'INTAKE_SUBMIT', delivery: initialDelivery(),
       } });
+      if (owner) {
+        await recordEvent(tx, 'SYSTEM', 'system', 'AUTO_ASSIGN', ticketId, decision.departmentId + ' · ' + owner.id);
+        await tx.notification.create({ data: {
+          grievanceId: ticketId, departmentId: grievance.departmentId, action: 'AUTO_ASSIGN',
+          recipientId: owner.id, delivery: initialDelivery(),
+        } });
+      }
       return {
         id: ticketId,
         status: grievance.status,

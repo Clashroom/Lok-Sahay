@@ -36,8 +36,20 @@ model Citizen {
 
   otpChallenges CitizenOtp[]
   grievances    Grievance[]
+  telegram      TelegramLink?
 
   @@map("citizens")
+}
+
+model TelegramLink {
+  citizenId String    @id
+  citizen   Citizen   @relation(fields: [citizenId], references: [id], onDelete: Cascade)
+  chatId    String?   @unique
+  linkedAt  DateTime?
+  startHash String?   @unique
+  expiresAt DateTime?
+
+  @@map("telegram_links")
 }
 
 model CitizenOtp {
@@ -204,6 +216,9 @@ model Callback {
 
 // One durable inbox event doubles as a webhook outbox entry.
 model Notification {
+  telegramState String?
+  telegramAttempts Int @default(0)
+  telegramNext DateTime?
   recipientId  String?
   id           String   @id @default(uuid())
   createdAt    DateTime @default(now())
