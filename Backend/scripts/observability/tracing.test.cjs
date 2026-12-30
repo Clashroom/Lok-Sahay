@@ -32,6 +32,8 @@ registerHooks({
 });
 
 Object.assign(process.env, {
+  // These synthetic fixtures use V1, not the operator's current policy or devices.
+  DATABASE_URL: '', ASR_PRELOAD: 'false', WHATSAPP_PROVIDER: 'disabled',
   NEXT_RUNTIME: 'nodejs', OBSERVABILITY_ENABLED: 'true', OBSERVABILITY_PROVIDER: 'console',
   OBSERVABILITY_SAMPLE_RATE: '1', OBSERVABILITY_CAPTURE_CONTENT: 'false',
   OLLAMA_BASE_URL: 'http://127.0.0.1:11434', CHAT_MODEL: 'qwen3.5:2b',
@@ -127,6 +129,43 @@ test('local AI observability', async t => {
   const provider = initialize();
   await require('@/instrumentation').register();
   assert.equal(initialize(), provider);
+  await t.test('WhatsApp worker traces omit message and provider failure details', async () => {
+    const { observeWhatsAppUpdate } = require('@/lib/telemetry/tracing');
+    await observeWhatsAppUpdate(1, async () => { });
+    await assert.rejects(observeWhatsAppUpdate(2, async () => { throw new Error(marker); }));
+    const saved = await drain();
+    assert.equal(saved.length, 2);
+    assert.ok(saved.every(span => span.name === 'whatsapp-notification-send' && !span.parent));
+    assert.deepEqual(saved.map(span => span.attributes['delivery.attempt']), [1, 2]);
+    assert.equal(saved[1].attributes['error.type'], 'delivery');
+  });
+  await t.test('OTP traces contain only operational metadata, including when delivery fails', async () => {
+    const { withTrace, observe, failed } = require('@/lib/telemetry/tracing');
+    const request = new Request('http://localhost/api/citizen/otp/request', {
+      headers: { 'x-session-id': marker, cookie: 'loksahay_session=' + token },
+    });
+    await withTrace('otp-request', request, null, async () => {
+      try {
+        await observe('whatsapp-otp-send', async () => { throw new Error(marker); });
+      } catch { failed('delivery'); }
+      return new Response(marker, { status: 503 });
+    }, Date.now());
+    await withTrace('otp-verify', request, null, async () => new Response(marker), Date.now());
+    await withTrace('otp-request', new Request(request, { headers: { 'x-exclude-telemetry': 'true' } }),
+      null, async () => new Response(marker), Date.now());
+    const saved = await drain();
+    assert.equal(saved.length, 3);
+    const root = saved.find(span => span.name === 'otp-request');
+    const child = saved.find(span => span.name === 'whatsapp-otp-send');
+    assert.equal(child.parent, root.spanId);
+    assert.equal(child.attributes['error.type'], 'delivery');
+    assert.equal(root.attributes['http.response.status_code'], 503);
+    assert.equal(saved.find(span => span.name === 'otp-verify').attributes['output.value'], 'Code verified');
+    for (const span of saved) {
+      assert.equal(span.attributes['session.id'], undefined);
+      assert.equal(span.attributes['user.id'], undefined);
+    }
+  });
   await t.test('case agents have separate private Phoenix roots and suppress protected filings', async () => {
     const { withTrace, recordAgentResult } = require('@/lib/telemetry/tracing');
     const request = new Request('http://localhost/api/officer/memory?id=' + marker);

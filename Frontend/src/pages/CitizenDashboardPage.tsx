@@ -26,7 +26,7 @@ import { needsInfo, subscribeCaseExtras } from '../services/caseWorkflowExtras';
 import { notificationText } from '../components/common/notificationText';
 import StatusBadge from '../components/shared/StatusBadge';
 import { CITIZEN_DASHBOARD_STRINGS } from '../components/citizen/citizenI18n';
-import TelegramSettings from '../components/citizen/TelegramSettings';
+import WhatsAppSettings from '../components/citizen/WhatsAppSettings';
 import {
   buildTrackerTimeline,
   computeTrackerCaseMetrics,
@@ -1044,7 +1044,7 @@ export default function CitizenDashboardPage() {
               </div>
             </section>
 
-            {ENABLE_BACKEND_API && <TelegramSettings key={session?.user_id} />}
+            {ENABLE_BACKEND_API && <WhatsAppSettings key={session?.user_id} />}
             {/* Quick Summary Row */}
             <section className={`bg-white rounded-2xl border border-slate-200 grid grid-cols-2 ${
               session?.role === 'citizen' ? 'sm:grid-cols-4' : 'sm:grid-cols-3'

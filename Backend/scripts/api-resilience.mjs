@@ -19,6 +19,8 @@ if (process.argv.length > 3 || ![undefined, '--smoke', '--list'].includes(mode))
 
 // Keep the request contract explicit: never guess a safe input for a new route.
 const contracts = new Map();
+expect('GET', [403], 'whatsapp/webhook');
+expect('POST', [403], 'whatsapp/webhook');
 function expect(method, statuses, paths) {
   for (const path of paths.split(' ')) contracts.set(method + ' ' + path, statuses);
 }
@@ -26,15 +28,15 @@ expect('GET', [200], 'health health/ready asr auth/me categories departments loc
 expect('GET', [400], 'track');
 expect('GET', [401], 'admin/callbacks admin/health admin/policy citizen/grievances notifications');
 expect('GET', [401], 'officer/alerts officer/analytics officer/attachment officer/memory officer/recurrence officer/workspace');
-expect('GET', [403], 'citizen/telegram');
+expect('GET', [403], 'citizen/whatsapp');
 expect('POST', [200], 'auth/logout');
 expect('POST', [400], 'asr auth/login callbacks chat grievances grievances/prepare track/receipt tts');
 expect('POST', [400, 403], 'citizen/otp/request citizen/otp/verify');
 expect('POST', [401], 'admin/agent admin/policy grievances/action officer/attachment officer/incidents/resolve');
 expect('POST', [401, 404], 'internal/n8n/events internal/webhooks/mock');
-expect('POST', [403], 'auth/change-password citizen/telegram');
+expect('POST', [403], 'auth/change-password citizen/whatsapp');
 expect('PATCH', [401], 'notifications officer/alerts officer/recurrence officer/workspace');
-expect('DELETE', [403], 'citizen/telegram');
+expect('DELETE', [403], 'citizen/whatsapp');
 expect('DELETE', [200], 'track/receipt');
 
 function discover(dir, found = new Set()) {

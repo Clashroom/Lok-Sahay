@@ -43,6 +43,7 @@ import {
   type AgentTimelineStep,
 } from '../../components/shared';
 import InfoRequests from '../../components/shared/InfoRequests';
+import PolicyQuestions, { type PolicyAnswers } from '../../components/shared/PolicyQuestions';
 import ParallelBranchTimeline from '../../components/shared/ParallelBranchTimeline';
 import { api } from '../../services/api';
 import {
@@ -253,6 +254,7 @@ export default function CaseDetailPage() {
   }, [decodedId, saving, sendingInfo, evidenceUploading]);
   const resolveFileInputRef = useRef<HTMLInputElement>(null);
   const [resolutionText, setResolutionText] = useState('');
+  const [resolutionAnswers, setResolutionAnswers] = useState<PolicyAnswers>({});
   const [prevDecodedId, setPrevDecodedId] = useState(decodedId);
 
   if (prevDecodedId !== decodedId) {
@@ -269,6 +271,7 @@ export default function CaseDetailPage() {
     setReassignDeptId(null);
     setReassignAssignee(null);
     setResolutionText('');
+    setResolutionAnswers({});
     setUploadedAttachments(null);
     setActionBanner(null);
   }
@@ -311,11 +314,8 @@ export default function CaseDetailPage() {
 
   const catRule = getCategoryById(caseRow.category_id);
   const dept = getDepartmentById(caseRow.department_id);
-  const isProtected =
-    caseRow.sensitive ||
-    caseRow.identity_hiding ||
-    Boolean(catRule?.sensitive) ||
-    Boolean(catRule && !catRule.auto_resolution_allowed);
+  const isProtected = caseRow.sensitive || caseRow.identity_hiding || Boolean(catRule?.sensitive);
+  const needsReview = isProtected || caseRow.policy_review || Boolean(catRule && !catRule.auto_resolution_allowed);
 
   const agentSteps: AgentTimelineStep[] = (explainability?.agent_steps ?? []).map((s, idx) => ({
     id: `step-${idx}`,
@@ -410,28 +410,30 @@ export default function CaseDetailPage() {
     (caseRow.evidence_mode === 'before_after'
       ? activeAttachments.filter(file => /^officer-.*\.(jpe?g|png|webp|gif)$/i.test(file.name)).length >= 2
       : activeAttachments.length > 0);
-  const canResolve = canManage && !caseRow.follow_up?.length && hasResolutionEvidence && !activeTasks.length && !evidenceUploading && !saving;
+  const questions = caseRow.follow_up ?? [];
+  const pendingAnswers = questions.filter(({ field_id, type, constraint }) => {
+    const value = resolutionAnswers[field_id];
+    if (type === 'boolean') return typeof value !== 'boolean';
+    if (type === 'enum') return typeof value !== 'string' || !constraint.split('|').includes(value);
+    if (type === 'integer') {
+      const [min, max] = constraint.split('..').map(Number);
+      return typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max;
+    }
+    return typeof value !== 'string' || !value.trim();
+  });
+  const canResolve = canManage && !pendingAnswers.length && !!resolutionText.trim() &&
+    hasResolutionEvidence && !activeTasks.length && !evidenceUploading && !saving;
 
   const handleResolve = async (e: FormEvent) => {
     e.preventDefault();
-    if (activeTasks.length) return;
-    if (!hasResolutionEvidence) {
-      setActionBanner({
-        type: 'error',
-        text: 'Please upload at least one evidence photo or document before marking this grievance resolved.',
-      });
-      return;
-    }
-    if (!resolutionText.trim()) {
-      setActionBanner({
-        type: 'error',
-        text: 'Please enter a human-verified resolution summary before marking this case resolved.',
-      });
-      return;
-    }
-    const updated = await resolveCase(caseRow.grievance_id, resolutionText.trim(), actorId);
+    if (!canResolve) return;
+    const answers = questions.length ? Object.fromEntries(
+      questions.map(q => [q.field_id, resolutionAnswers[q.field_id]])
+    ) : undefined;
+    const updated = await resolveCase(caseRow.grievance_id, resolutionText.trim(), actorId, answers);
     if (updated) {
       setResolutionText('');
+      setResolutionAnswers({});
       setRefreshTick((t) => t + 1);
       setActionBanner({
         type: 'success',
@@ -512,7 +514,7 @@ export default function CaseDetailPage() {
             </div>
           )}
           {/* Sensitive Policy Guard Banner */}
-          {isProtected && (
+          {needsReview && (
             <div
               role="note"
               className="rounded-2xl border border-orange-300 bg-orange-50 p-4 flex items-start gap-3"
@@ -523,7 +525,7 @@ export default function CaseDetailPage() {
               />
               <div className="space-y-1">
                 <p className="text-sm font-extrabold text-[#9A3412]">
-                  Sensitive / Protected Policy Active — Grievance Resolution Required
+                  {isProtected ? 'Sensitive / Protected Policy Active' : 'Human review required'} — Grievance Resolution Required
                 </p>
                 <p className="text-xs text-slate-800 leading-relaxed">
                   {catRule?.policy_note ||
@@ -1193,24 +1195,33 @@ export default function CaseDetailPage() {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-xs text-slate-700">
-                          {isProtected
-                            ? 'Protected case: upload supporting evidence and enter verified notes. AI auto-close is disabled.'
-                            : 'Upload at least one proof photo/document and enter field action notes.'}
+                          {caseRow.evidence_mode === 'officer_note'
+                            ? 'The resolution summary is your required work note. Supporting files are optional.'
+                            : caseRow.evidence_mode === 'before_after'
+                              ? 'Upload two distinct officer photos (before and after) and enter a resolution summary.'
+                              : 'Upload at least one proof photo or document and enter a resolution summary.'}
                         </p>
                         {isProtected && (
                           <ExclamationTriangleIcon className="w-4 h-4 text-[#C2410C] shrink-0" aria-hidden="true" />
                         )}
                       </div>
 
+                      {!!questions.length && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+                          <PolicyQuestions questions={questions} answers={resolutionAnswers} onChange={setResolutionAnswers} />
+                          <p className="text-xs text-amber-900">
+                            Record only verified answers. If unknown, ask the citizen to complete these details in the tracker.
+                          </p>
+                        </div>
+                      )}
                       <div>
-                        {!!caseRow.follow_up?.length && <p className="text-sm text-amber-800">Awaiting: {caseRow.follow_up.map(q => q.prompt).join(' · ')}</p>}
-                        {caseRow.evidence_mode === 'before_after' && <p className="text-sm font-semibold">Upload before and after photos below, in that order.</p>}
-                        {caseRow.evidence_mode === 'officer_note' && <p className="text-sm font-semibold">Officer work note required.</p>}
                         <label htmlFor="resolution-notes" className="block text-xs font-bold text-slate-700 mb-1">
                           Action Taken / Resolution Summary
                         </label>
                         <textarea
                           id="resolution-notes"
+                          required
+                          maxLength={5000}
                           rows={3}
                           value={resolutionText}
                           onChange={(e) => setResolutionText(e.target.value)}
@@ -1316,6 +1327,14 @@ export default function CaseDetailPage() {
                         </div>
                       )}
 
+                      {canManage && (pendingAnswers.length > 0 || !resolutionText.trim()) && (
+                        <p role="status" className="text-xs font-semibold text-amber-800">
+                          To enable resolution, {[
+                            pendingAnswers.length ? 'complete the required information above' : '',
+                            !resolutionText.trim() ? 'enter a resolution summary' : '',
+                          ].filter(Boolean).join(' and ')}.
+                        </p>
+                      )}
                       {activeTasks.length > 0 && (
                         <p className="text-xs font-semibold text-orange-800">Complete all parallel tasks before resolving this grievance.</p>
                       )}

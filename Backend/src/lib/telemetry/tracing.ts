@@ -3,12 +3,12 @@ import { ROOT_CONTEXT, SpanStatusCode, trace, type Span } from '@opentelemetry/a
 import { current, initialize, type RagOutcome } from './provider';
 import { draftSummary, excluded, extractSessionIdFromRequest, resolveAuthenticatedUserId, restrictedCategory, sessionInput } from './privacy';
 
-type Stage = 'request-validation' | 'queue-wait' | 'response-serialization' | 'speech-transcription'
+type Stage = 'request-validation' | 'queue-wait' | 'response-serialization' | 'speech-transcription' | 'whatsapp-otp-send'
   | 'location-extraction' | 'taluka-resolution' | 'locality-resolution' | 'locality-match-validation'
   | 'intake-agent' | 'description-generation' | 'grievance-rag-agent' | 'category-retrieval' | 'grounded-selection'
   | 'qwen-generation' | 'case-evidence-summary'
   | 'embedding-generation' | 'vector-search' | 'incident-proposal' | 'incident-resolve' | 'memory-ranking';
-type Failure = 'validation' | 'busy' | 'timeout' | 'cancelled' | 'model' | 'processing' | 'structured-output';
+type Failure = 'validation' | 'busy' | 'timeout' | 'cancelled' | 'model' | 'processing' | 'structured-output' | 'delivery';
 
 export function category(error: unknown): Failure {
   if (error instanceof Error) {
@@ -28,13 +28,39 @@ export function finish(span?: Span, failure?: Failure, endTime?: number) {
   } catch { /* Never replace an application error. */ }
 }
 
+// Queue work has no HTTP request or citizen session. Record only the attempt
+// and provider outcome, never the ticket, destination, message or exception.
+export async function observeWhatsAppUpdate(attempt: number, send: () => Promise<void>) {
+  const provider = initialize();
+  if (!provider || Math.random() >= provider.rate) return send();
+  let root: Span;
+  try {
+    root = provider.tracer.startSpan('whatsapp-notification-send', {
+      attributes: { 'openinference.span.kind': 'TOOL', 'delivery.attempt': attempt },
+    }, ROOT_CONTEXT);
+  } catch { return send(); }
+  return provider.storage.run({ root, pending: [], excluded: false, calls: 0 }, async () => {
+    const state = current()!;
+    let accepted = false;
+    try {
+      await send();
+      accepted = true;
+    } finally {
+      finish(root, accepted ? undefined : 'delivery');
+      try {
+        if (!state.excluded) for (const span of state.pending) provider.batch.onEnd(span);
+      } catch { /* Never retry an accepted message because tracing failed. */ }
+    }
+  });
+}
+
 export function startChildObservation(name: Stage, parent?: Span) {
   const state = current();
   if (!state || state.excluded) return;
   try {
     const kind = name === 'qwen-generation' ? 'LLM'
       : name === 'embedding-generation' ? 'EMBEDDING'
-      : name === 'speech-transcription' ? 'TOOL'
+      : name === 'speech-transcription' || name === 'whatsapp-otp-send' ? 'TOOL'
       : (name === 'category-retrieval' || name === 'vector-search' || name === 'memory-ranking') ? 'RETRIEVER'
       : name.endsWith('-agent') ? 'AGENT' : 'CHAIN';
     return initialize()?.tracer.startSpan(name, {
@@ -53,7 +79,8 @@ export async function observe<T>(name: Stage, run: (span?: Span) => T | Promise<
       && 'success' in result && !result.success ? 'validation' : undefined);
     return result;
   } catch (error) {
-    finish(span, name === 'queue-wait' ? 'busy' : name === 'speech-transcription' ? 'processing' : category(error));
+    finish(span, name === 'queue-wait' ? 'busy' : name === 'speech-transcription' ? 'processing'
+      : name === 'whatsapp-otp-send' ? 'delivery' : category(error));
     throw error;
   } finally {
     if (span && name === 'queue-wait') {
@@ -156,23 +183,25 @@ export async function checkCategory(id?: string) {
   if (state.excluded) state.pending.length = 0;
 }
 
-export async function withTrace(name: 'civic-intake-chat' | 'civic-intake-asr' | 'memory-agent' | 'duplicate-agent', request: Request,
+export async function withTrace(name: 'civic-intake-chat' | 'civic-intake-asr' | 'memory-agent' | 'duplicate-agent' | 'otp-request' | 'otp-verify', request: Request,
   body: unknown, run: () => Promise<Response>, startTime: number) {
   const provider = initialize();
   if (!provider || Math.random() >= provider.rate) return run();
   const agent = name.endsWith('-agent');
+  const otp = name === 'otp-request' || name === 'otp-verify';
   let root: Span;
   try {
     if (await excluded(request, body)) return run();
     const displayName = name === 'civic-intake-chat' ? 'Intake + RAG' : name;
     root = provider.tracer.startSpan(displayName, { startTime, attributes: {
       'openinference.span.kind': agent ? 'AGENT' : 'CHAIN', 'request.id': randomUUID(),
-      'http.route': name === 'memory-agent' ? '/api/officer/memory'
+      'http.route': otp ? '/api/citizen/otp/' + name.slice(4)
+        : name === 'memory-agent' ? '/api/officer/memory'
         : name === 'duplicate-agent' ? '/api/grievances'
         : name === 'civic-intake-chat' ? '/api/chat' : '/api/asr',
-      'session.id': extractSessionIdFromRequest(request),
-      'user.id': await resolveAuthenticatedUserId(request),
-      'input.value': agent ? (name === 'memory-agent' ? 'Retrieve similar cases' : 'Check for duplicate reports') : sessionInput(request, body, name === 'civic-intake-asr'),
+      'session.id': otp ? undefined : extractSessionIdFromRequest(request),
+      'user.id': otp ? undefined : await resolveAuthenticatedUserId(request),
+      'input.value': otp ? 'Private sign-in' : agent ? (name === 'memory-agent' ? 'Retrieve similar cases' : 'Check for duplicate reports') : sessionInput(request, body, name === 'civic-intake-asr'),
       'input.mime_type': 'text/plain',
     } }, ROOT_CONTEXT);
   } catch { return run(); }
@@ -188,6 +217,7 @@ export async function withTrace(name: 'civic-intake-chat' | 'civic-intake-asr' |
       try {
         const outcome = status >= 400
           ? `Request failed · ${state.failure ?? 'processing'} (HTTP ${status})`
+          : otp ? (name === 'otp-request' ? 'Code issued' : 'Code verified')
           : agent ? state.draftStatus ?? 'Case processed'
           : name === 'civic-intake-asr' ? 'Speech processed · transcript private'
           : `${state.ragOutcome ? 'RAG: ' + state.ragOutcome + ' · ' : ''}${state.draftStatus ?? 'Reply generated'} · reply private`;

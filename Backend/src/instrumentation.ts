@@ -7,6 +7,15 @@ export async function register() {
     initialize();
     const { startNotificationWorker } = await import('./lib/notificationWorker');
     startNotificationWorker();
+    if (process.env.NODE_ENV === 'development') {
+      const { startWhatsAppWorker } = await import('./lib/whatsappWorker');
+      startWhatsAppWorker();
+    }
+    if (process.env.NODE_ENV === 'development' && process.env.WHATSAPP_PROVIDER === 'baileys') {
+      const { startBaileys } = await import('./lib/baileysSender');
+      const { pairChat } = await import('./lib/whatsapp');
+      void startBaileys(pairChat).catch(() => console.warn('[WhatsApp] Sender unavailable. Check local session storage.'));
+    }
     if (process.env.NEXT_PHASE !== 'phase-production-build' && process.env.ASR_PRELOAD !== 'false') {
       try {
         const { getIndicTranscribeEngine } = await import('./lib/asr/engine');

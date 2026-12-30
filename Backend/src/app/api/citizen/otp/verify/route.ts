@@ -2,11 +2,16 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { AUTH_COOKIE_NAME, CITIZEN_AUTH_TOKEN_TTL_SECONDS, createAuthToken } from '@/lib/authJwt';
 import { digest, identitySchema } from '@/lib/citizenAuth';
+import { withTrace } from '@/lib/telemetry/tracing';
 
 export async function POST(request: Request) {
   if (process.env.NODE_ENV !== 'development') {
     return NextResponse.json({ error: { message: 'Local OTP is disabled' } }, { status: 403 });
   }
+  return withTrace('otp-verify', request, null, () => verifyCode(request), Date.now());
+}
+
+async function verifyCode(request: Request) {
   const { otp, ...identity } = await request.json().catch(() => null) ?? {};
   const parsed = identitySchema.safeParse(identity);
   if (!parsed.success || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {

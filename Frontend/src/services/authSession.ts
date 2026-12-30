@@ -198,8 +198,8 @@ export async function syncBackendSession(): Promise<UserSession | null> {
 }
 
 export async function requestOtp(aadhaar: string) {
-  const result = await api<{ channel: 'telegram' | 'terminal' }>('citizen/otp/request', { aadhaar });
-  return result.channel === 'telegram' ? 'Check your linked Telegram chat for the OTP.'
+  const result = await api<{ channel: 'whatsapp' | 'terminal' }>('citizen/otp/request', { aadhaar });
+  return result.channel === 'whatsapp' ? 'Check your linked WhatsApp chat for the OTP.'
     : 'Check the backend terminal for your test OTP.';
 }
 

@@ -1685,9 +1685,13 @@ export async function overrideCase(
 export async function resolveCase(
   id: string,
   resolutionText: string,
-  actor = 'OFF-NANDED-01'
+  actor = 'OFF-NANDED-01',
+  followUp?: Record<string, string | number | boolean>,
 ): Promise<HistoryCaseRow | null> {
-  if (ENABLE_BACKEND_API) return caseAction(id, 'RESOLVE_CASE', { resolutionText });
+  if (ENABLE_BACKEND_API) {
+    const { landmark, ...answers } = followUp ?? {};
+    return caseAction(id, 'RESOLVE_CASE', { resolutionText, ...(followUp && { answers, landmark }) });
+  }
   const current = getCaseById(id);
   if (!current) return null;
 

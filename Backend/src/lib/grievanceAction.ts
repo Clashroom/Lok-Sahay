@@ -23,9 +23,10 @@ import {
 } from '@/lib/policyAgent';
 
 const note = z.string().trim().min(1).max(5000);
+const policyAnswers = z.record(z.union([z.boolean(), z.number(), z.string().max(80)]));
+const policyLandmark = z.string().trim().max(300).optional();
 const schema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('CITIZEN_POLICY_REPLY'), landmark: z.string().trim().max(300).optional(),
-    answers: z.record(z.union([z.boolean(), z.number(), z.string().max(80)])) }),
+  z.object({ action: z.literal('CITIZEN_POLICY_REPLY'), landmark: policyLandmark, answers: policyAnswers }),
   z.object({ action: z.literal('TRIGGER_WEBHOOK') }),
   z.object({ action: z.literal('STATUS_UPDATE') }),
   z.object({ action: z.literal('ASSIGN_PARALLEL'), department_id: note, note: z.string().trim().max(2000).default('') }),
@@ -38,6 +39,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('PARTIAL_CLOSURE'), note }),
   // An incident ID is a stale-view check, never permission to resolve a group.
   z.object({ action: z.literal('RESOLVE_CASE'), resolutionText: note,
+    answers: policyAnswers.optional(), landmark: policyLandmark,
     id: z.string().min(1), incidentId: z.string().nullable().optional() }).strict(),
   z.object({ action: z.literal('REASSIGN_DEPT'), department_id: note, assignee: note.optional() }),
   z.object({ action: z.literal('OVERRIDE_CLASSIFICATION'), reason: note, category_id: note.optional(),
@@ -181,6 +183,32 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
         ? workflow.parallel_branches.filter((b): b is Prisma.JsonObject => !!b && typeof b === 'object' && !Array.isArray(b))
         : [];
       let notifyDepartment: string | undefined;
+      // Apply verified follow-ups and resolution under the same ticket lock. Never
+      // replace answers that the citizen supplied while the officer was editing.
+      if (input.action === 'CITIZEN_POLICY_REPLY' ||
+          (input.action === 'RESOLVE_CASE' && (input.answers || input.landmark !== undefined))) {
+        if (agent) return failure('Follow-up answers require human review.', 403);
+        const category = await categoryFor(row.categoryId);
+        if (!category || !Array.isArray(workflow.follow_up) || !workflow.follow_up.length)
+          return failure('The outstanding questions changed. Refresh the ticket.', 409);
+        const pending = (workflow.follow_up as Prisma.JsonObject[]).map(q => String(q.field_id));
+        const supplied = input.answers ?? {};
+        if (input.action === 'RESOLVE_CASE' && (
+          Object.keys(supplied).some(id => id === 'landmark' || !pending.includes(id)) ||
+          (input.landmark !== undefined && !pending.includes('landmark'))
+        )) return failure('The outstanding questions changed. Refresh the ticket.', 409);
+        const answers = { ...(workflow.policy_answers as Answers) };
+        for (const id of pending) {
+          if (id !== 'landmark' && Object.hasOwn(supplied, id)) answers[id] = supplied[id];
+        }
+        const landmark = input.landmark || readLandmark(row);
+        const p = evaluatePolicy(await activePolicy(), category, row.taluka, row.submittedAt,
+          landmark ? { ...answers, landmark } : answers);
+        if (p.missing.length || p.invalid.length) return failure('Complete all required fields using the listed options and ranges.', 400);
+        if (input.landmark) patch.landmarkEnc = encryptField(input.landmark, row.id + ':landmark');
+        Object.assign(workflow, policyDetails(p), { policy_answers: answers });
+        if (!citizen) eventDetail += ' - Officer recorded verified intake answers';
+      }
       switch (input.action) {
         case 'STATUS_UPDATE':
         case 'TRIGGER_WEBHOOK':
@@ -233,24 +261,9 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
           }, ...requests];
           detail = 'The officer requested additional information.';
           break;
-        case 'CITIZEN_POLICY_REPLY': {
-          const category = await categoryFor(row.categoryId);
-          if (!category || !Array.isArray(workflow.follow_up) || !workflow.follow_up.length)
-            return failure('No outstanding policy questions.', 409);
-          const answers = { ...(workflow.policy_answers as Answers) };
-          for (const q of workflow.follow_up as Prisma.JsonObject[]) {
-            const id = String(q.field_id);
-            if (id !== 'landmark') answers[id] = input.answers[id];
-          }
-          const landmark = input.landmark || readLandmark(row);
-          const p = evaluatePolicy(await activePolicy(), category, row.taluka, row.submittedAt,
-            landmark ? { ...answers, landmark } : answers);
-          if (p.missing.length || p.invalid.length) return failure('Complete all required fields using the listed options and ranges.', 400);
-          if (input.landmark) patch.landmarkEnc = encryptField(input.landmark, row.id + ':landmark');
-          Object.assign(workflow, policyDetails(p), { policy_answers: answers });
+        case 'CITIZEN_POLICY_REPLY':
           detail = 'Required intake information provided.';
           break;
-        }
         case 'CITIZEN_REPLY_INFO': {
           const question = requests.find((item): item is Prisma.JsonObject =>
             !!item && typeof item === 'object' && !Array.isArray(item) && item.id === input.requestId);

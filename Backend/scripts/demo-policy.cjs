@@ -87,6 +87,33 @@ async function demo(tx) {
   assert.equal(updated.due_at, fresh.dueAt);
   assert.match(await resolutionProblem(tx, fresh.id, updated, 'Repaired'), /before and after/);
   assert.equal(await resolutionProblem(tx, fresh.id, { evidence_mode: 'officer_note' }, 'Repaired'), undefined);
+  // V4 work-note case: the officer can record verified answers with the note,
+  // but incomplete or stale replies must not resolve the ticket.
+  safety.maskFields = async fields => ({ fields, unavailable: false, changed: false });
+  const flood = await require('../src/app/api/grievances/route.ts').POST(request({
+    categoryId: 'C027', description: 'Storm damage near park', taluka: 'Nanded', locality: 'Park',
+  }));
+  assert.equal(flood.status, 201);
+  const ticket = (await flood.json()).data.grievance;
+  const staff = await designatedOfficer(tx, ticket.departmentId);
+  const staffToken = await createAuthToken({ role: 'officer', id: staff.id, display_name: 'Test officer',
+    department_id: ticket.departmentId });
+  const resolve = async answers => {
+    const req = request({ id: ticket.id, action: 'RESOLVE_CASE', resolutionText: 'Site inspected and cleared.', answers });
+    req.cookies.set(AUTH_COOKIE_NAME, staffToken);
+    return require('../src/app/api/grievances/action/route.ts').POST(req);
+  };
+  assert.equal((await resolve()).status, 409);
+  assert.equal((await resolve({ recurring: false })).status, 400);
+  assert.equal((await resolve({ recurring: false, channel: 'unknown' })).status, 400);
+  assert.equal((await resolve({ recurring: false, channel: 'portal', impact: 'street' })).status, 409);
+  const result = await resolve({ recurring: false, channel: 'portal' });
+  assert.equal(result.status, 200);
+  const resolved = await tx.grievance.findUniqueOrThrow({ where: { id: ticket.id } });
+  assert.equal(resolved.status, 'RESOLVED');
+  assert.deepEqual(workflowOf(resolved).follow_up, []);
+  assert.equal(workflowOf(resolved).policy_answers.recurring, false);
+  assert.equal(workflowOf(resolved).policy_answers.channel, 'portal');
   console.log('Verified V4 new intake, local review, tracker follow-up and evidence checks.');
   let row = await get();
   const workflow = workflowOf(row);

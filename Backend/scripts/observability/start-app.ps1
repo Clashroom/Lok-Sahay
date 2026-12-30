@@ -1,11 +1,17 @@
-param([switch]$Production, [switch]$Frontend, [switch]$Phoenix)
+param([switch]$Production, [switch]$Frontend, [switch]$Phoenix, [switch]$WhatsApp)
 . "$PSScriptRoot\common.ps1"
+if ($WhatsApp -and ($Frontend -or $Production)) { throw 'WhatsApp requires the development backend.' }
 if (!$Frontend -and (Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAction SilentlyContinue)) {
     throw 'A backend is already listening on port 3001. Stop the old backend with Ctrl+C before starting another one. Use -Phoenix to enable tracing.'
 }
 if ($Phoenix) {
     if ($Frontend) { throw 'Use -Phoenix with the backend, not -Frontend.' }
-    & "$PSScriptRoot\start-phoenix.ps1" -Expose
+    # Reuse a managed instance; new combined local demos need no LAN listener.
+    $exposePhoenix = if ($WhatsApp) {
+        [bool](Get-NetTCPConnection -State Listen -LocalPort 6006 -LocalAddress '0.0.0.0' -ErrorAction SilentlyContinue)
+    } else { $true }
+    & "$PSScriptRoot\start-phoenix.ps1" -Expose:$exposePhoenix
+    Invoke-LocalProbe 'http://127.0.0.1:6006/v1/traces' -Post
     $env:OBSERVABILITY_ENABLED = 'true'
     $env:OBSERVABILITY_PROVIDER = 'phoenix'
     $env:OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = 'http://127.0.0.1:6006/v1/traces'
@@ -25,6 +31,8 @@ try {
     elseif ($Production) {
         Invoke-Checked npm.cmd run build
         Invoke-Checked npm.cmd run start '--' -H $backendHost
+    } elseif ($WhatsApp) {
+        Invoke-Checked npm.cmd run dev:whatsapp '--' -H $backendHost
     } else { Invoke-Checked npm.cmd run dev '--' -H $backendHost }
 } finally {
     Pop-Location

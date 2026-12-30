@@ -3,7 +3,6 @@ import { escalate } from './escalation';
 import { workflowOf } from './portal';
 import { encryptWorkflow } from './protectedWorkflow';
 import { dispatchBatch, initialDelivery } from './webhooks';
-import { runTelegram } from './telegram';
 
 export async function checkDeadlines(grievanceId: string | null = null, now = new Date()) {
   // Raw Prisma dates are timestamptz, but the service window and outbox store UTC
@@ -52,19 +51,21 @@ export function startNotificationWorker() {
   if (worker.notificationTimer) return;
   let running = false;
   let nextCheck = 0;
+  let retryAt = 0;
   worker.notificationTimer = setInterval(async () => {
-    if (running) return;
+    if (running || Date.now() < retryAt) return;
     running = true;
     try {
       if (Date.now() >= nextCheck) {
         nextCheck = Date.now() + 60000;
         await checkDeadlines();
       }
-      await Promise.all([dispatchBatch(), runTelegram().catch(() => {
-        console.warn('Telegram worker unavailable. Check bot configuration and network.');
-      })]);
+      await dispatchBatch();
+      retryAt = 0;
     } catch {
-      console.error('Notification worker unavailable. Check PostgreSQL and migrations.');
+      nextCheck = 0;
+      if (!retryAt) console.error('Notification worker unavailable. Check PostgreSQL and migrations.');
+      retryAt = Date.now() + 30000;
     } finally {
       running = false;
     }
