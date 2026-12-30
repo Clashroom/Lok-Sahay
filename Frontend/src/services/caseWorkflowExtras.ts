@@ -19,7 +19,38 @@ export interface ParallelDepartmentBranch {
 const BRANCHES_STORAGE_PREFIX = 'loksahay_parallel_branches_v1:';
 const INFO_REQUESTS_STORAGE_PREFIX = 'loksahay_info_requests_v1:';
 const ROUTING_APPROVED_PREFIX = 'loksahay_routing_approved_v1:';
+const APPROVED_INCIDENTS_KEY = 'loksahay_approved_dashboard_incidents_v1';
 const EXTRAS_EVENT = 'loksahay-case-extras-changed';
+
+export function listApprovedDashboardIncidentIds(): string[] {
+  try {
+    const raw = localStorage.getItem(APPROVED_INCIDENTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isIncidentApprovedForDashboard(incidentId: string): boolean {
+  const key = normKey(incidentId);
+  return listApprovedDashboardIncidentIds().some((id) => normKey(id) === key);
+}
+
+export function setIncidentApprovedForDashboard(incidentId: string, approved: boolean): string[] {
+  const key = normKey(incidentId);
+  if (!key) return listApprovedDashboardIncidentIds();
+  const current = listApprovedDashboardIncidentIds().filter((id) => normKey(id) !== key);
+  const next = approved ? [key, ...current] : current;
+  try {
+    localStorage.setItem(APPROVED_INCIDENTS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage failures.
+  }
+  emitChanged(key);
+  return next;
+}
 
 export function getRoutingApprovedState(grievanceId: string): boolean | null {
   const key = normKey(grievanceId);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { CIVIC_SPRING } from '../../lib/motion';
@@ -37,16 +37,16 @@ import {
   resolveConfirmedIncident,
   splitIncidentMember,
 } from '../../services/dataRepo';
+import {
+  isIncidentApprovedForDashboard,
+  setIncidentApprovedForDashboard,
+  subscribeCaseExtras,
+} from '../../services/caseWorkflowExtras';
 import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { getSession } from '../../services/authSession';
 import type { IncidentGroup, IncidentProposal } from '../../types/domain';
 
 type IncidentFilter = 'ALL' | 'PENDING_PROPOSALS' | IncidentGroup['status'];
-
-function makeRequestId(incidentId: string): string {
-  const rand = globalThis.crypto?.randomUUID?.().slice(0, 8) ?? String(Date.now());
-  return `resolve-${incidentId}-${rand}`;
-}
 
 export default function IncidentsPage() {
   const { id } = useParams<{ id?: string }>();
@@ -55,6 +55,8 @@ export default function IncidentsPage() {
 
   const [statusFilter, setStatusFilter] = useState<IncidentFilter>('ALL');
   const [refreshTick, setRefreshTick] = useState(0);
+  const [extrasTick, setExtrasTick] = useState(0);
+  useEffect(() => subscribeCaseExtras(() => setExtrasTick((t) => t + 1)), []);
   const [mergeTargetId, setMergeTargetId] = useState('');
   const [declineReason, setDeclineReason] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -64,7 +66,7 @@ export default function IncidentsPage() {
   // Deliberate "Resolve Confirmed Incident" dialog state
   const [resolveDialogOpen, setResolveDialogOpen] = useState(false);
   const [resolveNote, setResolveNote] = useState('');
-  const [resolveRequestId, setResolveRequestId] = useState('');
+  const [resolveRequestId] = useState('');
   const [resolveError, setResolveError] = useState<{ conflict: boolean; message: string } | null>(null);
   const [resolvingIncident, setResolvingIncident] = useState(false);
 
@@ -149,6 +151,20 @@ export default function IncidentsPage() {
     };
   }, [selectedIncident]);
 
+  const isApprovedOnDashboard = useMemo(() => {
+    void extrasTick;
+    return selectedIncident ? isIncidentApprovedForDashboard(selectedIncident.incident_id) : false;
+  }, [selectedIncident, extrasTick]);
+
+  const handleApproveIncidentToDashboard = () => {
+    if (!selectedIncident) return;
+    setIncidentApprovedForDashboard(selectedIncident.incident_id, true);
+    setFeedback({
+      type: 'success',
+      text: `Approved ${selectedIncident.incident_id} and routed it to the Officer Dashboard. Its ${selectedIncident.member_ids.length} linked ticket(s) are now grouped under this cluster on the dashboard.`,
+    });
+  };
+
   const canResolveIncident = Boolean(
     selectedIncident &&
       selectedIncident.status === 'Confirmed Incident' &&
@@ -215,6 +231,7 @@ export default function IncidentsPage() {
   const handleSplitMember = async (incidentId: string, grievanceId: string) => {
     const updated = await splitIncidentMember(incidentId, grievanceId, actorId);
     if (updated) {
+      setIncidentApprovedForDashboard(incidentId, false);
       setRefreshTick((t) => t + 1);
       setFeedback({
         type: 'success',
@@ -228,6 +245,8 @@ export default function IncidentsPage() {
     if (!target) return;
     const updated = await mergeIncidentGroups(sourceId, target, actorId);
     if (updated) {
+      setIncidentApprovedForDashboard(sourceId, false);
+      setIncidentApprovedForDashboard(updated.incident_id, false);
       setRefreshTick((t) => t + 1);
       setMergeTargetId('');
       setFeedback({
@@ -236,14 +255,6 @@ export default function IncidentsPage() {
       });
       navigate(`/officer/incidents/${encodeURIComponent(updated.incident_id)}`);
     }
-  };
-
-  const openResolveDialog = () => {
-    if (!selectedIncident) return;
-    setResolveError(null);
-    setResolveNote('');
-    setResolveRequestId(makeRequestId(selectedIncident.incident_id));
-    setResolveDialogOpen(true);
   };
 
   const handleSubmitIncidentResolve = async () => {
@@ -409,22 +420,17 @@ export default function IncidentsPage() {
             />
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left List: Clearly separated Pending Proposals vs Confirmed/Tracked Incidents */}
+              {/* Left List (narrower 4 cols): Clean Pending Proposals & Tracked Incidents */}
               <section
                 aria-label="Proposals and incidents list"
-                className="lg:col-span-5 space-y-5"
+                className="lg:col-span-4 space-y-5"
               >
                 {(statusFilter === 'ALL' || statusFilter === 'PENDING_PROPOSALS') &&
                   pendingProposals.length > 0 && (
                     <div className="space-y-2.5">
-                      <div className="flex items-center justify-between px-1">
-                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#9A3412]">
-                          Pending Proposals (Suggested · {pendingProposals.length})
-                        </h2>
-                        <span className="text-[11px] font-semibold text-slate-600">
-                          Read-only until confirmed
-                        </span>
-                      </div>
+                      <h2 className="px-1 text-xs font-extrabold uppercase tracking-wider text-[#9A3412]">
+                        Pending Proposals ({pendingProposals.length})
+                      </h2>
                       {pendingProposals.map((prop) => {
                         const isSelected = selectedProposal?.proposal_id === prop.proposal_id;
                         return (
@@ -432,39 +438,40 @@ export default function IncidentsPage() {
                             key={prop.proposal_id}
                             type="button"
                             onClick={() => setSelectedProposalId(prop.proposal_id)}
-                            className={`w-full text-left rounded-2xl border p-4 transition-colors space-y-2 cursor-pointer ${
+                            className={`w-full text-left rounded-xl border p-3.5 transition-colors space-y-1.5 cursor-pointer ${
                               isSelected
                                 ? 'border-[#C2410C] bg-orange-50/70 shadow-xs'
-                                : 'border-amber-300 bg-amber-50/40 hover:bg-amber-50/80'
+                                : 'border-amber-200 bg-amber-50/40 hover:bg-amber-50/80'
                             }`}
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="font-mono text-xs font-extrabold text-[#9A3412]">
-                                {prop.proposal_id} · rev {prop.candidate_revision}
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#9A3412]">
+                              <span className="truncate font-bold" title={prop.proposal_id}>
+                                {prop.proposal_id}
                               </span>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-950">
-                                Pending Proposal
+                              <span className="shrink-0 text-slate-600">
+                                rev {prop.candidate_revision}
                               </span>
                             </div>
-                            <p className="text-sm font-bold text-slate-900">
+                            <p className="text-sm font-bold text-slate-900 leading-snug line-clamp-2">
                               {prop.common_issue ||
                                 prop.title ||
                                 `${prop.category_id ?? 'Issue'} · ${prop.site?.locality ?? prop.locality ?? ''}`}
                             </p>
                             {prop.conflicts.length > 0 && (
-                              <p className="inline-flex items-center gap-1 text-[11px] font-bold text-red-800 bg-red-50 border border-red-200 px-2 py-0.5 rounded">
+                              <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700">
                                 <ExclamationTriangleIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                {prop.conflicts.length} conflict(s) detected
+                                {prop.conflicts.length} conflict(s)
                               </p>
                             )}
-                            <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                              <span>
-                                {prop.candidate_count ?? prop.candidate_ids.length} candidate tickets
+                            <p className="text-xs font-medium text-slate-600">
+                              <strong className="text-slate-800">
+                                {prop.candidate_count ?? prop.candidate_ids.length}
+                              </strong>{' '}
+                              tickets •{' '}
+                              <span className="text-[#9A3412] font-semibold">
+                                {Math.round(prop.score * 100)}% match
                               </span>
-                              <span className="text-[#9A3412]">
-                                Duplicate similarity: {Math.round(prop.score * 100)}%
-                              </span>
-                            </div>
+                            </p>
                           </button>
                         );
                       })}
@@ -473,11 +480,9 @@ export default function IncidentsPage() {
 
                 {filteredIncidents.length > 0 && (
                   <div className="space-y-2.5">
-                    <div className="flex items-center justify-between px-1">
-                      <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0B2545]">
-                        Confirmed &amp; Tracked Incidents ({filteredIncidents.length})
-                      </h2>
-                    </div>
+                    <h2 className="px-1 text-xs font-extrabold uppercase tracking-wider text-[#0B2545]">
+                      Confirmed &amp; Tracked ({filteredIncidents.length})
+                    </h2>
                     {filteredIncidents.map((inc) => {
                       const isSelected =
                         !selectedProposal && selectedIncident?.incident_id === inc.incident_id;
@@ -491,29 +496,34 @@ export default function IncidentsPage() {
                             setSelectedProposalId(null);
                             navigate(`/officer/incidents/${encodeURIComponent(inc.incident_id)}`);
                           }}
-                          className={`w-full text-left rounded-2xl border p-4 transition-colors space-y-2 cursor-pointer ${
+                          className={`w-full text-left rounded-xl border p-3.5 transition-colors space-y-1.5 cursor-pointer ${
                             isSelected
                               ? 'border-[#0B2545] bg-blue-50/50 shadow-xs'
                               : 'border-slate-200 bg-white hover:bg-slate-50'
                           }`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-extrabold text-[#0B2545]">
-                              {inc.incident_id} · rev {rev}
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="font-mono text-[11px] font-bold text-[#0B2545] truncate"
+                              title={inc.incident_id}
+                            >
+                              {inc.incident_id}
                             </span>
-                            <StatusBadge status={inc.status} size="sm" />
+                            <span className="text-[11px] font-mono text-slate-500 shrink-0">
+                              rev {rev}
+                            </span>
                           </div>
-                          <h3 className="text-sm font-bold text-slate-900">{inc.title}</h3>
-                          <p className="text-xs text-slate-600">
+                          <h3 className="text-sm font-bold text-slate-900 leading-snug truncate">
+                            {inc.title}
+                          </h3>
+                          <p className="text-xs text-slate-600 truncate">
                             {inc.locality}, {inc.taluka} • {dept?.department_name ?? inc.department_id}
                           </p>
-                          <div className="flex items-center justify-between text-xs font-semibold text-[#C2410C]">
-                            <span>
-                              {inc.member_ids.length === 1
-                                ? '1 linked report'
-                                : `${inc.member_ids.length} linked reports`}
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <StatusBadge status={inc.status} size="sm" />
+                            <span className="text-[11px] font-semibold text-[#C2410C] shrink-0">
+                              {inc.member_ids.length} reports
                             </span>
-                            <span>Priority: {inc.priority}</span>
                           </div>
                         </button>
                       );
@@ -522,8 +532,8 @@ export default function IncidentsPage() {
                 )}
               </section>
 
-              {/* Right Detail Panel: Proposal Review OR Confirmed Incident Detail */}
-              <section aria-label="Selected item detail" className="lg:col-span-7">
+              {/* Right Detail Panel (wider 8 cols): Proposal Review OR Confirmed Incident Detail */}
+              <section aria-label="Selected item detail" className="lg:col-span-8">
                 {selectedProposal ? (
                   <div className="rounded-2xl border border-amber-300 bg-white p-5 sm:p-6 shadow-xs space-y-5">
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-200 pb-4">
@@ -692,52 +702,42 @@ export default function IncidentsPage() {
                   </div>
                 ) : selectedIncident ? (
                   <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-5">
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                      <div className="space-y-1.5">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                      <div className="min-w-0 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <RectangleGroupIcon className="w-5 h-5 text-[#C2410C]" aria-hidden="true" />
-                          <span className="font-mono text-sm font-extrabold text-[#0B2545]">
+                          <RectangleGroupIcon className="w-5 h-5 text-[#C2410C] shrink-0" aria-hidden="true" />
+                          <span
+                            className="font-mono text-sm font-extrabold text-[#0B2545] truncate max-w-[320px]"
+                            title={selectedIncident.incident_id}
+                          >
                             {selectedIncident.incident_id}
                           </span>
                           <StatusBadge status={selectedIncident.status} size="sm" />
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-300 font-mono text-xs font-semibold text-slate-800">
-                            rev {selectedIncident.membership_revision ?? 1}
-                          </span>
-                          {selectedIncident.confirmed_revision != null && (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-300 font-mono text-xs font-semibold text-emerald-900">
-                              Confirmed rev {selectedIncident.confirmed_revision}
-                            </span>
-                          )}
-                          {selectedIncident.highest_risk_band &&
-                            selectedIncident.highest_risk_band !== 'NONE' && (
-                              <span
-                                className={`px-2 py-0.5 rounded-md border text-xs font-bold ${
-                                  selectedIncident.highest_risk_band === 'BREACHED'
-                                    ? 'bg-red-50 border-red-300 text-red-900'
-                                    : selectedIncident.highest_risk_band === 'HIGH'
-                                      ? 'bg-orange-50 border-orange-300 text-orange-950'
-                                      : 'bg-amber-50 border-amber-300 text-amber-950'
-                                }`}
-                              >
-                                Risk: {selectedIncident.highest_risk_band}
-                                {selectedIncident.highest_risk_score != null
-                                  ? ` (${selectedIncident.highest_risk_score} pts)`
-                                  : ''}
-                              </span>
-                            )}
-                          {selectedIncident.earliest_due_date && (
-                            <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-700">
-                              Earliest due: {selectedIncident.earliest_due_date.slice(0, 10)}
-                            </span>
-                          )}
                         </div>
-                        <h2 className="text-lg font-extrabold text-[#0B2545]">
+                        <h2 className="text-lg font-extrabold text-[#0B2545] leading-snug">
                           {selectedIncident.title}
                         </h2>
                         <p className="text-xs text-slate-600">
                           {selectedIncident.category} • {selectedIncident.subcategory} •{' '}
                           {selectedIncident.locality}, {selectedIncident.taluka}
                           {selectedIncident.landmark ? ` (${selectedIncident.landmark})` : ''}
+                        </p>
+                        <p className="text-[11px] font-mono text-slate-500">
+                          rev {selectedIncident.membership_revision ?? 1}
+                          {selectedIncident.confirmed_revision != null
+                            ? ` (confirmed ${selectedIncident.confirmed_revision})`
+                            : ''}
+                          {selectedIncident.highest_risk_band &&
+                          selectedIncident.highest_risk_band !== 'NONE'
+                            ? ` • Risk: ${selectedIncident.highest_risk_band}${
+                                selectedIncident.highest_risk_score != null
+                                  ? ` (${selectedIncident.highest_risk_score} pts)`
+                                  : ''
+                              }`
+                            : ''}
+                          {selectedIncident.earliest_due_date
+                            ? ` • Due ${selectedIncident.earliest_due_date.slice(0, 10)}`
+                            : ''}
                         </p>
                       </div>
 
@@ -755,11 +755,16 @@ export default function IncidentsPage() {
                         {canResolveIncident && (
                           <button
                             type="button"
-                            onClick={openResolveDialog}
-                            className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold shadow-xs cursor-pointer"
+                            disabled={isApprovedOnDashboard}
+                            onClick={handleApproveIncidentToDashboard}
+                            className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-bold transition-colors ${
+                              isApprovedOnDashboard
+                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 cursor-not-allowed'
+                                : 'bg-[#C2410C] hover:bg-[#9A3412] text-white shadow-xs cursor-pointer'
+                            }`}
                           >
                             <CheckCircleIcon className="w-4 h-4" aria-hidden="true" />
-                            Resolve Confirmed Incident
+                            {isApprovedOnDashboard ? 'Approved • On Dashboard' : 'Approve Incident'}
                           </button>
                         )}
                       </div>

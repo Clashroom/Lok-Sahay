@@ -36,6 +36,10 @@ import {
   getIncidentGroups,
   isReviewerDesk,
 } from '../../services/dataRepo';
+import {
+  isIncidentApprovedForDashboard,
+  subscribeCaseExtras,
+} from '../../services/caseWorkflowExtras';
 import { getSession } from '../../services/authSession';
 import type { CaseStatus, HistoryCaseRow, PriorityLevel } from '../../types/domain';
 
@@ -160,9 +164,77 @@ export default function OfficerDashboardPage() {
     return () => window.removeEventListener('keydown', handleEsc);
   }, [demoDialogOpen]);
 
+  const [extrasTick, setExtrasTick] = useState(0);
+  useEffect(() => subscribeCaseExtras(() => setExtrasTick((t) => t + 1)), []);
+
+  const approvedIncidents = useMemo(() => {
+    void extrasTick;
+    return incidents.filter(
+      (inc) =>
+        inc.status === 'Confirmed Incident' &&
+        isIncidentApprovedForDashboard(inc.incident_id),
+    );
+  }, [incidents, extrasTick]);
+
+  const hiddenMemberIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const inc of approvedIncidents) {
+      for (const mid of inc.member_ids) {
+        ids.add(mid.toUpperCase());
+      }
+    }
+    return ids;
+  }, [approvedIncidents]);
+
+  const approvedClusterRows = useMemo<HistoryCaseRow[]>(() => {
+    return approvedIncidents.map((inc) => {
+      const primaryCase = allCases.find(
+        (c) => c.grievance_id === (inc.primary_id ?? inc.member_ids[0]),
+      );
+      return {
+        grievance_id: inc.incident_id,
+        submission_date: primaryCase?.submission_date ?? new Date().toISOString().slice(0, 10),
+        sla_started_at: primaryCase?.sla_started_at,
+        category_id: inc.category_id,
+        category: inc.category,
+        subcategory: inc.subcategory,
+        department_id: inc.department_id,
+        priority: inc.priority,
+        status: 'In Progress',
+        sla_days: primaryCase?.sla_days ?? 5,
+        broad_location_taluka: inc.taluka,
+        broad_location_locality: inc.locality,
+        complaint_text: `${inc.title} — ${inc.member_ids.length} grouped report(s)`,
+        sensitive: false,
+        identity_hiding: false,
+        incident_id: inc.incident_id,
+        data_origin: 'SYNTHETIC_DEMO',
+        citizen_feedback: 'Not yet provided',
+        resolution_text: '',
+        resolution_date: '',
+        resolution_actor: '',
+        ai_auto_closed: false,
+        ai_confidence: 1,
+        language_detected: 'en',
+      };
+    });
+  }, [approvedIncidents, allCases]);
+
+  const clusterIncidentMap = useMemo(() => {
+    const map = new Map<string, (typeof approvedIncidents)[number]>();
+    for (const inc of approvedIncidents) {
+      map.set(inc.incident_id, inc);
+    }
+    return map;
+  }, [approvedIncidents]);
+
   const filteredCases = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return allCases.filter((row) => {
+    const standalone = allCases.filter(
+      (row) => !hiddenMemberIds.has(row.grievance_id.toUpperCase()),
+    );
+    const combined = [...approvedClusterRows, ...standalone];
+    return combined.filter((row) => {
       if (selectedDept !== 'ALL' && row.department_id !== selectedDept && !row.parallel_only) return false;
       if (selectedPriority !== 'ALL' && row.priority !== selectedPriority) return false;
       if (selectedStatus !== 'ALL' && row.status !== selectedStatus) return false;
@@ -179,7 +251,7 @@ export default function OfficerDashboardPage() {
         row.complaint_text.toLowerCase().includes(q)
       );
     });
-  }, [allCases, searchQuery, selectedDept, selectedPriority, selectedStatus, sensitiveOnly]);
+  }, [allCases, approvedClusterRows, hiddenMemberIds, searchQuery, selectedDept, selectedPriority, selectedStatus, sensitiveOnly]);
 
   const activeFilterCount =
     (selectedDept !== 'ALL' ? 1 : 0) +
@@ -239,18 +311,31 @@ export default function OfficerDashboardPage() {
     {
       key: 'id',
       header: od.columns.ticketPolicy,
-      render: (row) => (
+      render: (row) => {
+        const cluster = clusterIncidentMap.get(row.grievance_id);
+        const href = cluster
+          ? `/officer/incidents/${encodeURIComponent(cluster.incident_id)}`
+          : `/officer/cases/${encodeURIComponent(row.grievance_id)}`;
+        return (
         <div className="space-y-1.5">
           <Link
-            to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
+            to={href}
             onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center px-1.5 -mx-1.5 py-0.5 rounded-md font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] underline-offset-2 hover:underline"
+            title={row.grievance_id}
+            className="inline-flex items-center px-1.5 -mx-1.5 py-0.5 rounded-md font-mono text-sm font-bold text-[#0B2545] hover:text-[#C2410C] underline-offset-2 hover:underline max-w-[200px] truncate"
           >
             {row.grievance_id}
           </Link>
-          {row.incident_id && (
-            <Link to={'/officer/incidents/' + encodeURIComponent(row.incident_id)} onClick={e => e.stopPropagation()}
-              className="block text-xs font-semibold text-blue-800 underline">{row.incident_id}</Link>
+          {cluster ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-orange-50 border border-orange-200 text-[11px] font-bold text-[#9A3412]">
+              <Layers className="w-3 h-3 shrink-0" aria-hidden="true" />
+              Cluster • {cluster.member_ids.length} reports
+            </span>
+          ) : (
+            row.incident_id && (
+              <Link to={'/officer/incidents/' + encodeURIComponent(row.incident_id)} onClick={e => e.stopPropagation()}
+                className="block text-xs font-semibold text-blue-800 underline">{row.incident_id}</Link>
+            )
           )}
           {row.parallel_only && <span className="block text-xs font-bold text-teal-800">Parallel task</span>}
           {!!row.sla_cycle && !row.parallel_only && <span className="block text-xs font-bold text-orange-800">
@@ -264,11 +349,12 @@ export default function OfficerDashboardPage() {
           <PolicyBadge
             sensitive={row.sensitive}
             identityHiding={row.identity_hiding}
-            duplicate={Boolean(row.incident_id)}
+            duplicate={!cluster && Boolean(row.incident_id)}
             compact
           />
         </div>
-      ),
+        );
+      },
     },
     {
       key: 'category',
@@ -332,18 +418,24 @@ export default function OfficerDashboardPage() {
       key: 'action',
       header: od.columns.action,
       align: 'right',
-      render: (row) => (
-        <Link
-          to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
-          onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center justify-center min-h-[38px] px-3.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors"
-        >
-          {od.inspectBtn}
-        </Link>
-      ),
+      render: (row) => {
+        const cluster = clusterIncidentMap.get(row.grievance_id);
+        const href = cluster
+          ? `/officer/incidents/${encodeURIComponent(cluster.incident_id)}`
+          : `/officer/cases/${encodeURIComponent(row.grievance_id)}`;
+        return (
+          <Link
+            to={href}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center justify-center min-h-[38px] px-3.5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] text-white text-xs font-semibold transition-colors"
+          >
+            {od.inspectBtn}
+          </Link>
+        );
+      },
     },
   ],
-  [od, session],
+  [od, session, clusterIncidentMap],
   );
 
   return (
