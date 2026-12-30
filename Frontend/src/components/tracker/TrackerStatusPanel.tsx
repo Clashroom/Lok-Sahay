@@ -76,22 +76,17 @@ export default function TrackerStatusPanel({
   labels,
 }: TrackerStatusPanelProps) {
   const prefersReduced = useReducedMotion();
-  const [reopenMode, setReopenMode] = useState(false);
-  const [reopenReason, setReopenReason] = useState('');
-  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [actionModalMode, setActionModalMode] = useState<'reopen' | 'report' | null>(null);
 
   const canModifyClosure = owner && (activeRecord?.status === 'Resolved' || activeRecord?.status === 'Closed');
+  // Show Report only after an actual citizen reopen (never officer-only REOPEN PARALLEL).
   const hasBeenReopened = Boolean(
-    activeRecord &&
-      ((activeRecord.sla_cycle ?? 0) >= 1 ||
-        activeRecord.timeline_events?.some((ev) => /\b(reopen|reopened|reported to admin)\b/i.test(ev.title)))
+    activeRecord?.timeline_events?.some(
+      (ev) =>
+        (ev.id.startsWith('evt-closure') && /\breopen/i.test(ev.title)) ||
+        /^CITIZEN\s+(REOPEN\s+CASE|REPORTED\s+TO\s+ADMIN)$/i.test(ev.title.trim())
+    )
   );
-
-  const handleConfirmReopen = () => {
-    onReopenTicket(reopenReason);
-    setReopenReason('');
-    setReopenMode(false);
-  };
 
   return (
     <motion.section
@@ -308,7 +303,7 @@ export default function TrackerStatusPanel({
             </div>
 
             <div className="space-y-2">
-              {canModifyClosure && !reopenMode && (
+              {canModifyClosure && (
                 <>
                   {activeRecord.status === 'Resolved' && <button
                     type="button"
@@ -322,7 +317,7 @@ export default function TrackerStatusPanel({
                   {hasBeenReopened ? (
                     <button
                       type="button"
-                      onClick={() => setReportModalOpen(true)}
+                      onClick={() => setActionModalMode('report')}
                       className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 active:scale-[0.98] text-white text-xs font-bold transition-[background-color,transform] duration-200 cursor-pointer"
                     >
                       <ExclamationTriangleIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -331,7 +326,7 @@ export default function TrackerStatusPanel({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setReopenMode(true)}
+                      onClick={() => setActionModalMode('reopen')}
                       className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold transition-colors duration-200 cursor-pointer"
                     >
                       <RefreshGovIcon className="w-4 h-4 shrink-0" />
@@ -339,42 +334,6 @@ export default function TrackerStatusPanel({
                     </button>
                   )}
                 </>
-              )}
-
-              {canModifyClosure && reopenMode && (
-                <div className="space-y-2 pt-1">
-                  <label htmlFor="tracker-reopen-reason" className="sr-only">
-                    {extra.reopenReasonPlaceholder}
-                  </label>
-                  <textarea
-                    id="tracker-reopen-reason"
-                    rows={2}
-                    value={reopenReason}
-                    onChange={(e) => setReopenReason(e.target.value)}
-                    placeholder={extra.reopenReasonPlaceholder}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-rose-300 bg-white text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500/30"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleConfirmReopen}
-                      disabled={!reopenReason.trim()}
-                      className="flex-1 min-h-[44px] px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      {extra.submitReopenBtn}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReopenMode(false);
-                        setReopenReason('');
-                      }}
-                      className="min-h-[44px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
-                    >
-                      {extra.cancelReopenBtn}
-                    </button>
-                  </div>
-                </div>
               )}
 
               {!canModifyClosure && activeRecord.status !== 'Reopened' && (
@@ -397,13 +356,16 @@ export default function TrackerStatusPanel({
 
       {activeRecord && (
         <ReportGrievanceModal
-          open={reportModalOpen}
+          open={actionModalMode !== null}
+          mode={actionModalMode ?? 'reopen'}
           grievanceId={activeRecord.grievance_id}
           extra={extra}
-          onCancel={() => setReportModalOpen(false)}
-          onConfirmReport={(reason) => {
-            setReportModalOpen(false);
-            onReportTicket(reason);
+          onCancel={() => setActionModalMode(null)}
+          onConfirm={(reason) => {
+            const currentMode = actionModalMode;
+            setActionModalMode(null);
+            if (currentMode === 'report') onReportTicket(reason);
+            else onReopenTicket(reason);
           }}
         />
       )}
