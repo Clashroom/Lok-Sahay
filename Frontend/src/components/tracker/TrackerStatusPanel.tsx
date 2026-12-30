@@ -7,7 +7,7 @@ import type { Language } from '../../context/AppContext';
 import type { HistoryCaseRow } from '../../types/domain';
 import { getLocalizedTime } from '../../services/grievanceStore';
 import StatusBadge from '../shared/StatusBadge';
-import ReportGrievanceModal from './ReportGrievanceModal';
+import ReportGrievanceModal, { hasCitizenReopened } from './ReportGrievanceModal';
 import {
   CheckCircleGovIcon,
   ClockGovIcon,
@@ -79,14 +79,7 @@ export default function TrackerStatusPanel({
   const [actionModalMode, setActionModalMode] = useState<'reopen' | 'report' | null>(null);
 
   const canModifyClosure = owner && (activeRecord?.status === 'Resolved' || activeRecord?.status === 'Closed');
-  // Show Report only after an actual citizen reopen (never officer-only REOPEN PARALLEL).
-  const hasBeenReopened = Boolean(
-    activeRecord?.timeline_events?.some(
-      (ev) =>
-        (ev.id.startsWith('evt-closure') && /\breopen/i.test(ev.title)) ||
-        /^CITIZEN\s+(REOPEN\s+CASE|REPORTED\s+TO\s+ADMIN)$/i.test(ev.title.trim())
-    )
-  );
+  const hasBeenReopened = hasCitizenReopened(activeRecord);
 
   return (
     <motion.section

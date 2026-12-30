@@ -106,6 +106,12 @@ function asFieldArray(raw: Prisma.JsonValue): CCIDField[] {
   return raw.filter((v): v is CCIDField => typeof v === 'string' && allowed.has(v));
 }
 
+function formatMaskedPlaceholderAddress(locality: string | null | undefined, taluka: string | null | undefined): string {
+  const cleanLocality = locality && locality.trim() && !locality.includes('[') ? locality.trim() : 'Nanded Town';
+  const cleanTaluka = taluka && taluka.trim() && !taluka.includes('[') ? taluka.trim() : 'Nanded';
+  return `H.No. **, ********, ${cleanLocality}, ${cleanTaluka}`;
+}
+
 export function serializeMaskedProfile(
   grievance: Grievance,
   categoryLabel: string,
@@ -116,6 +122,7 @@ export function serializeMaskedProfile(
   if (syn) {
     availableFields.push('full_name', 'mobile', 'passport_photo', 'address');
   }
+  const maskedAddress = formatMaskedPlaceholderAddress(grievance.locality, grievance.taluka);
   return {
     grievance_id: grievance.id,
     category: categoryLabel,
@@ -133,7 +140,7 @@ export function serializeMaskedProfile(
           full_name: syn.fullNameMasked,
           mobile: syn.mobileMasked,
           email: syn.emailMasked ?? 'Unavailable',
-          address: 'Protected',
+          address: maskedAddress,
           identity_verification: syn.verified ? 'Verified' : 'Unverified',
           citizen_reference: syn.citizenRef,
         }

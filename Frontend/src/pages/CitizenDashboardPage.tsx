@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Clock,
@@ -28,6 +29,7 @@ import StatusBadge from '../components/shared/StatusBadge';
 import { CITIZEN_DASHBOARD_STRINGS } from '../components/citizen/citizenI18n';
 import WhatsAppSettings from '../components/citizen/WhatsAppSettings';
 import DisclosureAccessHistory from '../components/ccid/DisclosureAccessHistory';
+import ReportGrievanceModal, { hasCitizenReopened } from '../components/tracker/ReportGrievanceModal';
 import {
   buildTrackerTimeline,
   computeTrackerCaseMetrics,
@@ -193,6 +195,32 @@ function getStageIndex(status: CaseStatus): number {
   return 3;
 }
 
+function formatMaskedPhoneFallback(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  const tail = String(1000 + (hash % 9000));
+  return `XXXXXX${tail}`;
+}
+
+function formatMaskedAddressPlaceholder(
+  locality: string | undefined,
+  taluka: string | undefined,
+  district: string,
+): string {
+  const cleanLocality =
+    locality && locality.trim() && !locality.includes('[') ? locality.trim() : 'Vazirabad';
+  const cleanTaluka =
+    taluka && taluka.trim() && !taluka.includes('[') ? taluka.trim() : '';
+  const parts = [cleanLocality];
+  if (cleanTaluka && !district.toLowerCase().includes(cleanTaluka.toLowerCase())) {
+    parts.push(cleanTaluka);
+  }
+  parts.push(district);
+  return `H.No. **, ********, ${parts.join(', ')}`;
+}
+
 function formatDraftDate(iso: string): string {
   try {
     return new Date(iso).toLocaleString('en-IN', {
@@ -223,8 +251,7 @@ export default function CitizenDashboardPage() {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [storeVersion, setStoreVersion] = useState(0);
-  const [reopenOpen, setReopenOpen] = useState(false);
-  const [reopenReason, setReopenReason] = useState('');
+  const [actionModalMode, setActionModalMode] = useState<'reopen' | 'report' | null>(null);
   const [ratingScore, setRatingScore] = useState<number>(8);
   const [ratingSavedId, setRatingSavedId] = useState<string | null>(null);
   const [savedDrafts, setSavedDrafts] = useState<SavedIntakeDraft[]>(() => {
@@ -235,8 +262,7 @@ export default function CitizenDashboardPage() {
 
   const selectCaseWithScroll = (grievanceId: string | null) => {
     setSelectedId(grievanceId);
-    setReopenOpen(false);
-    setReopenReason('');
+    setActionModalMode(null);
     if (grievanceId && typeof window !== 'undefined' && window.innerWidth < 1024) {
       window.requestAnimationFrame(() => {
         inspectorRef.current?.scrollIntoView({
@@ -364,16 +390,15 @@ export default function CitizenDashboardPage() {
     const updated = await submitCitizenClosure(id, true);
     if (updated) {
       setStoreVersion((v) => v + 1);
-      setReopenOpen(false);
+      setActionModalMode(null);
     }
   };
 
-  const handleReopenSubmit = async (id: string) => {
-    const updated = await submitCitizenClosure(id, false, reopenReason.trim(), selectedCase?.sla_cycle);
+  const handleReopenOrReportSubmit = async (id: string, reason: string, reportToAdmin: boolean) => {
+    const updated = await submitCitizenClosure(id, false, reason.trim(), selectedCase?.sla_cycle, reportToAdmin);
     if (updated) {
       setStoreVersion((v) => v + 1);
-      setReopenReason('');
-      setReopenOpen(false);
+      setActionModalMode(null);
     }
   };
 
@@ -391,15 +416,24 @@ export default function CitizenDashboardPage() {
     const extractedPhone = parenMatch?.[2] ?? '';
     const cleanName = (parenMatch?.[1] ?? rawName) || cs.headingDefault;
 
+    const seed = session?.user_id || rawName || 'citizen';
+
     if (ENABLE_BACKEND_API) {
       const latest = workspaceCases[0];
+      const aadhaarMasked =
+        session?.aadhaar_masked ??
+        (rawName.startsWith('XXXX-XXXX-') ? rawName : 'XXXX-XXXX-****');
       return {
         name: cs.headingDefault,
-        aadhaarMasked: session?.aadhaar_masked ?? '-',
-        mobileMasked: session?.mobile_masked ?? '-',
-        addressLine: latest
-          ? [latest.broad_location_locality, latest.broad_location_taluka].filter(Boolean).join(', ')
-          : '-',
+        aadhaarMasked,
+        mobileMasked: session?.mobile_masked ?? formatMaskedPhoneFallback(seed),
+        addressLine:
+          session?.address_line ??
+          formatMaskedAddressPlaceholder(
+            latest?.broad_location_locality,
+            latest?.broad_location_taluka,
+            cs.districtSuffix,
+          ),
       };
     }
     const previewAcct =
@@ -413,7 +447,9 @@ export default function CitizenDashboardPage() {
     const digits = extractedPhone || previewAcct?.mobile || '';
     const mobileMasked =
       session?.mobile_masked ??
-      (digits.length >= 4 ? `XXXXXX${digits.slice(-4)}` : previewAcct?.mobileMasked ?? 'XXXXXX3210');
+      (digits.length >= 4
+        ? `XXXXXX${digits.slice(-4)}`
+        : previewAcct?.mobileMasked ?? formatMaskedPhoneFallback(seed));
 
     const aadhaarMasked =
       session?.aadhaar_masked ?? previewAcct?.aadhaarMasked ?? 'XXXX-XXXX-4812';
@@ -424,7 +460,7 @@ export default function CitizenDashboardPage() {
     const district = cs.districtSuffix;
     const addressLine = session?.address_line
       ? session.address_line.replace(/,\s*Nanded\s*$/i, `, ${district}`)
-      : `${area}, ${taluka}, ${district}`;
+      : formatMaskedAddressPlaceholder(area, taluka, district);
 
     return {
       name: cleanName,
@@ -458,7 +494,7 @@ export default function CitizenDashboardPage() {
     }
     if (section === 'needs_action' && firstActionItem) {
       setSelectedId(firstActionItem.grievance_id);
-      setReopenOpen(false);
+      setActionModalMode(null);
     }
   };
 
@@ -774,7 +810,7 @@ export default function CitizenDashboardPage() {
                     type="button"
                     onClick={() => {
                       setSelectedId(null);
-                      setReopenOpen(false);
+                      setActionModalMode(null);
                     }}
                     aria-label={cs.closeInspector}
                     className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
@@ -853,57 +889,53 @@ export default function CitizenDashboardPage() {
                 )}
 
                 <div className="border-t border-slate-200 pt-4 space-y-3">
-                  {(selectedCase.status === 'Resolved' || selectedCase.status === 'Closed') && !reopenOpen && (
+                  {(selectedCase.status === 'Resolved' || selectedCase.status === 'Closed') && (
                     <div className="space-y-2">
-                      {selectedCase.status === 'Resolved' && <button
-                        type="button"
-                        onClick={() => handleConfirmResolved(selectedCase.grievance_id)}
-                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#047857] hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                        <span>{cs.confirmResolvedBtn}</span>
-                      </button>}
-                      <button
-                        type="button"
-                        onClick={() => setReopenOpen(true)}
-                        className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-800 text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{cs.reopenBtn}</span>
-                      </button>
+                      {selectedCase.status === 'Resolved' && (
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmResolved(selectedCase.grievance_id)}
+                          className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#047857] hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                          <span>{cs.confirmResolvedBtn}</span>
+                        </button>
+                      )}
+                      {hasCitizenReopened(selectedCase) ? (
+                        <button
+                          type="button"
+                          onClick={() => setActionModalMode('report')}
+                          className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{trackerExtra.reportBtn}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setActionModalMode('reopen')}
+                          className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-800 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{cs.reopenBtn}</span>
+                        </button>
+                      )}
                     </div>
                   )}
 
-                  {(selectedCase.status === 'Resolved' || selectedCase.status === 'Closed') && reopenOpen && (
-                    <div className="space-y-2">
-                      <textarea
-                        rows={2}
-                        value={reopenReason}
-                        onChange={(e) => setReopenReason(e.target.value)}
-                        placeholder={cs.reopenPlaceholder}
-                        className="w-full p-2.5 rounded-xl border border-slate-300 bg-slate-50 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0B2545]"
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleReopenSubmit(selectedCase.grievance_id)}
-                          disabled={!reopenReason.trim()}
-                          className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                        >
-                          {cs.reopenSubmitBtn}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReopenOpen(false);
-                            setReopenReason('');
-                          }}
-                          className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
-                        >
-                          {cs.reopenCancelBtn}
-                        </button>
-                      </div>
-                    </div>
+                  {selectedCase && (
+                    <ReportGrievanceModal
+                      open={actionModalMode !== null}
+                      mode={actionModalMode ?? 'reopen'}
+                      grievanceId={selectedCase.grievance_id}
+                      extra={trackerExtra}
+                      onCancel={() => setActionModalMode(null)}
+                      onConfirm={(reason) => {
+                        const isReport = actionModalMode === 'report';
+                        setActionModalMode(null);
+                        void handleReopenOrReportSubmit(selectedCase.grievance_id, reason, isReport);
+                      }}
+                    />
                   )}
 
                   {selectedCase.status === 'Closed' && (
