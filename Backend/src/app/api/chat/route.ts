@@ -10,8 +10,12 @@ import { maskSensitiveText, PRIVACY_SERVICE_UNAVAILABLE_ERROR, screenIntake } fr
 import {
   analyzeTurnSignals,
   applyExtractedPolicyFields,
+  applySlotTransition,
   buildDeterministicReply,
+  buildFieldSlots,
   buildPolicyExtractionSchema,
+  classifyTurnIntent,
+  computeDraftReadiness,
   countRemainingFields,
   extractExplicitPriority,
   findLocalityMentionInText,
@@ -23,9 +27,9 @@ import {
   matchExactLocalityReply,
   matchExplicitCategorySelection,
   normalizePlaceKey,
-  planNextFieldToAsk,
   sanitizeAssistantReply,
   selectClosestRoutineCategory,
+  selectNextSlot,
   toPolicyQuestionItem,
   type InvalidFieldAttempt,
   type PriorityLevel,
@@ -473,8 +477,10 @@ async function chat(request: Request, rawBody: unknown) {
         ? locationMentions.landmark
         : undefined;
       const localityChanged = selectedLocality
-        ? selectedLocality.locality !== knownDetails.locality
-          || selectedLocality.taluka !== knownDetails.taluka
+        ? Boolean(knownDetails.locality) && (
+            selectedLocality.locality !== knownDetails.locality
+            || selectedLocality.taluka !== knownDetails.taluka
+          )
         : clearLocality;
       let currentLandmark = normalizedLandmark
         ?? (localityChanged ? undefined : knownDetails.landmark);
@@ -522,8 +528,10 @@ async function chat(request: Request, rawBody: unknown) {
         knownCategoryRow
         && effectiveDescription
         && effectiveDescription === knownDetails.description
-        && known.lastAskedField
-        && !['category', 'description', 'multi_issue'].includes(known.lastAskedField)
+        && (
+          (known.lastAskedField && !['category', 'description', 'multi_issue'].includes(known.lastAskedField))
+          || (!known.lastAskedField && Boolean(directLocalityReply))
+        )
         && !turnSignals.delegatesChoice,
       );
       if (canReuseKnownCategory && knownCategoryRow && await restrictedCategory(knownCategoryRow.category_id)) {
@@ -751,6 +759,7 @@ async function chat(request: Request, rawBody: unknown) {
         skippedFields,
         askableFieldIds,
         lastAskedField: known.lastAskedField,
+        strictScopeToLastAsked: true,
         signals: turnSignals,
       });
 
@@ -786,31 +795,80 @@ async function chat(request: Request, rawBody: unknown) {
       const answerOutput: Answers = { ...workingAnswers };
       delete answerOutput.landmark;
 
-      const plan = planNextFieldToAsk({
-        multiIssueDetected: retrieval.multiIssueDetected,
-        hasDescription: Boolean(effectiveDescription && effectiveDescription.trim().length >= 10),
-        hasCategory: Boolean(effectiveCategory),
-        hasLocality: Boolean(currentLocality),
-        hasLandmark: Boolean(currentLandmark),
+      const hasDescription = Boolean(effectiveDescription && effectiveDescription.trim().length >= 10);
+      const hasCategory = Boolean(effectiveCategory);
+      const hasLocality = Boolean(currentLocality);
+      const hasLandmark = Boolean(currentLandmark);
+      const newlyFilledAll = new Set([
+        ...applied.newlyFilledFields,
+        ...(effectiveDescription && !knownDetails.description ? ['description'] : []),
+        ...(effectiveCategory && !known.categoryId ? ['category'] : []),
+        ...(currentLocality && !knownDetails.locality ? ['locality'] : []),
+        ...(currentLandmark && !knownDetails.landmark ? ['landmark'] : []),
+      ]);
+      const activeSlotId = known.lastAskedField;
+      const activeSlotFilled = Boolean(activeSlotId && newlyFilledAll.has(activeSlotId));
+      const activeSlotInvalid = Boolean(
+        activeSlotId
+        && (applied.invalidAttempts.some((item) => item.field.field_id === activeSlotId)
+          || (policy?.invalid ?? []).includes(activeSlotId)),
+      );
+      const otherSlotsFilled = Array.from(newlyFilledAll).some((id) => id !== activeSlotId);
+      const turnIntent = classifyTurnIntent({
+        signals: turnSignals,
+        lastAskedField: activeSlotId,
+        activeSlotFilled,
+        activeSlotInvalid,
+        otherSlotsFilled,
+      });
+
+      // Hydrate schema-driven field slots; only decrement/skip via scoped transitions.
+      const baseSlots = buildFieldSlots({
+        hasDescription,
+        hasCategory,
+        hasLocality,
+        hasLandmark,
         priorityConfirmed,
         collectOptionalDetails: data.collectOptionalDetails,
         policyQuestions: questionItems,
         missingPolicyIds: policy?.missing ?? [],
         invalidPolicyIds: policy?.invalid ?? [],
         invalidAttempts: applied.invalidAttempts,
-        skippedFields,
-        newlySkippedFields: applied.newlySkippedFields,
-        askedCounts,
-        lastAskedField: known.lastAskedField,
-        newlyFilledFields: new Set([
-          ...applied.newlyFilledFields,
-          ...(effectiveDescription && !knownDetails.description ? ['description'] : []),
-          ...(effectiveCategory && !known.categoryId ? ['category'] : []),
-          ...(currentLocality && !knownDetails.locality ? ['locality'] : []),
-          ...(currentLandmark && !knownDetails.landmark ? ['landmark'] : []),
-        ]),
-        asksQuestion: applied.asksQuestion,
+        priorSkippedOrDeferred: skippedFields,
+        priorAttempts: askedCounts,
       });
+      const transitioned = applySlotTransition({
+        slots: baseSlots,
+        lastAskedField: activeSlotId,
+        turnIntent,
+        newlyFilledFields: newlyFilledAll,
+        explicitlyDeclinedFields: applied.newlySkippedFields,
+      });
+      const fieldSlots = transitioned.slots;
+      const activeSlot = selectNextSlot(fieldSlots, retrieval.multiIssueDetected);
+      const draftReadiness = computeDraftReadiness(fieldSlots);
+
+      // Keep legacy skippedFields & askedCounts synchronized from the slot state machine.
+      const syncedSkipped = new Set<string>(
+        fieldSlots.filter((s) => s.status === 'skipped' || s.status === 'deferred').map((s) => s.id),
+      );
+      const deferredFields = fieldSlots.filter((s) => s.status === 'deferred').map((s) => s.id);
+      const syncedAskedCounts: Record<string, number> = { ...askedCounts };
+      for (const slot of fieldSlots) {
+        syncedAskedCounts[slot.id] = slot.answerAttempts;
+      }
+
+      const plan = {
+        nextTargetField: retrieval.multiIssueDetected ? 'multi_issue' : (activeSlot?.id ?? null),
+        nextQuestionItem: activeSlot
+          ? (questionItems.find((q) => q.field_id === activeSlot.id) ?? null)
+          : null,
+        gaveUpCoreFields: ['description', 'category', 'locality'].some((f) => syncedSkipped.has(f)),
+      };
+      const newlySkippedOrDeferred = new Set<string>([
+        ...Array.from(applied.newlySkippedFields).filter((id) => syncedSkipped.has(id)),
+        ...transitioned.newlyDeferredOrSkipped,
+      ]);
 
       const effectivePriority: PriorityLevel | undefined = resolvedPriorityMention
         ? (matched
@@ -840,7 +898,7 @@ async function chat(request: Request, rawBody: unknown) {
         policyQuestions: questionItems,
         missingPolicyIds: policy?.missing ?? [],
         invalidPolicyIds: policy?.invalid ?? [],
-        skippedFields,
+        skippedFields: syncedSkipped,
       });
 
       const stateReply = buildDeterministicReply({
@@ -861,11 +919,11 @@ async function chat(request: Request, rawBody: unknown) {
         isGreeting: turnSignals.isGreetingOrChitchat,
         isCompletionQuery: turnSignals.isCompletionQuery,
         remainingCount,
-        newlySkippedFields: applied.newlySkippedFields,
+        newlySkippedFields: newlySkippedOrDeferred,
         nextTargetField: plan.nextTargetField,
         nextQuestionItem: plan.nextQuestionItem,
         invalidAttempt: primaryInvalidAttempt,
-        skippedFields,
+        skippedFields: syncedSkipped,
         gaveUpCoreFields: plan.gaveUpCoreFields,
       });
 
@@ -938,9 +996,8 @@ async function chat(request: Request, rawBody: unknown) {
         }
       }
 
-      if (plan.nextTargetField) {
-        askedCounts[plan.nextTargetField] = (askedCounts[plan.nextTargetField] ?? 0) + 1;
-      }
+      // Do NOT increment answerAttempts merely for asking a question or on meta-turns.
+      // answeredAttempts are updated strictly inside applySlotTransition().
       const nextLastAskedField = plan.nextTargetField;
 
       recordDraftStatus(Boolean(effectiveCategory), Boolean(currentLocality));
@@ -970,9 +1027,14 @@ async function chat(request: Request, rawBody: unknown) {
         categoryAutoSelected,
         missingFields: policy?.missing ?? [],
         invalidFields: policy?.invalid ?? [],
-        skippedFields: Array.from(skippedFields),
-        askedCounts,
+        skippedFields: Array.from(syncedSkipped),
+        deferredFields,
+        askedCounts: syncedAskedCounts,
         lastAskedField: nextLastAskedField,
+        activeSlot,
+        fieldSlots,
+        draftReadiness,
+        turnIntent,
         nextQuestion: plan.nextQuestionItem,
         suggestedCategories: suggestedCategories.map((c) => ({
           id: c.id,

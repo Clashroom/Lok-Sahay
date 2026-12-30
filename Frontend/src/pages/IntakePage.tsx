@@ -230,6 +230,32 @@ export default function IntakePage() {
     applySampleScenario,
   } = useIntakeDraft(language, session?.user_id);
   const [chatNextQuestion, setChatNextQuestion] = useState<PolicyQuestion | null>(null);
+  const [chatActiveSlot, setChatActiveSlot] = useState<{
+    id: string;
+    importance: 'required' | 'policy_required' | 'optional';
+    prompt: string;
+    type: 'text' | 'integer' | 'boolean' | 'enum';
+    constraint: string;
+    status: 'empty' | 'filled' | 'invalid' | 'deferred' | 'skipped';
+    answerAttempts: number;
+  } | null>(null);
+  const [chatFieldSlots, setChatFieldSlots] = useState<
+    Array<{
+      id: string;
+      importance: 'required' | 'policy_required' | 'optional';
+      prompt: string;
+      type: 'text' | 'integer' | 'boolean' | 'enum';
+      constraint: string;
+      status: 'empty' | 'filled' | 'invalid' | 'deferred' | 'skipped';
+      answerAttempts: number;
+    }>
+  >([]);
+  const [chatDraftReadiness, setChatDraftReadiness] = useState<
+    'collecting' | 'needs_manual_completion' | 'ready_to_submit'
+  >('collecting');
+  const [chatDeferredFields, setChatDeferredFields] = useState<string[]>([]);
+  const [chatIntInput, setChatIntInput] = useState('');
+  const [chatIntError, setChatIntError] = useState<string | null>(null);
   const [chatSuggestedCategories, setChatSuggestedCategories] = useState<
     Array<{ id: string; category: string; subcategory: string; department: string }>
   >([]);
@@ -481,6 +507,12 @@ export default function IntakePage() {
     setCurrentStep(1);
     setFormInputMode('type');
     setChatNextQuestion(null);
+    setChatActiveSlot(null);
+    setChatFieldSlots([]);
+    setChatDraftReadiness('collecting');
+    setChatDeferredFields([]);
+    setChatIntInput('');
+    setChatIntError(null);
     setChatSuggestedCategories([]);
     setChatInput('');
     setChatThinking(false);
@@ -856,8 +888,28 @@ export default function IntakePage() {
             categoryAutoSelected?: boolean;
             answers?: Record<string, string | number | boolean>;
             skippedFields?: string[];
+            deferredFields?: string[];
             askedCounts?: Record<string, number>;
             lastAskedField?: string | null;
+            activeSlot?: {
+              id: string;
+              importance: 'required' | 'policy_required' | 'optional';
+              prompt: string;
+              type: 'text' | 'integer' | 'boolean' | 'enum';
+              constraint: string;
+              status: 'empty' | 'filled' | 'invalid' | 'deferred' | 'skipped';
+              answerAttempts: number;
+            } | null;
+            fieldSlots?: Array<{
+              id: string;
+              importance: 'required' | 'policy_required' | 'optional';
+              prompt: string;
+              type: 'text' | 'integer' | 'boolean' | 'enum';
+              constraint: string;
+              status: 'empty' | 'filled' | 'invalid' | 'deferred' | 'skipped';
+              answerAttempts: number;
+            }>;
+            draftReadiness?: 'collecting' | 'needs_manual_completion' | 'ready_to_submit';
             nextQuestion?: PolicyQuestion | null;
             suggestedCategories?: Array<{ id: string; category: string; subcategory: string; department: string }>;
             policyVersion?: string;
@@ -908,6 +960,12 @@ export default function IntakePage() {
           lastAskedField: payload.data.lastAskedField ?? null,
         });
         setChatNextQuestion(payload.data.nextQuestion ?? null);
+        setChatActiveSlot(payload.data.activeSlot ?? null);
+        setChatFieldSlots(payload.data.fieldSlots ?? []);
+        setChatDraftReadiness(payload.data.draftReadiness ?? 'collecting');
+        setChatDeferredFields(payload.data.deferredFields ?? []);
+        setChatIntInput('');
+        setChatIntError(null);
         setChatSuggestedCategories(
           categoryId ? [] : (payload.data.suggestedCategories ?? []),
         );
@@ -922,9 +980,7 @@ export default function IntakePage() {
             }[detectedLang]
           : assistantReply;
         if (payload.data.protectedFiling) setAnonymous(true);
-        if (payload.data.safetyFlagged || payload.data.requiresHumanReview) {
-          setChatSafetyFlagged(true);
-        }
+        setChatSafetyFlagged(Boolean(payload.data.safetyFlagged || payload.data.manualOnly));
       } catch {
         replyText = {
           en: 'The chat assistant is temporarily unavailable. Please retry in a moment or continue with the complaint form.',
@@ -2505,9 +2561,119 @@ export default function IntakePage() {
                       )}
                     </AnimatePresence>
 
-                    {/* Context-aware quick-reply chips for current question / locality / skip / jump to draft */}
+                    {/* Schema-driven slot progress indicator + Light C inline micro-controls */}
+                    {!chatThinking && chatFieldSlots.length > 0 && (() => {
+                      const reqLeft = chatFieldSlots.filter(
+                        (s) => s.importance !== 'optional' && (s.status === 'empty' || s.status === 'invalid'),
+                      ).length;
+                      const optLeft = chatFieldSlots.filter(
+                        (s) => s.importance === 'optional' && (s.status === 'empty' || s.status === 'invalid'),
+                      ).length;
+                      if (reqLeft === 0 && optLeft === 0 && chatDraftReadiness === 'ready_to_submit') {
+                        return (
+                          <p className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-[11px] font-semibold text-emerald-900 w-fit">
+                            <CheckIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                            All details ready to review
+                          </p>
+                        );
+                      }
+                      if (reqLeft === 0 && optLeft === 0 && chatDraftReadiness === 'needs_manual_completion') {
+                        return (
+                          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                            <span className="font-semibold">
+                              Still required in Draft Details: {chatDeferredFields.map((id) => id.replace(/_/g, ' ')).join(', ')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => draftCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                              className="underline font-bold cursor-pointer"
+                            >
+                              Open Draft Card
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                          {reqLeft > 0 && (
+                            <span className="rounded-full bg-[#0B2545]/10 text-[#0B2545] px-2.5 py-0.5">
+                              {reqLeft} required left
+                            </span>
+                          )}
+                          {optLeft > 0 && (
+                            <span className="rounded-full bg-slate-100 text-slate-700 px-2.5 py-0.5">
+                              {optLeft} optional left
+                            </span>
+                          )}
+                          {chatActiveSlot && (
+                            <span
+                              className={
+                                chatActiveSlot.importance === 'optional'
+                                  ? 'rounded-full bg-slate-100 text-slate-600 px-2.5 py-0.5'
+                                  : 'rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5'
+                              }
+                            >
+                              Next: {chatActiveSlot.importance === 'optional' ? 'Optional' : 'Required'}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     {!chatThinking && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {chatNextQuestion && chatNextQuestion.type === 'integer' && (() => {
+                          const [minStr, maxStr] = (chatNextQuestion.constraint || '').split('..');
+                          const minVal = minStr !== '' && !Number.isNaN(Number(minStr)) ? Number(minStr) : undefined;
+                          const maxVal = maxStr !== '' && !Number.isNaN(Number(maxStr)) ? Number(maxStr) : undefined;
+                          const submitInt = () => {
+                            const parsed = Number.parseInt(chatIntInput.trim(), 10);
+                            if (Number.isNaN(parsed) || !/^-?\d+$/.test(chatIntInput.trim())) {
+                              setChatIntError('Enter a whole number.');
+                              return;
+                            }
+                            if ((minVal !== undefined && parsed < minVal) || (maxVal !== undefined && parsed > maxVal)) {
+                              setChatIntError(`Enter a value between ${minVal ?? 0} and ${maxVal ?? 'max'}.`);
+                              return;
+                            }
+                            setChatIntError(null);
+                            sendChatTurn(String(parsed));
+                          };
+                          return (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={minVal}
+                                max={maxVal}
+                                value={chatIntInput}
+                                onChange={(e) => {
+                                  setChatIntInput(e.target.value);
+                                  if (chatIntError) setChatIntError(null);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    submitInt();
+                                  }
+                                }}
+                                placeholder={minVal !== undefined && maxVal !== undefined ? `${minVal}–${maxVal}` : 'Number'}
+                                className="min-h-[44px] w-28 rounded-full border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#0B2545] focus:border-[#0B2545] focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={submitInt}
+                                className="min-h-[44px] px-4 py-2 rounded-full bg-[#0B2545] hover:bg-[#133A68] text-white text-xs font-semibold transition-colors cursor-pointer"
+                              >
+                                Send
+                              </button>
+                              {chatIntError && (
+                                <span className="text-[11px] font-semibold text-red-700">{chatIntError}</span>
+                              )}
+                            </div>
+                          );
+                        })()}
+
                         {chatNextQuestion && (chatNextQuestion.type === 'boolean' || chatNextQuestion.type === 'enum') && (
                           (chatNextQuestion.type === 'boolean'
                             ? [
@@ -2568,7 +2734,7 @@ export default function IntakePage() {
                           </>
                         )}
 
-                        {state.lastAskedField === 'priority' && (
+                        {(chatActiveSlot?.id === 'priority' || state.lastAskedField === 'priority') && (
                           (['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const).map((lvl) => (
                             <button
                               key={lvl}
@@ -2581,61 +2747,72 @@ export default function IntakePage() {
                           ))
                         )}
 
-                        {!chatNextQuestion && !state.locality && !state.skippedFields.includes('locality') && state.lastAskedField !== 'category' &&
-                          quickChatLocalities.map((loc) => (
+                        {!chatNextQuestion && !state.locality && !state.skippedFields.includes('locality') && state.lastAskedField !== 'category' && (
+                          <>
+                            {quickChatLocalities.map((loc) => (
+                              <button
+                                key={loc}
+                                type="button"
+                                onClick={() => {
+                                  setLocality(loc);
+                                  setStepErrors((errs) => ({ ...errs, locality: undefined }));
+                                  sendChatTurn(`${state.taluka} — ${loc}`);
+                                }}
+                                className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
+                              >
+                                {loc}
+                              </button>
+                            ))}
                             <button
-                              key={loc}
                               type="button"
-                              onClick={() => {
-                                setLocality(loc);
-                                setStepErrors((errs) => ({ ...errs, locality: undefined }));
-                                sendChatTurn(`${state.taluka} — ${loc}`);
-                              }}
-                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
+                              onClick={handleDetectLocation}
+                              disabled={geoDetecting}
+                              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-sky-50 border border-sky-300 hover:border-sky-500 text-xs font-semibold text-sky-900 transition-colors cursor-pointer disabled:opacity-60"
                             >
-                              {loc}
+                              <MapPinIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                              {geoDetecting ? 'Detecting…' : 'Detect Location'}
                             </button>
-                          ))}
-
-                        {state.lastAskedField && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              sendChatTurn(
-                                state.lastAskedField === 'locality'
-                                  ? language === 'hi'
-                                    ? 'मुझे इलाका नहीं पता'
-                                    : language === 'mr'
-                                      ? 'मला परिसर माहित नाही'
-                                      : "I don't know the locality"
-                                  : language === 'hi'
-                                    ? 'मुझे नहीं पता, कृपया छोड़ें'
-                                    : language === 'mr'
-                                      ? 'मला माहित नाही, कृपया सोडा'
-                                      : "I don't know, skip this",
-                              )
-                            }
-                            className="min-h-[44px] px-3.5 py-2 rounded-full bg-slate-100 border border-slate-300 hover:border-slate-500 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
-                          >
-                            {state.lastAskedField === 'locality'
-                              ? language === 'hi'
-                                ? 'इलाका नहीं पता'
-                                : language === 'mr'
-                                  ? 'परिसर माहित नाही'
-                                  : "I don't know the locality"
-                              : state.lastAskedField === 'category' || state.lastAskedField === 'description'
-                                ? language === 'hi'
-                                  ? 'नहीं पता'
-                                  : language === 'mr'
-                                    ? 'माहित नाही'
-                                    : "I don't know"
-                                : language === 'hi'
-                                  ? 'नहीं पता / छोड़ें'
-                                  : language === 'mr'
-                                    ? 'माहित नाही / सोडा'
-                                    : "I don't know / Skip"}
-                          </button>
+                          </>
                         )}
+
+                        {(chatActiveSlot || state.lastAskedField) && (() => {
+                          const isOptional = chatActiveSlot
+                            ? chatActiveSlot.importance === 'optional'
+                            : !['description', 'category', 'locality'].includes(state.lastAskedField ?? '');
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                sendChatTurn(
+                                  isOptional
+                                    ? language === 'hi'
+                                      ? 'मुझे नहीं पता, कृपया छोड़ें'
+                                      : language === 'mr'
+                                        ? 'मला माहित नाही, कृपया सोडा'
+                                        : "I don't know, skip this"
+                                    : language === 'hi'
+                                      ? 'मुझे नहीं पता, बाद में भरूँगा'
+                                      : language === 'mr'
+                                        ? 'मला माहित नाही, नंतर भरेन'
+                                        : "I don't know, I will fill this later",
+                                )
+                              }
+                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-slate-100 border border-slate-300 hover:border-slate-500 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                            >
+                              {isOptional
+                                ? language === 'hi'
+                                  ? 'छोड़ें (वैकल्पिक)'
+                                  : language === 'mr'
+                                    ? 'सोडा (ऐच्छिक)'
+                                    : 'Skip (optional)'
+                                : language === 'hi'
+                                  ? 'बाद में ड्राफ्ट में भरें'
+                                  : language === 'mr'
+                                    ? 'नंतर मसुद्यात भरा'
+                                    : 'Fill later in Draft Card'}
+                            </button>
+                          );
+                        })()}
 
                         {!chatNextQuestion &&
                           !state.lastAskedField &&

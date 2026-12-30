@@ -12,6 +12,27 @@ export interface PolicyQuestionItem {
   constraint: string;
 }
 
+export type FieldImportance = 'required' | 'policy_required' | 'optional';
+export type FieldStatus = 'empty' | 'filled' | 'invalid' | 'deferred' | 'skipped';
+export type TurnIntent =
+  | 'answer'
+  | 'new_info'
+  | 'question'
+  | 'decline_current'
+  | 'delegate_choice'
+  | 'meta_chitchat';
+export type DraftReadiness = 'collecting' | 'needs_manual_completion' | 'ready_to_submit';
+
+export interface FieldSlot {
+  id: string;
+  importance: FieldImportance;
+  prompt: string;
+  type: 'text' | 'integer' | 'boolean' | 'enum';
+  constraint: string;
+  status: FieldStatus;
+  answerAttempts: number;
+}
+
 export interface CategoryOptionLite {
   id: string;
   category: string;
@@ -260,7 +281,7 @@ const QUESTION_RE =
   /[?？]|^(?:who|what|when|where|why|how|which|can|could|would|should|do|does|is|are|will|tell me|explain|help)\b|\b(?:how many|how long|what happens|why do you|do i need|can i|will my|what if|what is|what are|is there)\b|(?:क्या|क्यों|कैसे|कितने|कितना|कौन|कहाँ|कब|बताइए|समझाइए|मदद|काय|का|कसे|किती|कोण|कुठे|केव्हा|सांगा|मदत)/iu;
 
 const PURE_INABILITY_RE =
-  /^(?:(?:i\s+)?don'?t\s+know|dont\s+know|not\s+sure|no\s+idea|skip(?:\s+this|\s+it)?|pass|leave\s+it|none\s+of\s+these|prefer\s+not|i\s+don'?t\s+know\s+(?:the\s+)?(?:locality|area|landmark|answer|category)|मुझे\s*नहीं\s*पता|नहीं\s*पता|पता\s*नहीं|मालूम\s*नहीं|छोड़ें|छोड़ो|स्किप|मला\s*माहित\s*नाही|माहित\s*नाही|माहीत\s*नाही|सोडा)(?:[,.\s]+(?:please|pls|skip(?:\s+this|\s+it)?|कृपया|छोड़ें|सोडा))*[!.\s]*$/iu;
+  /^(?:(?:i\s+)?don'?t\s+know|dont\s+know|not\s+sure|no\s+idea|skip(?:\s+this|\s+it)?|pass|leave\s+it|none\s+of\s+these|prefer\s+not|i\s+don'?t\s+know\s+(?:the\s+)?(?:locality|area|landmark|answer|category)|मुझे\s*नहीं\s*पता|नहीं\s*पता|पता\s*नहीं|मालूम\s*नहीं|छोड़ें|छोड़ो|स्किप|मला\s*माहित\s*नाही|माहित\s*नाही|माहीत\s*नाही|सोडा)(?:[,.\s]+(?:please|pls|skip(?:\s+this|\s+it)?|i\s+will\s+fill\s+(?:this\s+)?later|fill\s+(?:this\s+)?later|बाद\s*में\s*भरूँगा|नंतर\s*भरेन|कृपया|छोड़ें|सोडा))*[!.\s]*$/iu;
 
 const REQUIRED_CORE_FIELDS = new Set(['description', 'category', 'locality']);
 
@@ -420,6 +441,7 @@ export function applyExtractedPolicyFields(params: {
   skippedFields: Set<string>;
   askableFieldIds: string[];
   lastAskedField?: string;
+  strictScopeToLastAsked?: boolean;
   signals: TurnSignals;
 }): {
   newlyFilledFields: Set<string>;
@@ -436,6 +458,7 @@ export function applyExtractedPolicyFields(params: {
     skippedFields,
     askableFieldIds,
     lastAskedField,
+    strictScopeToLastAsked = false,
     signals,
   } = params;
 
@@ -474,7 +497,9 @@ export function applyExtractedPolicyFields(params: {
     ? (extracted.cannotProvideFields as unknown[]).filter((v): v is string => typeof v === 'string')
     : [];
   const cannotProvide = new Set<string>(
-    rawCannotProvide.filter((id) => askableFieldIds.includes(id)),
+    rawCannotProvide.filter((id) =>
+      askableFieldIds.includes(id) && (!strictScopeToLastAsked || id === lastAskedField),
+    ),
   );
 
   // Deterministic fallback: if citizen expressed inability/skip right after a prompt and did not fill it.
@@ -629,6 +654,233 @@ export function planNextFieldToAsk(params: {
   }
 
   return { nextTargetField: null, nextQuestionItem: null, gaveUpCoreFields };
+}
+
+export function classifyTurnIntent(params: {
+  signals: TurnSignals;
+  lastAskedField?: string;
+  activeSlotFilled: boolean;
+  activeSlotInvalid: boolean;
+  otherSlotsFilled: boolean;
+}): TurnIntent {
+  const { signals, lastAskedField, activeSlotFilled, activeSlotInvalid, otherSlotsFilled } = params;
+  if (signals.isGreetingOrChitchat || signals.isCompletionQuery) return 'meta_chitchat';
+  if (signals.asksQuestion && !activeSlotFilled && !activeSlotInvalid) return 'question';
+  if (signals.delegatesChoice && (!lastAskedField || lastAskedField === 'category')) return 'delegate_choice';
+  if (signals.expressesInability && lastAskedField && !activeSlotFilled && !activeSlotInvalid) {
+    return 'decline_current';
+  }
+  if (activeSlotFilled || activeSlotInvalid) return 'answer';
+  if (otherSlotsFilled) return 'new_info';
+  return lastAskedField ? 'answer' : 'new_info';
+}
+
+export function buildFieldSlots(params: {
+  hasDescription: boolean;
+  hasCategory: boolean;
+  hasLocality: boolean;
+  hasLandmark: boolean;
+  priorityConfirmed: boolean;
+  collectOptionalDetails: boolean;
+  policyQuestions: PolicyQuestionItem[];
+  missingPolicyIds: string[];
+  invalidPolicyIds: string[];
+  invalidAttempts: InvalidFieldAttempt[];
+  priorSkippedOrDeferred: Set<string>;
+  priorAttempts: Record<string, number>;
+}): FieldSlot[] {
+  const {
+    hasDescription,
+    hasCategory,
+    hasLocality,
+    hasLandmark,
+    priorityConfirmed,
+    collectOptionalDetails,
+    policyQuestions,
+    missingPolicyIds,
+    invalidPolicyIds,
+    invalidAttempts,
+    priorSkippedOrDeferred,
+    priorAttempts,
+  } = params;
+
+  const invalidSet = new Set([
+    ...invalidPolicyIds,
+    ...invalidAttempts.map((item) => item.field.field_id),
+  ]);
+  const missingSet = new Set(missingPolicyIds);
+
+  const statusFor = (id: string, importance: FieldImportance, filled: boolean): FieldStatus => {
+    if (filled) return 'filled';
+    if (invalidSet.has(id)) return 'invalid';
+    if (priorSkippedOrDeferred.has(id)) {
+      return importance === 'optional' ? 'skipped' : 'deferred';
+    }
+    return 'empty';
+  };
+
+  const slots: FieldSlot[] = [
+    {
+      id: 'description',
+      importance: 'required',
+      prompt: 'Describe the civic issue',
+      type: 'text',
+      constraint: '',
+      status: statusFor('description', 'required', hasDescription),
+      answerAttempts: priorAttempts.description ?? 0,
+    },
+    {
+      id: 'category',
+      importance: 'required',
+      prompt: 'Select the issue category',
+      type: 'text',
+      constraint: '',
+      status: statusFor('category', 'required', hasCategory),
+      answerAttempts: priorAttempts.category ?? 0,
+    },
+    {
+      id: 'locality',
+      importance: 'required',
+      prompt: 'Which neighborhood or locality is affected?',
+      type: 'text',
+      constraint: '',
+      status: statusFor('locality', 'required', hasLocality),
+      answerAttempts: priorAttempts.locality ?? 0,
+    },
+  ];
+
+  const seen = new Set(slots.map((s) => s.id));
+  if (hasCategory) {
+    for (const q of policyQuestions) {
+      if (seen.has(q.field_id)) continue;
+      seen.add(q.field_id);
+      const isFilled = !missingSet.has(q.field_id) && !invalidSet.has(q.field_id);
+      slots.push({
+        id: q.field_id,
+        importance: 'policy_required',
+        prompt: q.prompt,
+        type: q.type,
+        constraint: q.constraint,
+        status: statusFor(q.field_id, 'policy_required', isFilled),
+        answerAttempts: priorAttempts[q.field_id] ?? 0,
+      });
+    }
+
+    if (collectOptionalDetails) {
+      if (!seen.has('landmark')) {
+        slots.push({
+          id: 'landmark',
+          importance: 'optional',
+          prompt: 'Nearest public landmark',
+          type: 'text',
+          constraint: '',
+          status: statusFor('landmark', 'optional', hasLandmark),
+          answerAttempts: priorAttempts.landmark ?? 0,
+        });
+      }
+      if (!seen.has('priority')) {
+        slots.push({
+          id: 'priority',
+          importance: 'optional',
+          prompt: 'How urgent is this issue?',
+          type: 'enum',
+          constraint: 'LOW|MEDIUM|HIGH|CRITICAL',
+          status: statusFor('priority', 'optional', priorityConfirmed),
+          answerAttempts: priorAttempts.priority ?? 0,
+        });
+      }
+    }
+  }
+
+  return slots;
+}
+
+export function applySlotTransition(params: {
+  slots: FieldSlot[];
+  lastAskedField?: string;
+  turnIntent: TurnIntent;
+  newlyFilledFields: Set<string>;
+  explicitlyDeclinedFields: Set<string>;
+}): {
+  slots: FieldSlot[];
+  newlyDeferredOrSkipped: Set<string>;
+} {
+  const { slots, lastAskedField, turnIntent, newlyFilledFields, explicitlyDeclinedFields } = params;
+  const newlyDeferredOrSkipped = new Set<string>();
+
+  const nextSlots = slots.map((slot) => {
+    const updated: FieldSlot = { ...slot };
+    if (newlyFilledFields.has(slot.id)) {
+      updated.status = 'filled';
+      return updated;
+    }
+
+    // Only decline/defer the active slot (never unasked required fields from LLM output).
+    const isDeclinedActive =
+      slot.id === lastAskedField
+      && (turnIntent === 'decline_current' || explicitlyDeclinedFields.has(slot.id))
+      && updated.status !== 'filled'
+      && updated.status !== 'invalid';
+
+    if (isDeclinedActive) {
+      const targetStatus: FieldStatus = slot.importance === 'optional' ? 'skipped' : 'deferred';
+      if (updated.status !== targetStatus) {
+        updated.status = targetStatus;
+        newlyDeferredOrSkipped.add(slot.id);
+      }
+      return updated;
+    }
+
+    // Count an attempt ONLY when the citizen actually tried to answer the active slot
+    // (never on greetings, completion checks, clarifying questions, or unrelated new info).
+    if (
+      slot.id === lastAskedField
+      && (turnIntent === 'answer' || updated.status === 'invalid')
+      && updated.status !== 'filled'
+      && updated.status !== 'skipped'
+      && updated.status !== 'deferred'
+    ) {
+      updated.answerAttempts += 1;
+      // Allow an extra attempt when the citizen submitted a value that failed a constraint
+      // so we always surface the allowed range/choices before deferring.
+      const baseLimit = slot.importance === 'optional' ? 1 : MAX_NON_QUESTION_ATTEMPTS;
+      const limit = updated.status === 'invalid' ? baseLimit + 1 : baseLimit;
+      if (updated.answerAttempts >= limit) {
+        updated.status = slot.importance === 'optional' ? 'skipped' : 'deferred';
+        newlyDeferredOrSkipped.add(slot.id);
+      }
+    }
+
+    return updated;
+  });
+
+  return { slots: nextSlots, newlyDeferredOrSkipped };
+}
+
+export function selectNextSlot(
+  slots: FieldSlot[],
+  multiIssueDetected: boolean,
+): FieldSlot | null {
+  if (multiIssueDetected) return null;
+  const invalid = slots.find((s) => s.status === 'invalid');
+  if (invalid) return invalid;
+  const emptyRequired = slots.find((s) => s.importance === 'required' && s.status === 'empty');
+  if (emptyRequired) return emptyRequired;
+  const emptyPolicy = slots.find((s) => s.importance === 'policy_required' && s.status === 'empty');
+  if (emptyPolicy) return emptyPolicy;
+  const emptyOptional = slots.find((s) => s.importance === 'optional' && s.status === 'empty');
+  if (emptyOptional) return emptyOptional;
+  return null;
+}
+
+export function computeDraftReadiness(slots: FieldSlot[]): DraftReadiness {
+  if (slots.some((s) => s.status === 'invalid' || s.status === 'empty')) {
+    return 'collecting';
+  }
+  if (slots.some((s) => s.importance !== 'optional' && s.status === 'deferred')) {
+    return 'needs_manual_completion';
+  }
+  return 'ready_to_submit';
 }
 
 export function formatConstraintHint(q: PolicyQuestionItem, lang: ChatLanguage): string {

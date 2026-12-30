@@ -200,7 +200,9 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     });
     assert.equal(res.description, existingDesc);
     assert.equal(res.lastAskedField, 'affected_sites');
-    assert.equal(res.askedCounts.affected_sites, 2);
+    // Clarifying question must NOT burn attempt budget on the active required slot.
+    assert.equal(res.askedCounts.affected_sites, 1);
+    assert.equal(res.turnIntent, 'question');
     assert.deepEqual(res.skippedFields, []);
     assert.match(res.reply, /Site count helps/);
   });
@@ -889,5 +891,110 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     } finally {
       global.fetch = prevFetch;
     }
+  });
+
+  await t.test('FieldSlot state machine blocks unasked LLM cannotProvideFields, preserves attempt budget on meta-turns, distinguishes deferred required vs skipped optional, and recovers deferred slots', async () => {
+    activeSnapshot = v4;
+    const locs = [
+      { id: '1', taluka: 'Nanded', locality: 'CIDCO' },
+      { id: '2', taluka: 'Nanded', locality: 'Shivaji Nagar' },
+    ];
+
+    // 1. While asking landmark (optional), LLM hallucinating cannotProvideFields: ['locality']
+    //    must NOT defer/skip locality!
+    mockResponder = (props) => {
+      if ('localityPhrase' in props) return { localityPhrase: null, talukaPhrase: null, landmark: null };
+      if ('description' in props) return { action: 'unchanged', description: '' };
+      if ('priorityMention' in props) {
+        return {
+          landmark: null,
+          access_blocked: null,
+          priorityMention: 'none',
+          cannotProvideFields: ['locality'],
+          asksQuestion: false,
+        };
+      }
+      return {};
+    };
+    const scoped = await callChat({
+      collectOptionalDetails: true,
+      localityOptions: locs,
+      text: 'near the big crossing',
+      knownDetails: {
+        description: 'Streetlight not working.',
+        categoryId: 'C009',
+        taluka: 'Nanded',
+        lastAskedField: 'landmark',
+        askedCounts: { landmark: 0 },
+      },
+      history: [{ role: 'citizen', text: 'Streetlight not working.' }],
+    });
+    assert.ok(!scoped.skippedFields.includes('locality'));
+    assert.ok(!scoped.deferredFields.includes('locality'));
+    assert.equal(scoped.activeSlot.id, 'locality');
+    assert.equal(scoped.activeSlot.importance, 'required');
+
+    // 2. Meta-turn ("hi") while asking locality must NOT increment locality answerAttempts.
+    const meta = await callChat({
+      collectOptionalDetails: true,
+      localityOptions: locs,
+      text: 'hi',
+      knownDetails: {
+        description: 'Streetlight not working.',
+        categoryId: 'C009',
+        taluka: 'Nanded',
+        lastAskedField: 'locality',
+        askedCounts: { locality: 1 },
+      },
+      history: [{ role: 'citizen', text: 'Streetlight not working.' }],
+    });
+    assert.equal(meta.turnIntent, 'meta_chitchat');
+    assert.equal(meta.askedCounts.locality, 1);
+    assert.ok(!meta.deferredFields.includes('locality'));
+
+    // 3. Deferred required field sets draftReadiness = 'needs_manual_completion' when nothing else is empty,
+    //    and later supplying a valid value transitions it straight back to filled ('ready_to_submit').
+    const deferredDone = await callChat({
+      collectOptionalDetails: true,
+      localityOptions: locs,
+      text: "I don't know, I will fill this later",
+      knownDetails: {
+        description: 'Streetlight not working.',
+        categoryId: 'C009',
+        taluka: 'Nanded',
+        landmark: 'Civil Hospital',
+        priority: 'MEDIUM',
+        priorityConfirmed: true,
+        answers: { access_blocked: false },
+        lastAskedField: 'locality',
+        askedCounts: { locality: 1 },
+      },
+      history: [{ role: 'citizen', text: 'Streetlight not working.' }],
+    });
+    assert.ok(deferredDone.deferredFields.includes('locality'));
+    assert.equal(deferredDone.draftReadiness, 'needs_manual_completion');
+    assert.equal(deferredDone.fieldSlots.find((s) => s.id === 'locality').status, 'deferred');
+
+    const recovered = await callChat({
+      collectOptionalDetails: true,
+      localityOptions: locs,
+      text: 'shivajinagar',
+      knownDetails: {
+        description: 'Streetlight not working.',
+        categoryId: 'C009',
+        taluka: 'Nanded',
+        landmark: 'Civil Hospital',
+        priority: 'MEDIUM',
+        priorityConfirmed: true,
+        answers: { access_blocked: false },
+        skippedFields: deferredDone.skippedFields,
+        askedCounts: deferredDone.askedCounts,
+      },
+      history: [{ role: 'citizen', text: 'Streetlight not working.' }],
+    });
+    assert.equal(recovered.locality, 'Shivaji Nagar');
+    assert.deepEqual(recovered.deferredFields, []);
+    assert.equal(recovered.draftReadiness, 'ready_to_submit');
+    assert.equal(recovered.fieldSlots.find((s) => s.id === 'locality').status, 'filled');
   });
 });
