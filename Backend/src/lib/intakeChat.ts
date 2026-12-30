@@ -147,17 +147,53 @@ export function matchExplicitCategorySelection(
   const idMatch = trimmed.match(/\b([CP]\d{3})\b/i);
   if (idMatch) {
     const byId = categoryOptions.find((opt) => opt.id.toUpperCase() === idMatch[1].toUpperCase());
-    if (byId && (allowWithoutCategoryPrompt || trimmed.length <= 80)) {
+    if (byId && (allowWithoutCategoryPrompt || trimmed.length <= 120)) {
       return byId;
     }
   }
 
   const normalized = normalizePlaceKey(trimmed);
-  const bySub = categoryOptions.find((opt) => {
+  const byExact = categoryOptions.find((opt) => {
     const subKey = normalizePlaceKey(opt.subcategory);
-    return subKey.length >= 6 && (normalized === subKey || (allowWithoutCategoryPrompt && normalized.includes(subKey)));
+    return subKey.length >= 6 && normalized === subKey;
   });
-  return bySub;
+  if (byExact) return byExact;
+
+  // Match unambiguous subcategory phrases even on Turn 1 (e.g. "report streetlight not working in Shivaji Nagar").
+  const byPhrase = categoryOptions.find((opt) => {
+    const phrases = [
+      opt.subcategory,
+      ...opt.subcategory.split('/'),
+    ].map(normalizePlaceKey);
+    return phrases.some((key) =>
+      key.length >= (allowWithoutCategoryPrompt ? 6 : 8) && normalized.includes(key),
+    );
+  });
+  return byPhrase;
+}
+
+export function selectClosestRoutineCategory(
+  suggestedCategories: CategoryOptionLite[],
+  allCategoryRows: Row[],
+  categoryOptions: CategoryOptionLite[],
+): Row | undefined {
+  const byId = new Map(allCategoryRows.map((row) => [row.category_id, row]));
+  const isRoutine = (row: Row | undefined): row is Row =>
+    Boolean(row && row.sensitive !== 'True' && row.identity_hiding !== 'True');
+
+  // 1. Prefer the highest-scoring non-sensitive, non-identity-hiding topic match (e.g. C009 for power cut).
+  for (const candidate of suggestedCategories) {
+    const row = byId.get(candidate.id);
+    if (isRoutine(row)) return row;
+  }
+
+  // 2. Otherwise fall back to the District Grievance Coordination Cell generic triage row (C028) when available.
+  if (categoryOptions.some((opt) => opt.id === 'C028')) {
+    const generic = byId.get('C028');
+    if (isRoutine(generic)) return generic;
+  }
+
+  return undefined;
 }
 
 const REDACTION_TAG_RE = /\[(?:EMAIL|ID|PHONE|AADHAAR|NUMBER|NAME|ADDRESS)\]/gi;
@@ -208,6 +244,8 @@ export function sanitizeAssistantReply(
 export interface TurnSignals {
   asksQuestion: boolean;
   expressesInability: boolean;
+  delegatesChoice: boolean;
+  isSimpleAffirmative: boolean;
   expressesUrgency: boolean;
   isGreetingOrChitchat: boolean;
 }
@@ -223,6 +261,12 @@ const QUESTION_RE =
 const INABILITY_RE =
   /\b(?:i\s+don'?t\s+know|don'?t\s+know|dont\s+know|not\s+sure|no\s+idea|can'?t\s+(?:say|tell|check|remember|provide)|unable\s+to|cannot\s+(?:say|tell|provide)|skip(?:\s+this|\s+it)?|pass|leave\s+it|none\s+of\s+these|prefer\s+not)\b|(?:नहीं\s*पता|पता\s*नहीं|मालूम\s*नहीं|याद\s*नहीं|बता\s*नहीं\s*सकता|छोड़ें|छोड़ो|स्किप|माहित\s*नाही|माहीत\s*नाही|सांगता\s*येत\s*नाही|पुढे\s*जा|सोडा)/iu;
 
+const DELEGATES_CHOICE_RE =
+  /\b(?:you\s+(?:choose|pick|decide|select)|pick\s+(?:the\s+)?(?:closest|best|nearest|one|any|generic)|choose\s+(?:the\s+)?(?:closest|best|nearest|one|any|generic)|closest\s+(?:one|category|match)|best\s+fit|generic\s+(?:one|category)|auto[- ]?(?:select|pick)|whatever\s+fits|any\s+category|up\s+to\s+you)\b|(?:तुम\s*चुनो|आप\s*चुनें|निकटतम|सबसे\s*करीबी|कोई\s*भी|तुम्ही\s*निवडा|जवळचा|कोणताही)/iu;
+
+const SIMPLE_AFFIRMATIVE_RE =
+  /^(?:yes|yeah|yep|ok|okay|sure|fine|go\s+ahead|proceed|हाँ|हां|ठीक\s*है|होय|चालेल)[!.\s]*$/iu;
+
 const URGENCY_RE =
   /\b(?:urgent(?:ly)?|emergency|immediately|critical|life[- ]?threatening|danger(?:ous)?|hazard|sparking|flooding|severe|high\s+priority|low\s+priority|minor|routine)\b|(?:तुरंत|अत्यावश्यक|आपात|खतरा|गंभीर|सामान्य|तात्काळ|तातडीचे|धोकादायक)/iu;
 
@@ -237,9 +281,20 @@ export function analyzeTurnSignals(text: string): TurnSignals {
   return {
     asksQuestion: QUESTION_RE.test(trimmed),
     expressesInability: INABILITY_RE.test(trimmed),
+    delegatesChoice: DELEGATES_CHOICE_RE.test(trimmed),
+    isSimpleAffirmative: SIMPLE_AFFIRMATIVE_RE.test(trimmed),
     expressesUrgency: URGENCY_RE.test(trimmed),
     isGreetingOrChitchat: GREETING_RE.test(trimmed),
   };
+}
+
+export function extractExplicitPriority(text: string): PriorityLevel | undefined {
+  const trimmed = text.trim().toLowerCase();
+  if (/^(?:critical|emergency|immediate|urgent|life[- ]?threatening|safety\s+hazard|अत्यावश्यक|तातडीचे|तात्काळ|धोकादायक)$/iu.test(trimmed)) return 'CRITICAL';
+  if (/^(?:high|important|severe|urgent|गंभीर|उच्च)$/iu.test(trimmed)) return 'HIGH';
+  if (/^(?:medium|moderate|normal|standard|मध्यम|सामान्य)$/iu.test(trimmed)) return 'MEDIUM';
+  if (/^(?:low|minor|routine|not\s+urgent|कमी|कम|साधारण)$/iu.test(trimmed)) return 'LOW';
+  return undefined;
 }
 
 export function toPolicyQuestionItem(row: Row): PolicyQuestionItem {
@@ -382,6 +437,9 @@ export function planNextFieldToAsk(params: {
   hasDescription: boolean;
   hasCategory: boolean;
   hasLocality: boolean;
+  hasLandmark?: boolean;
+  priorityConfirmed?: boolean;
+  collectOptionalDetails?: boolean;
   policyQuestions: PolicyQuestionItem[];
   missingPolicyIds: string[];
   invalidPolicyIds: string[];
@@ -402,6 +460,9 @@ export function planNextFieldToAsk(params: {
     hasDescription,
     hasCategory,
     hasLocality,
+    hasLandmark = false,
+    priorityConfirmed = false,
+    collectOptionalDetails = false,
     policyQuestions,
     missingPolicyIds,
     invalidPolicyIds,
@@ -414,21 +475,29 @@ export function planNextFieldToAsk(params: {
     asksQuestion,
   } = params;
 
+  const isOptionalField = (field: string) =>
+    (field === 'landmark' && !policyQuestions.some((q) => q.field_id === 'landmark'))
+    || field === 'priority';
+
   // Implicit give-up if the citizen has repeatedly been unable to satisfy the previously asked field.
+  // Optional fields (optional landmark, urgency) are asked politely at most once unless the user asks a clarifying question.
   if (lastAskedField && lastAskedField !== 'multi_issue' && !skippedFields.has(lastAskedField)) {
     const stillUnresolved =
       (lastAskedField === 'description' && !hasDescription)
       || (lastAskedField === 'category' && !hasCategory)
       || (lastAskedField === 'locality' && !hasLocality)
+      || (lastAskedField === 'landmark' && !hasLandmark)
+      || (lastAskedField === 'priority' && !priorityConfirmed)
       || missingPolicyIds.includes(lastAskedField)
       || invalidPolicyIds.includes(lastAskedField)
       || invalidAttempts.some((item) => item.field.field_id === lastAskedField);
 
     const priorCount = askedCounts[lastAskedField] ?? 0;
     const madeProgressOnField = newlyFilledFields.has(lastAskedField);
+    const maxAttempts = isOptionalField(lastAskedField) ? 1 : MAX_NON_QUESTION_ATTEMPTS;
     const hitLimit =
-      priorCount >= MAX_TOTAL_ATTEMPTS
-      || (!asksQuestion && priorCount >= MAX_NON_QUESTION_ATTEMPTS);
+      priorCount >= (isOptionalField(lastAskedField) ? 2 : MAX_TOTAL_ATTEMPTS)
+      || (!asksQuestion && priorCount >= maxAttempts);
 
     if (stillUnresolved && !madeProgressOnField && hitLimit) {
       skippedFields.add(lastAskedField);
@@ -466,6 +535,16 @@ export function planNextFieldToAsk(params: {
       const item = policyQuestions.find((q) => q.field_id === id);
       if (item) {
         return { nextTargetField: item.field_id, nextQuestionItem: item, gaveUpCoreFields };
+      }
+    }
+
+    // Proactively gather helpful optional details (nearest public landmark, urgency) once each.
+    if (collectOptionalDetails) {
+      if (!hasLandmark && !skippedFields.has('landmark')) {
+        return { nextTargetField: 'landmark', nextQuestionItem: null, gaveUpCoreFields };
+      }
+      if (!priorityConfirmed && !skippedFields.has('priority')) {
+        return { nextTargetField: 'priority', nextQuestionItem: null, gaveUpCoreFields };
       }
     }
   }
@@ -562,6 +641,22 @@ export function buildDeterministicReply(params: {
       en: 'I have started a new draft. Which neighborhood or locality is affected? Please do not include a house number or full address.',
       hi: 'मैंने नया मसौदा शुरू किया है। कौन-सा मोहल्ला या क्षेत्र प्रभावित है? कृपया घर का नंबर या पूरा पता न दें।',
       mr: 'मी नवीन मसुदा सुरू केला आहे. कोणता परिसर किंवा वस्ती प्रभावित आहे? कृपया घर क्रमांक किंवा पूर्ण पत्ता देऊ नका.',
+    }[lang];
+  }
+
+  if (nextTargetField === 'landmark') {
+    return {
+      en: 'To help the field team locate the spot, what is the nearest public landmark (such as a hospital, school, or bus stop)? You can say "skip" if you are unsure.',
+      hi: 'टीम को स्थान ढूंढने में मदद के लिए सबसे पास का सार्वजनिक स्थल (जैसे अस्पताल, स्कूल या बस स्टॉप) बताएं। पता न हो तो "छोड़ें" कहें।',
+      mr: 'अधिकाऱ्यांना ठिकाण शोधण्यासाठी जवळचे सार्वजनिक ठिकाण (जसे रुग्णालय, शाळा किंवा बस थांबा) सांगा. माहित नसल्यास "सोडा" म्हणा.',
+    }[lang];
+  }
+
+  if (nextTargetField === 'priority') {
+    return {
+      en: 'How urgent is this issue — Low, Medium, High, or Critical? You can say "skip" to keep the policy default.',
+      hi: 'यह समस्या कितनी अत्यावश्यक है — Low, Medium, High या Critical? नीति का डिफ़ॉल्ट रखने के लिए "छोड़ें" कहें।',
+      mr: 'ही समस्या किती तातडीची आहे — Low, Medium, High की Critical? धोरणाचा डीफॉल्ट ठेवण्यासाठी "सोडा" म्हणा.',
     }[lang];
   }
 

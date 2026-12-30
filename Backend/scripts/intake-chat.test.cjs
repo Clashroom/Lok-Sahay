@@ -497,4 +497,155 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     assert.equal(turn2.categoryId, 'C009');
     assert.deepEqual(turn2.suggestedCategories, []);
   });
+
+  await t.test('confidently picks explicit category on Turn 1, auto-picks closest routine category on skip/delegation, and collects optional landmark + priority', async () => {
+    const v1 = await policy.loadSnapshot('V1');
+    activeSnapshot = v1;
+
+    const fullCats = [
+      ...basePayload.categoryOptions,
+      { id: 'C010', category: 'Street Lighting and Electricity', subcategory: 'Exposed wire / electrical hazard', department: 'Electricity Distribution Department', defaultPriority: 'CRITICAL' },
+      { id: 'C028', category: 'District Coordination', subcategory: 'Complaint routed to wrong department', department: 'District Grievance Coordination Cell', defaultPriority: 'LOW' },
+    ];
+    const fullLocs = [
+      { id: '1', taluka: 'Nanded', locality: 'Shivaji Nagar' },
+      { id: '2', taluka: 'Nanded', locality: 'Vazirabad' },
+    ];
+
+    // 1. Explicit subcategory phrase on Turn 1 fills categoryId immediately without confirmation, then asks optional landmark -> priority.
+    mockResponder = (props, params) => {
+      const userMsg = params.messages.at(-1).content;
+      if ('localityPhrase' in props) {
+        return userMsg.includes('Civil Hospital')
+          ? { localityPhrase: null, talukaPhrase: null, landmark: 'Opposite Civil Hospital' }
+          : { localityPhrase: 'Shivajinagar', talukaPhrase: null, landmark: null };
+      }
+      if ('description' in props) {
+        return userMsg.includes('streetlight')
+          ? { action: 'update', description: 'Streetlight not working in Shivaji Nagar.' }
+          : { action: 'unchanged', description: '' };
+      }
+      if ('categoryId' in props) return { categoryId: 'none' }; // Even if LLM selector abstains, explicit phrase matches!
+      if ('priorityMention' in props) {
+        return {
+          landmark: userMsg.includes('Civil Hospital') ? 'Opposite Civil Hospital' : null,
+          priorityMention: 'none',
+          cannotProvideFields: [],
+          asksQuestion: false,
+        };
+      }
+      if ('reply' in props) {
+        const ctx = JSON.parse(userMsg);
+        return { reply: ctx.nextToAsk ? `Next: ${ctx.nextToAsk.target}` : 'All done and ready to submit.' };
+      }
+      return {};
+    };
+
+    const s1 = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: fullCats,
+      localityOptions: fullLocs,
+      text: 'Please log a complaint for streetlight not working in Shivajinagar',
+    });
+    assert.equal(s1.categoryId, 'C009');
+    assert.equal(s1.locality, 'Shivaji Nagar');
+    assert.equal(s1.lastAskedField, 'landmark');
+    assert.equal(s1.reply, 'Next: landmark');
+
+    const s2 = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: fullCats,
+      localityOptions: fullLocs,
+      text: 'Opposite Civil Hospital',
+      knownDetails: {
+        description: s1.description,
+        categoryId: s1.categoryId,
+        taluka: s1.taluka,
+        locality: s1.locality,
+        priority: s1.priority,
+        priorityConfirmed: s1.priorityConfirmed,
+        skippedFields: s1.skippedFields,
+        askedCounts: s1.askedCounts,
+        lastAskedField: s1.lastAskedField,
+      },
+      history: [
+        { role: 'citizen', text: 'Please log a complaint for streetlight not working in Shivajinagar' },
+        { role: 'assistant', text: s1.reply },
+      ],
+    });
+    assert.equal(s2.landmark, 'Opposite Civil Hospital');
+    assert.equal(s2.lastAskedField, 'priority');
+
+    const s3 = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: fullCats,
+      localityOptions: fullLocs,
+      text: 'High',
+      knownDetails: {
+        description: s2.description,
+        categoryId: s2.categoryId,
+        taluka: s2.taluka,
+        locality: s2.locality,
+        landmark: s2.landmark,
+        priority: s2.priority,
+        priorityConfirmed: s2.priorityConfirmed,
+        skippedFields: s2.skippedFields,
+        askedCounts: s2.askedCounts,
+        lastAskedField: s2.lastAskedField,
+      },
+      history: [
+        { role: 'citizen', text: 'Opposite Civil Hospital' },
+        { role: 'assistant', text: s2.reply },
+      ],
+    });
+    assert.equal(s3.priority, 'HIGH');
+    assert.equal(s3.priorityConfirmed, true);
+    assert.equal(s3.lastAskedField, null);
+
+    // 2. When user says "skip" after power cut has no exact category, auto-select closest routine C009 (never C010) and flag review.
+    const autoPower = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: fullCats,
+      localityOptions: fullLocs,
+      text: 'skip',
+      knownDetails: {
+        description: 'Power cut lasting 36 hours in Shivaji Nagar.',
+        taluka: 'Nanded',
+        locality: 'Shivaji Nagar',
+        lastAskedField: 'category',
+        askedCounts: { category: 1 },
+      },
+      history: [
+        { role: 'citizen', text: 'Power cut lasting 36 hours in Shivaji Nagar.' },
+        { role: 'assistant', text: 'Which category fits best?' },
+      ],
+    });
+    assert.equal(autoPower.categoryId, 'C009');
+    assert.equal(autoPower.categoryAutoSelected, true);
+    assert.equal(autoPower.requiresHumanReview, true);
+    assert.ok(!autoPower.skippedFields.includes('category'));
+    assert.equal(autoPower.lastAskedField, 'landmark');
+
+    // 3. Generic fallback to C028 when no topic matches and user delegates choice.
+    const genericFallback = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: fullCats,
+      localityOptions: fullLocs,
+      text: 'You choose the closest category',
+      knownDetails: {
+        description: 'Strange civic noise issue near the square.',
+        taluka: 'Nanded',
+        locality: 'Vazirabad',
+        lastAskedField: 'category',
+        askedCounts: { category: 1 },
+      },
+      history: [
+        { role: 'citizen', text: 'Strange civic noise issue near the square.' },
+        { role: 'assistant', text: 'Please clarify the service.' },
+      ],
+    });
+    assert.equal(genericFallback.categoryId, 'C028');
+    assert.equal(genericFallback.categoryAutoSelected, true);
+    assert.equal(genericFallback.requiresHumanReview, true);
+  });
 });

@@ -12,6 +12,7 @@ import {
   applyExtractedPolicyFields,
   buildDeterministicReply,
   buildPolicyExtractionSchema,
+  extractExplicitPriority,
   findLocalityMentionInText,
   findNormalizedLocalityMatch,
   findSuggestedCategories,
@@ -20,6 +21,7 @@ import {
   normalizePlaceKey,
   planNextFieldToAsk,
   sanitizeAssistantReply,
+  selectClosestRoutineCategory,
   toPolicyQuestionItem,
   type InvalidFieldAttempt,
   type PriorityLevel,
@@ -38,6 +40,7 @@ const chatRequestSchema = z.object({
   text: z.string().trim().min(1).max(2000),
   language: z.enum(['en', 'hi', 'mr']).default('en'),
   context: z.string().max(4000).default(''),
+  collectOptionalDetails: z.boolean().default(false),
   knownDetails: z.object({
     categoryId: z.string().max(64).optional(),
     taluka: z.string().max(120).optional(),
@@ -45,6 +48,7 @@ const chatRequestSchema = z.object({
     landmark: z.string().max(160).optional(),
     description: z.string().max(4000).optional(),
     priority: prioritySchema.optional(),
+    priorityConfirmed: z.boolean().optional(),
     answers: z.record(answerValueSchema).optional(),
     skippedFields: z.array(z.string().max(64)).max(32).optional(),
     askedCounts: z.record(z.number().int().min(0).max(20)).optional(),
@@ -448,6 +452,7 @@ async function chat(request: Request, rawBody: unknown) {
         signal,
       );
 
+      const turnSignals = analyzeTurnSignals(text);
       const snapshot = await activePolicy();
       const allCategoryRows = await categoryRows(snapshot);
       if (!effectiveCategory && !retrieval.multiIssueDetected) {
@@ -464,12 +469,56 @@ async function chat(request: Request, rawBody: unknown) {
           }
         }
       }
+      // Also preserve an already-selected category during follow-up turns (e.g. answering landmark,
+      // priority, or policy questions) if re-retrieval abstained rather than matching a new topic.
+      if (
+        !effectiveCategory
+        && !retrieval.multiIssueDetected
+        && !retrieval.protectedBlocked
+        && known.categoryId
+        && known.lastAskedField
+        && !['category', 'description', 'multi_issue'].includes(known.lastAskedField)
+        && data.categoryOptions.some(opt => opt.id === known.categoryId)
+      ) {
+        const retainedRow = allCategoryRows.find(c => c.category_id === known.categoryId);
+        if (retainedRow) {
+          effectiveCategory = retainedRow;
+          if (await restrictedCategory(retainedRow.category_id)) suppressTrace();
+        }
+      }
+
+      let suggestedCategories = !effectiveCategory && !retrieval.multiIssueDetected
+        ? findSuggestedCategories([effectiveDescription, text].filter(Boolean).join(' '), data.categoryOptions)
+        : [];
+      let categoryAutoSelected = false;
+
+      // When the citizen asks the bot to pick / skip (or does not pick a specific category after being asked once),
+      // select the closest routine (non-sensitive) category or generic coordination cell and flag for staff review.
+      const shouldAutoSelectClosestCategory = Boolean(
+        !effectiveCategory
+        && !retrieval.multiIssueDetected
+        && effectiveDescription.trim().length >= 10
+        && (
+          turnSignals.delegatesChoice
+          || (known.lastAskedField === 'category' && (
+            turnSignals.expressesInability
+            || turnSignals.isSimpleAffirmative
+            || !turnSignals.asksQuestion
+          ))
+        ),
+      );
+      if (shouldAutoSelectClosestCategory) {
+        const closest = selectClosestRoutineCategory(suggestedCategories, allCategoryRows, data.categoryOptions);
+        if (closest) {
+          effectiveCategory = closest;
+          categoryAutoSelected = true;
+          suggestedCategories = [];
+        }
+      }
+
       const matched = effectiveCategory
         ? allCategoryRows.find(c => c.category_id === effectiveCategory.category_id)
         : undefined;
-      const suggestedCategories = !matched && !retrieval.multiIssueDetected
-        ? findSuggestedCategories([effectiveDescription, text].filter(Boolean).join(' '), data.categoryOptions)
-        : [];
       const categoryChanged = Boolean(
         known.categoryId && effectiveCategory && effectiveCategory.category_id !== known.categoryId,
       );
@@ -491,28 +540,45 @@ async function chat(request: Request, rawBody: unknown) {
 
       const skippedFields = new Set<string>(
         (known.skippedFields ?? []).filter(id =>
-          !categoryChanged || ['description', 'category', 'taluka', 'locality', 'landmark'].includes(id) || !validQuestionIds.has(id),
+          !categoryChanged || ['description', 'category', 'taluka', 'locality', 'landmark', 'priority'].includes(id) || !validQuestionIds.has(id),
         ),
       );
+      if (categoryAutoSelected) skippedFields.delete('category');
       if (normalizedLandmark) skippedFields.delete('landmark');
       const askedCounts: Record<string, number> = {};
       for (const [key, count] of Object.entries(known.askedCounts ?? {})) {
-        if (!categoryChanged || ['description', 'category', 'taluka', 'locality', 'landmark'].includes(key) || !validQuestionIds.has(key)) {
+        if (!categoryChanged || ['description', 'category', 'taluka', 'locality', 'landmark', 'priority'].includes(key) || !validQuestionIds.has(key)) {
           askedCounts[key] = count;
         }
       }
 
-      const turnSignals = analyzeTurnSignals(text);
-      const askableFieldIds = ['description', 'category', 'taluka', 'locality', ...questionRows.map(q => q.field_id)];
+      const includeOptionalLandmark = Boolean(
+        (data.collectOptionalDetails || known.lastAskedField === 'landmark')
+        && !questionRows.some(q => q.field_id === 'landmark'),
+      );
+      const extractionQuestionRows = includeOptionalLandmark
+        ? [...questionRows, { field_id: 'landmark', prompt: 'Nearest public landmark', type: 'text', constraint: '' }]
+        : questionRows;
+      const extractionQuestionItems = extractionQuestionRows.map(toPolicyQuestionItem);
+      const askableFieldIds = Array.from(new Set([
+        'description',
+        'category',
+        'taluka',
+        'locality',
+        ...(data.collectOptionalDetails || known.lastAskedField === 'landmark' ? ['landmark'] : []),
+        ...(data.collectOptionalDetails || known.lastAskedField === 'priority' ? ['priority'] : []),
+        ...questionRows.map(q => q.field_id),
+      ]));
       const shouldExtractPolicyFields = questionRows.length > 0
         || Boolean(known.lastAskedField)
         || turnSignals.expressesInability
-        || turnSignals.expressesUrgency;
+        || turnSignals.expressesUrgency
+        || (includeOptionalLandmark && Boolean(matched) && !currentLandmark);
 
       let extractedRaw: Record<string, unknown> | null = null;
       if (shouldExtractPolicyFields) {
-        const extractionSchema = buildPolicyExtractionSchema(questionItems, askableFieldIds);
-        const fieldDescriptions = questionItems.map((q) => {
+        const extractionSchema = buildPolicyExtractionSchema(extractionQuestionItems, askableFieldIds);
+        const fieldDescriptions = extractionQuestionItems.map((q) => {
           const hint = formatConstraintHint(q, data.language);
           return `- ${q.field_id} (${q.type}${hint ? `, allowed: ${hint}` : ''}): ${q.prompt}`;
         });
@@ -526,9 +592,9 @@ async function chat(request: Request, rawBody: unknown) {
                 'Extract ONLY values explicitly stated or clearly implied by the citizen in the latest message (or clearly answering lastAskedQuestion). Return null for any field not stated. Never invent numbers, choices, or facts.',
                 'If the citizen says they do not know, cannot check, or wants to skip a field (or lastAskedQuestion), include its field id in cannotProvideFields.',
                 'Set asksQuestion=true if the citizen is asking a question or requesting help/explanation.',
-                'Set priorityMention to LOW/MEDIUM/HIGH/CRITICAL only if urgency or severity is explicitly stated; otherwise none.',
+                'Set priorityMention to LOW/MEDIUM/HIGH/CRITICAL only if urgency or severity is explicitly stated (or answering lastAskedQuestion="priority"); otherwise none.',
                 fieldDescriptions.length
-                  ? `Active policy fields (${snapshot.version}):\n${fieldDescriptions.join('\n')}`
+                  ? `Active fields (${snapshot.version}):\n${fieldDescriptions.join('\n')}`
                   : 'No category-specific policy fields apply yet.',
               ].join('\n\n')),
               new HumanMessage(JSON.stringify({
@@ -551,7 +617,7 @@ async function chat(request: Request, rawBody: unknown) {
 
       const applied = applyExtractedPolicyFields({
         extracted: extractedRaw,
-        questionRows,
+        questionRows: extractionQuestionRows,
         workingAnswers,
         skippedFields,
         askableFieldIds,
@@ -559,9 +625,25 @@ async function chat(request: Request, rawBody: unknown) {
         signals: turnSignals,
       });
 
+      if (categoryAutoSelected) {
+        skippedFields.delete('category');
+        applied.newlySkippedFields.delete('category');
+      }
       if (applied.extractedLandmark && !normalizedLandmark) {
         currentLandmark = applied.extractedLandmark;
       }
+      if (!questionRows.some(q => q.field_id === 'landmark')) {
+        delete workingAnswers.landmark;
+      }
+
+      const explicitPriorityAnswer = known.lastAskedField === 'priority' ? extractExplicitPriority(text) : undefined;
+      const resolvedPriorityMention = applied.priorityMention ?? explicitPriorityAnswer;
+      if (resolvedPriorityMention) {
+        skippedFields.delete('priority');
+        applied.newlySkippedFields.delete('priority');
+        applied.newlyFilledFields.add('priority');
+      }
+      const priorityConfirmed = Boolean(known.priorityConfirmed || resolvedPriorityMention);
 
       const evalAnswers: Answers = {
         ...workingAnswers,
@@ -580,6 +662,9 @@ async function chat(request: Request, rawBody: unknown) {
         hasDescription: Boolean(effectiveDescription && effectiveDescription.trim().length >= 10),
         hasCategory: Boolean(effectiveCategory),
         hasLocality: Boolean(currentLocality),
+        hasLandmark: Boolean(currentLandmark),
+        priorityConfirmed,
+        collectOptionalDetails: data.collectOptionalDetails,
         policyQuestions: questionItems,
         missingPolicyIds: policy?.missing ?? [],
         invalidPolicyIds: policy?.invalid ?? [],
@@ -593,14 +678,15 @@ async function chat(request: Request, rawBody: unknown) {
           ...(effectiveDescription && !knownDetails.description ? ['description'] : []),
           ...(effectiveCategory && !known.categoryId ? ['category'] : []),
           ...(currentLocality && !knownDetails.locality ? ['locality'] : []),
+          ...(currentLandmark && !knownDetails.landmark ? ['landmark'] : []),
         ]),
         asksQuestion: applied.asksQuestion,
       });
 
-      const effectivePriority: PriorityLevel | undefined = applied.priorityMention
+      const effectivePriority: PriorityLevel | undefined = resolvedPriorityMention
         ? (matched
-            ? enforcePriority(matched.default_priority as Priority, applied.priorityMention)
-            : applied.priorityMention)
+            ? enforcePriority(matched.default_priority as Priority, resolvedPriorityMention)
+            : resolvedPriorityMention)
         : categoryChanged && matched
           ? (matched.default_priority as Priority)
           : (known.priority ?? (matched?.default_priority as Priority | undefined));
@@ -630,10 +716,13 @@ async function chat(request: Request, rawBody: unknown) {
         || applied.asksQuestion
         || turnSignals.asksQuestion
         || turnSignals.expressesInability
+        || turnSignals.delegatesChoice
         || turnSignals.isGreetingOrChitchat
         || applied.newlySkippedFields.size > 0
         || applied.invalidAttempts.length > 0
+        || categoryAutoSelected
         || (!matched && suggestedCategories.length > 0)
+        || (data.collectOptionalDetails && Boolean(plan.nextTargetField))
         || (history.length > 0 && Boolean(plan.nextTargetField));
 
       let finalReply = deterministicReply;
@@ -656,8 +745,11 @@ async function chat(request: Request, rawBody: unknown) {
                 'If invalidAnswer is present, explain the allowed constraint/choices and ask them to provide a valid answer (or say "skip" if unsure).',
                 'If newlySkippedFields is non-empty, acknowledge politely that you skipped that item and will not ask for it again.',
                 'Never ask for any field in skippedFields.',
-                'When nextToAsk.target is "category", NEVER invent a category name (such as "Power Cut") and NEVER tell the citizen to go open the Category Master policy or a dropdown manually. If suggestedCategories is non-empty, honestly state there is no exact category match for that wording, list 1 to 3 exact subcategory names from suggestedCategories, and ask which one best matches (or ask them to clarify the main issue; mention they can say "skip" if unsure).',
-                'If nextToAsk is present and not "category", ask ONE clear, friendly follow-up question for nextToAsk (include allowedConstraint when present, and let them know they can say "I don\'t know" or "skip" if unsure).',
+                'If categoryAutoSelected is true, briefly confirm that you assigned the closest available routine category (using draft.category.subcategory and draft.category.department) and flagged it for staff review, and note they can change it anytime in the Draft Card.',
+                'When nextToAsk.target is "category", NEVER invent a category name (such as "Power Cut") and NEVER tell the citizen to go open the Category Master policy or a dropdown manually. If suggestedCategories is non-empty, honestly state there is no exact category match for that wording, list 1 to 3 exact subcategory names from suggestedCategories, and ask which one best matches (or let them say "skip" so you pick the closest routine one).',
+                'When nextToAsk.target is "landmark", politely ask for the nearest public landmark (like a hospital, school, or bus stop) to help the field team locate the spot, noting they can say "skip" if unsure.',
+                'When nextToAsk.target is "priority", ask how urgent the issue is (Low, Medium, High, or Critical) and note the policy minimum if draft.category.defaultPriority applies (and that they can say "skip" to keep the default).',
+                'If nextToAsk is present and not "category", "landmark", or "priority", ask ONE clear, friendly follow-up question for nextToAsk (include allowedConstraint when present, and let them know they can say "I don\'t know" or "skip" if unsure).',
                 'If nextToAsk is null and gaveUpCoreFields is true, politely tell them you will stop asking and saved everything shared so far in the Grievance Draft Details panel on the right, where they can pick the remaining required field(s) or use "Detect Location Automatically" before submitting.',
                 'If nextToAsk is null and readyToReview is true, confirm their draft is ready in the Draft Details card below (mentioning if any skipped policy details can still be added in the Draft Card or Tracker, and that they can add an optional landmark, attachments, or OTP before submitting).',
                 'Keep the reply concise (1 to 4 plain sentences), warm, and free of JSON, markdown fences, or square-bracket placeholders.',
@@ -675,6 +767,7 @@ async function chat(request: Request, rawBody: unknown) {
                     category: effectiveCategory.category,
                     subcategory: effectiveCategory.subcategory,
                     department: policy?.department ?? effectiveCategory.responsible_department,
+                    defaultPriority: effectiveCategory.default_priority,
                     slaDays: policy?.slaDays ?? Number(effectiveCategory.sla_days),
                     protectedCategory: policy?.protect ?? false,
                     humanReviewRequired: policy?.review ?? false,
@@ -688,6 +781,7 @@ async function chat(request: Request, rawBody: unknown) {
                     .filter((q) => Object.hasOwn(evalAnswers, q.field_id))
                     .map((q) => ({ field_id: q.field_id, prompt: q.prompt, answer: evalAnswers[q.field_id] })),
                 },
+                categoryAutoSelected,
                 suggestedCategories: suggestedCategories.map((c) => ({
                   id: c.id,
                   category: c.category,
@@ -763,6 +857,8 @@ async function chat(request: Request, rawBody: unknown) {
         clearLocality,
         answers: answerOutput,
         priority: effectivePriority,
+        priorityConfirmed,
+        categoryAutoSelected,
         missingFields: policy?.missing ?? [],
         invalidFields: policy?.invalid ?? [],
         skippedFields: Array.from(skippedFields),
@@ -796,7 +892,7 @@ async function chat(request: Request, rawBody: unknown) {
       data: {
         ...result,
         safetyFlagged: screening.safetyFlagged,
-        requiresHumanReview: screening.requiresHumanReview || !result.categoryId || Boolean(result.policyReview),
+        requiresHumanReview: screening.requiresHumanReview || !result.categoryId || Boolean(result.policyReview) || Boolean(result.categoryAutoSelected),
         protectedFiling: await restrictedCategory(result.categoryId),
         reasonCodes: screening.reasonCodes,
         model: modelName,

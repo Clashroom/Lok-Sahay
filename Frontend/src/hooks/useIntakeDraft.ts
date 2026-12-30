@@ -36,6 +36,7 @@ export interface IntakeDraftState {
   landmark: string;
   categoryId: string;
   priority: PriorityLevel;
+  priorityConfirmed: boolean;
   answers: PolicyAnswers;
   skippedFields: string[];
   askedCounts: Record<string, number>;
@@ -285,6 +286,7 @@ function buildDefaultState(initialLang: Language): IntakeDraftState {
     landmark: '',
     categoryId: '',
     priority: 'MEDIUM',
+    priorityConfirmed: false,
     answers: {},
     skippedFields: [],
     askedCounts: {},
@@ -330,6 +332,7 @@ function readInitialDraft(initialLang: Language, userId?: string | null): { stat
             otpVerified: false, contactPhone: '',
             mode: parsed.mode === 'form' ? 'form' : 'chat',
             taluka: parsed.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA,
+            priorityConfirmed: Boolean(parsed.priorityConfirmed),
             answers: parsed.answers && typeof parsed.answers === 'object' && !Array.isArray(parsed.answers) ? parsed.answers : {},
             skippedFields: Array.isArray(parsed.skippedFields) ? parsed.skippedFields : [],
             askedCounts: parsed.askedCounts && typeof parsed.askedCounts === 'object' ? parsed.askedCounts : {},
@@ -504,7 +507,7 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
   }, []);
 
   const setPriority = useCallback((priority: PriorityLevel) => {
-    setState((prev) => ({ ...prev, priority }));
+    setState((prev) => ({ ...prev, priority, priorityConfirmed: true }));
   }, []);
 
   const setAnonymous = useCallback((anonymous: boolean | ((prev: boolean) => boolean)) => {
