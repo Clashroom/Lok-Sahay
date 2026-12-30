@@ -69,6 +69,20 @@ export default function AdminCCIDPage() {
           <ShieldCheckIcon className="w-7 h-7 text-[#0B2545] shrink-0 hidden sm:block" aria-hidden="true" />
         }
       >
+        {selectedId ? (
+          <AdminDisclosureReview
+            key={selectedId}
+            requestId={selectedId}
+            language={language}
+            copy={copy}
+            onClose={() => setSelectedId(null)}
+            onDecided={(msg) => {
+              setToast(msg);
+              window.dispatchEvent(new Event('ccid-updated'));
+              void load();
+            }}
+          />
+        ) : (
         <div className="space-y-5">
           <CCIDSummaryCards
             items={[
@@ -255,18 +269,7 @@ export default function AdminCCIDPage() {
             </>
           )}
         </div>
-
-        <AdminDisclosureReview
-          requestId={selectedId}
-          language={language}
-          copy={copy}
-          onClose={() => setSelectedId(null)}
-          onDecided={(msg) => {
-            setToast(msg);
-            window.dispatchEvent(new Event('ccid-updated'));
-            void load();
-          }}
-        />
+        )}
       </AdminLayout>
     </RequireRole>
   );

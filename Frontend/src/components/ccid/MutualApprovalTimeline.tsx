@@ -10,9 +10,8 @@ import {
 import { RefreshCw } from 'lucide-react';
 import { CIVIC_EASE } from '../../lib/motion';
 import type { Language } from '../../context/AppContext';
-import type { CCIDLocaleStrings } from '../../config/ccidI18n';
+import { CCID_STATUS_LABELS, type CCIDLocaleStrings } from '../../config/ccidI18n';
 import type { CCIDRequestRecord } from '../../types/ccid';
-import DisclosureStatusBadge from './DisclosureStatusBadge';
 
 function formatTs(iso: string | null): string {
   if (!iso) return '—';
@@ -97,13 +96,15 @@ export default function MutualApprovalTimeline({
             {request.request_reference}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
           {remaining && (
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 font-mono text-xs font-semibold text-[#047857]">
+            <span className="font-mono font-semibold text-[#047857]">
               {remaining}
             </span>
           )}
-          <DisclosureStatusBadge status={request.status} language={language} />
+          <span className="font-semibold text-[#475569]">
+            {CCID_STATUS_LABELS[language][request.status]}
+          </span>
         </div>
       </div>
 
@@ -231,11 +232,6 @@ export default function MutualApprovalTimeline({
       </div>
 
       {/* Contextual Status Callout */}
-      {isPending && (
-        <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs sm:text-sm text-amber-950 font-medium">
-          {copy.pendingNote}
-        </div>
-      )}
       {isRejected && request.rejection_reason && (
         <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs sm:text-sm text-rose-900 space-y-0.5">
           <p className="font-bold">Rejection Reason</p>

@@ -59,40 +59,33 @@ export default function DisclosureRequestTable({
         <table className="w-full text-left text-xs">
           <thead className="bg-[#F7F9FC] border-b border-[#E2E8F0] text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <tr>
-              <th className="px-4 py-3">Request ID</th>
-              <th className="px-4 py-3">Grievance ID</th>
-              {mode !== 'officer' && <th className="px-4 py-3">Senior Officer</th>}
-              {mode !== 'officer' && <th className="px-4 py-3">Department</th>}
-              <th className="px-4 py-3">Reason Category</th>
+              <th className="px-4 py-3 whitespace-nowrap">Request / Grievance</th>
+              {mode !== 'officer' && <th className="px-4 py-3 whitespace-nowrap">Senior Officer</th>}
+              {mode !== 'officer' && <th className="px-4 py-3 whitespace-nowrap">Department</th>}
               <th className="px-4 py-3">Requested Fields</th>
-              <th className="px-4 py-3">{mode === 'admin_pending' ? 'Requested On' : 'Submitted On'}</th>
-              <th className="px-4 py-3">{mode === 'admin_pending' ? 'Waiting' : 'Status'}</th>
-              <th className="px-4 py-3 text-right">Action</th>
+              <th className="px-4 py-3 whitespace-nowrap">{mode === 'admin_pending' ? 'Requested On' : 'Submitted On'}</th>
+              <th className="px-4 py-3 whitespace-nowrap">{mode === 'admin_pending' ? 'Waiting' : 'Status'}</th>
+              <th className="px-4 py-3 text-right whitespace-nowrap">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E2E8F0]">
             {items.map((item) => (
-              <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                <td className="px-4 py-3.5 font-mono font-bold text-[#0B2545] whitespace-nowrap">
-                  {item.request_reference}
-                </td>
-                <td className="px-4 py-3.5 font-mono font-semibold text-slate-800 whitespace-nowrap">
-                  {item.grievance_id}
+              <tr key={item.id} className="hover:bg-slate-50/70 transition-colors align-middle">
+                <td className="px-4 py-3.5 whitespace-nowrap">
+                  <div className="font-mono font-bold text-[#0B2545]">{item.request_reference}</div>
+                  <div className="font-mono text-[11px] text-[#475569] mt-0.5">{item.grievance_id}</div>
                 </td>
                 {mode !== 'officer' && (
-                  <td className="px-4 py-3.5 text-slate-700 max-w-[160px] truncate">
+                  <td className="px-4 py-3.5 text-slate-800 font-medium">
                     {item.requested_by_name}
                   </td>
                 )}
                 {mode !== 'officer' && (
-                  <td className="px-4 py-3.5 text-slate-700 max-w-[160px] truncate">
+                  <td className="px-4 py-3.5 text-slate-700">
                     {item.department_name}
                   </td>
                 )}
-                <td className="px-4 py-3.5 text-slate-700 max-w-[200px] truncate">
-                  {item.reason_category}
-                </td>
-                <td className="px-4 py-3.5 text-slate-700">
+                <td className="px-4 py-3.5 text-slate-700 leading-relaxed">
                   {item.requested_fields.map((f) => CCID_FIELD_LABELS[language][f]).join(', ')}
                 </td>
                 <td className="px-4 py-3.5 font-mono text-slate-600 whitespace-nowrap">
@@ -100,7 +93,7 @@ export default function DisclosureRequestTable({
                 </td>
                 <td className="px-4 py-3.5 whitespace-nowrap">
                   {mode === 'admin_pending' ? (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 font-mono text-[11px] font-semibold text-amber-900">
+                    <span className="font-mono text-xs font-semibold text-amber-800">
                       {waitingDuration(item.created_at)}
                     </span>
                   ) : (
@@ -111,7 +104,7 @@ export default function DisclosureRequestTable({
                   <button
                     type="button"
                     onClick={() => onSelect(item)}
-                    className="min-h-[36px] px-3 rounded-lg border border-slate-300 bg-white hover:border-[#0B2545] hover:bg-slate-50 text-[#0B2545] font-bold text-xs transition-colors cursor-pointer"
+                    className="min-h-[36px] px-3.5 rounded-lg border border-slate-300 bg-white hover:border-[#0B2545] hover:bg-slate-50 text-[#0B2545] font-bold text-xs transition-colors cursor-pointer"
                   >
                     {actionLabel}
                   </button>
@@ -133,7 +126,6 @@ export default function DisclosureRequestTable({
               </div>
               <DisclosureStatusBadge status={item.status} language={language} compact />
             </div>
-            <p className="text-xs font-semibold text-slate-800">{item.reason_category}</p>
             <p className="text-xs text-[#475569]">
               {item.requested_fields.map((f) => CCID_FIELD_LABELS[language][f]).join(', ')}
             </p>

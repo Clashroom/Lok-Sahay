@@ -53,20 +53,18 @@ export default function MaskedComplainantProfile({
               </h2>
               <LockClosedIcon className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
             </div>
-            <div className="flex flex-wrap items-center gap-2 mt-0.5">
-              <span className="font-mono text-xs font-semibold text-[#475569]">
+            <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-[#475569]">
+              <span className="font-mono font-semibold">
                 {profile.grievance_id}
               </span>
               {profile.is_synthetic_demo && (
-                <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-300 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                  {copy.syntheticTag}
-                </span>
+                <span>· {copy.syntheticTag}</span>
               )}
             </div>
           </div>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[#047857] text-xs font-semibold shrink-0">
+        <span className="inline-flex items-center gap-1.5 text-[#047857] text-xs font-semibold shrink-0">
           <LockClosedIcon className="w-3.5 h-3.5" aria-hidden="true" />
           <span>{copy.identityProtected}</span>
         </span>
