@@ -4,6 +4,7 @@ import { CIVIC_EASE } from '../../lib/motion';
 import type { Language } from '../../context/AppContext';
 import type { CaseTimelineEvent } from '../../types/domain';
 import { getLocalizedTime } from '../../services/grievanceStore';
+import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import {
   listParallelBranches,
   subscribeCaseExtras,
@@ -24,6 +25,7 @@ export interface TrackerTimelineProps {
   extra: TrackerExtendedStrings;
   grievanceId?: string;
   primaryDepartment?: string;
+  parallelBranches?: ParallelDepartmentBranch[];
 }
 
 /**
@@ -39,6 +41,7 @@ export default function TrackerTimeline({
   extra,
   grievanceId,
   primaryDepartment,
+  parallelBranches: propBranches,
 }: TrackerTimelineProps) {
   const prefersReduced = useReducedMotion();
   const [extrasTick, setExtrasTick] = useState(0);
@@ -47,6 +50,7 @@ export default function TrackerTimeline({
 
   const parallelBranches: ParallelDepartmentBranch[] = (() => {
     void extrasTick;
+    if (ENABLE_BACKEND_API) return propBranches ?? [];
     return grievanceId ? listParallelBranches(grievanceId) : [];
   })();
 
@@ -160,9 +164,11 @@ export default function TrackerTimeline({
                     >
                       {getLocalizedStepText(step, language, 'title')}
                     </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      {getLocalizedStepText(step, language, 'detail')}
-                    </p>
+                    {getLocalizedStepText(step, language, 'detail') && (
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                        {getLocalizedStepText(step, language, 'detail')}
+                      </p>
+                    )}
                     {step.channelNote && (
                       <p className="text-[11px] font-medium text-slate-500 mt-1">
                         {step.channelNote}

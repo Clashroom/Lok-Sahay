@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { XCircleIcon } from '@heroicons/react/24/outline';
+import { ExclamationTriangleIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import { motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE, CIVIC_SPRING } from '../../lib/motion';
 import type { Language } from '../../context/AppContext';
 import type { HistoryCaseRow } from '../../types/domain';
 import { getLocalizedTime } from '../../services/grievanceStore';
 import StatusBadge from '../shared/StatusBadge';
+import ReportGrievanceModal from './ReportGrievanceModal';
 import {
   CheckCircleGovIcon,
   ClockGovIcon,
@@ -37,6 +38,7 @@ export interface TrackerStatusPanelProps {
   owner: boolean;
   onConfirmClosure: () => void;
   onReopenTicket: (reason: string) => void;
+  onReportTicket: (reason: string) => void;
   labels: {
     searchBtn: string;
     searchPlaceholder: string;
@@ -70,13 +72,20 @@ export default function TrackerStatusPanel({
   extra,
   owner, onConfirmClosure,
   onReopenTicket,
+  onReportTicket,
   labels,
 }: TrackerStatusPanelProps) {
   const prefersReduced = useReducedMotion();
   const [reopenMode, setReopenMode] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
+  const [reportModalOpen, setReportModalOpen] = useState(false);
 
   const canModifyClosure = owner && (activeRecord?.status === 'Resolved' || activeRecord?.status === 'Closed');
+  const hasBeenReopened = Boolean(
+    activeRecord &&
+      ((activeRecord.sla_cycle ?? 0) >= 1 ||
+        activeRecord.timeline_events?.some((ev) => /\b(reopen|reopened|reported to admin)\b/i.test(ev.title)))
+  );
 
   const handleConfirmReopen = () => {
     onReopenTicket(reopenReason);
@@ -310,14 +319,25 @@ export default function TrackerStatusPanel({
                     <span>{extra.confirmResolvedBtn}</span>
                   </button>}
 
-                  <button
-                    type="button"
-                    onClick={() => setReopenMode(true)}
-                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold transition-colors duration-200 cursor-pointer"
-                  >
-                    <RefreshGovIcon className="w-4 h-4 shrink-0" />
-                    <span>{extra.reopenTicketBtn}</span>
-                  </button>
+                  {hasBeenReopened ? (
+                    <button
+                      type="button"
+                      onClick={() => setReportModalOpen(true)}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 active:scale-[0.98] text-white text-xs font-bold transition-[background-color,transform] duration-200 cursor-pointer"
+                    >
+                      <ExclamationTriangleIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{extra.reportBtn}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setReopenMode(true)}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold transition-colors duration-200 cursor-pointer"
+                    >
+                      <RefreshGovIcon className="w-4 h-4 shrink-0" />
+                      <span>{extra.reopenTicketBtn}</span>
+                    </button>
+                  )}
                 </>
               )}
 
@@ -373,6 +393,19 @@ export default function TrackerStatusPanel({
             </div>
           </div>
         </motion.div>
+      )}
+
+      {activeRecord && (
+        <ReportGrievanceModal
+          open={reportModalOpen}
+          grievanceId={activeRecord.grievance_id}
+          extra={extra}
+          onCancel={() => setReportModalOpen(false)}
+          onConfirmReport={(reason) => {
+            setReportModalOpen(false);
+            onReportTicket(reason);
+          }}
+        />
       )}
     </motion.section>
   );

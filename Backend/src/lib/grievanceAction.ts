@@ -45,7 +45,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('OVERRIDE_CLASSIFICATION'), reason: note, category_id: note.optional(),
     department_id: note.optional(), priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional() }),
   z.object({ action: z.literal('CITIZEN_CONFIRM_CLOSURE') }),
-  z.object({ action: z.literal('CITIZEN_REOPEN_CASE'), comment: note, cycle: z.number().int().nonnegative().optional() }),
+  z.object({ action: z.literal('CITIZEN_REOPEN_CASE'), comment: note, cycle: z.number().int().nonnegative().optional(), reportToAdmin: z.boolean().optional() }),
   z.object({ action: z.literal('APPROVE_ESCALATION'), note, cycle: z.number().int().nonnegative() }),
   z.object({ action: z.literal('CITIZEN_FEEDBACK'), score: z.number().int().min(1).max(10),
     comment: z.string().trim().max(2000).optional() }),
@@ -420,16 +420,18 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
           if (!row.slaCycle) patch.escalationLevel = 0;
         }
       }
-      const event = await recordEvent(tx, actor, role, input.action, row.id, agent ? 'Admin agent · ' + eventDetail : eventDetail);
+      const reportToAdmin = input.action === 'CITIZEN_REOPEN_CASE' && Boolean(input.reportToAdmin);
+      const eventTitle = reportToAdmin ? 'CITIZEN REPORTED TO ADMIN' : input.action.replaceAll('_', ' ');
+      const event = await recordEvent(tx, actor, role, reportToAdmin ? 'CITIZEN_REPORT_REOPEN' : input.action, row.id, agent ? 'Admin agent · ' + eventDetail : eventDetail);
       const previous = Array.isArray(workflow.timeline_events) ? workflow.timeline_events : [];
       workflow.timeline_events = [...previous, {
-        id: event.id, timestamp: now, actor: role, title: input.action.replaceAll('_', ' '),
+        id: event.id, timestamp: now, actor: role, title: eventTitle,
         detail, status: 'completed',
       }];
       const escalation = input.action === 'CITIZEN_REOPEN_CASE' || input.action === 'APPROVE_ESCALATION';
       if (escalation) {
         const next = await escalate(tx, row, workflow,
-          input.action === 'CITIZEN_REOPEN_CASE' ? 'dispute' : 'approval', new Date(now));
+          input.action === 'CITIZEN_REOPEN_CASE' ? 'dispute' : 'approval', new Date(now), reportToAdmin);
         if (input.action === 'APPROVE_ESCALATION' && next.escalationHold) {
           throw new Error('NO_ELIGIBLE_OWNER');
         }

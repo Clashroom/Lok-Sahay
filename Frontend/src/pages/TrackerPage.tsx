@@ -32,7 +32,6 @@ import TrackerSidebar from '../components/tracker/TrackerSidebar';
 import TrackerStatusPanel from '../components/tracker/TrackerStatusPanel';
 import TrackerFeedbackCard from '../components/tracker/TrackerFeedbackCard';
 import TrackerTimeline from '../components/tracker/TrackerTimeline';
-import ReadAloudButton from '../components/tracker/ReadAloudButton';
 import {
   buildTrackerTimeline,
   computeTrackerCaseMetrics,
@@ -210,6 +209,14 @@ function TrackerContent({
     }
   };
 
+  const handleReportTicket = async (reason: string) => {
+    if (!activeRecord) return;
+    const updated = await submitCitizenClosure(activeRecord.grievance_id, false, reason.trim(), activeRecord.sla_cycle, true);
+    if (updated) {
+      setStoreVersion((v) => v + 1);
+    }
+  };
+
   const handleSubmitFeedback = async (score: number, comment: string): Promise<boolean> => {
     if (!activeRecord) return false;
     const updated = await submitCitizenFeedback(activeRecord.grievance_id, score, comment);
@@ -369,6 +376,7 @@ function TrackerContent({
             owner={!ENABLE_BACKEND_API || !!ticket?.owner}
             onConfirmClosure={handleConfirmClosure}
             onReopenTicket={handleReopenTicket}
+            onReportTicket={handleReportTicket}
             labels={{
               searchBtn: tracker.searchBtn,
               searchPlaceholder: tracker.searchPlaceholder,
@@ -426,18 +434,8 @@ function TrackerContent({
                     extra={extra}
                     grievanceId={activeRecord.grievance_id}
                     primaryDepartment={localizedDepartment}
+                    parallelBranches={activeRecord.parallel_branches}
                   />
-
-                  <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-600">
-                      {language === 'hi'
-                        ? 'वैकल्पिक स्थिति अपडेट पढ़ें'
-                        : language === 'mr'
-                          ? 'पर्यायी स्थिती अपडेट ऐका'
-                          : 'Optional spoken status update'}
-                    </span>
-                    <ReadAloudButton status={activeRecord.status} language={language} />
-                  </div>
                 </motion.div>
               )
             )}

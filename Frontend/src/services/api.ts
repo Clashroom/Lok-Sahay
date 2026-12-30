@@ -13,6 +13,18 @@ export class ApiError extends Error {
   }
 }
 
+export function isTransientNetworkError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if (error instanceof TypeError) return true;
+  if (typeof DOMException !== 'undefined' && error instanceof DOMException) {
+    return error.name === 'TimeoutError' || error.name === 'AbortError';
+  }
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500;
+  }
+  return false;
+}
+
 export async function api<T>(path: string, body?: unknown, method = body ? 'POST' : 'GET'): Promise<T> {
   if (!ENABLE_BACKEND_API) throw new Error('Backend disabled in preview mode');
   const normalizedPath = path.replace(/^\/+/, '');

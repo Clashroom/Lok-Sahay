@@ -31,7 +31,6 @@ import CaseMemory from '../../components/officer/CaseMemory';
 import OfficerLayout from '../../components/layout/OfficerLayout';
 import AdminLayout from '../../components/layout/AdminLayout';
 import {
-  AgentTimeline,
   AiSuggestionLabel,
   ConfidenceMeter,
   ErrorState,
@@ -40,7 +39,6 @@ import {
   RequireRole,
   SlaProgress,
   StatusBadge,
-  type AgentTimelineStep,
 } from '../../components/shared';
 import InfoRequests from '../../components/shared/InfoRequests';
 import PolicyQuestions, { type PolicyAnswers } from '../../components/shared/PolicyQuestions';
@@ -316,15 +314,6 @@ export default function CaseDetailPage() {
   const dept = getDepartmentById(caseRow.department_id);
   const isProtected = caseRow.sensitive || caseRow.identity_hiding || Boolean(catRule?.sensitive);
   const needsReview = isProtected || caseRow.policy_review || Boolean(catRule && !catRule.auto_resolution_allowed);
-
-  const agentSteps: AgentTimelineStep[] = (explainability?.agent_steps ?? []).map((s, idx) => ({
-    id: `step-${idx}`,
-    agentName: s.step,
-    action: s.summary,
-    status: s.status === 'gated' ? 'blocked' : 'completed',
-    durationMs: ENABLE_BACKEND_API ? undefined : s.latency_ms,
-    outputLabel: s.actor,
-  }));
 
   const saveAction = async (operation: () => Promise<unknown>) => {
     if (saving) return;
@@ -1216,7 +1205,7 @@ export default function CaseDetailPage() {
                       )}
                       <div>
                         <label htmlFor="resolution-notes" className="block text-xs font-bold text-slate-700 mb-1">
-                          Action Taken / Resolution Summary
+                          Action Taken / Resolution Summary <span className="text-red-700" aria-hidden="true">*</span>
                         </label>
                         <textarea
                           id="resolution-notes"
@@ -1327,17 +1316,6 @@ export default function CaseDetailPage() {
                         </div>
                       )}
 
-                      {canManage && (pendingAnswers.length > 0 || !resolutionText.trim()) && (
-                        <p role="status" className="text-xs font-semibold text-amber-800">
-                          To enable resolution, {[
-                            pendingAnswers.length ? 'complete the required information above' : '',
-                            !resolutionText.trim() ? 'enter a resolution summary' : '',
-                          ].filter(Boolean).join(' and ')}.
-                        </p>
-                      )}
-                      {activeTasks.length > 0 && (
-                        <p className="text-xs font-semibold text-orange-800">Complete all parallel tasks before resolving this grievance.</p>
-                      )}
                       {!hasResolutionEvidence && !isTerminalStatus && (
                         <p
                           role="status"
@@ -1621,12 +1599,6 @@ export default function CaseDetailPage() {
                       ))}
                     </div>
                   )}
-
-                  <AgentTimeline
-                    steps={agentSteps}
-                    title="Case history"
-                    sampleNotice="Recorded actions"
-                  />
                 </section>
               )}
 
@@ -1660,33 +1632,42 @@ export default function CaseDetailPage() {
                 </section>
               )}
 
-              {/* Timeline Events */}
+              {/* Case Audit & Activity Timeline */}
               {caseRow.timeline_events && caseRow.timeline_events.length > 0 && (
                 <section id="case-audit-timeline" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3 scroll-mt-24">
-                  <div className="flex items-center gap-2">
-                    <span className="size-8 rounded-lg bg-slate-100 text-[#0B2545] flex items-center justify-center shrink-0" aria-hidden="true">
-                      <History className="w-4 h-4" />
-                    </span>
-                    <h2 className="text-base font-extrabold text-[#0B2545]">Case Audit &amp; Activity Timeline</h2>
-                  </div>
-                  <ol className="space-y-3">
-                    <li className="rounded-xl bg-[#0B2545] p-3 text-xs font-semibold text-white">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+                    <div className="flex items-center gap-2">
+                      <span className="size-8 rounded-lg bg-slate-100 text-[#0B2545] flex items-center justify-center shrink-0" aria-hidden="true">
+                        <History className="w-4 h-4" />
+                      </span>
+                      <h2 className="text-base font-extrabold text-[#0B2545]">Case Audit &amp; Activity Timeline</h2>
+                    </div>
+                    <span className="text-xs font-mono text-slate-500">
                       {caseRow.grievance_id} · Filed {caseRow.submitted_at ? new Date(caseRow.submitted_at).toLocaleString('en-IN') : caseRow.submission_date}
-                    </li>
+                    </span>
+                  </div>
+                  <ol className="divide-y divide-slate-200">
                     {caseRow.timeline_events.map((ev) => (
-                      <li
-                        key={ev.id}
-                        className={`rounded-xl border p-3 space-y-1 ${ev.trigger ? 'border-orange-200 bg-orange-50' : 'border-slate-200 bg-slate-50/60'}`}
-                      >
+                      <li key={ev.id} className="py-3.5 first:pt-1 last:pb-1 space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-[#0B2545]">{ev.title}</span>
-                          <span className="text-xs text-slate-600">{ev.timestamp.includes('T') && !isNaN(Date.parse(ev.timestamp)) ? new Date(ev.timestamp).toLocaleString('en-IN') : ev.timestamp}</span>
+                          <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-[#0B2545]">
+                            <span
+                              aria-hidden="true"
+                              className={`w-2 h-2 rounded-full shrink-0 ${ev.trigger ? 'bg-[#C2410C]' : 'bg-slate-400'}`}
+                            />
+                            <span>{ev.title}</span>
+                          </span>
+                          <span className="text-xs font-mono tabular-nums text-slate-500">
+                            {ev.timestamp.includes('T') && !isNaN(Date.parse(ev.timestamp)) ? new Date(ev.timestamp).toLocaleString('en-IN') : ev.timestamp}
+                          </span>
                         </div>
-                        {ev.trigger && <p className="text-xs font-bold text-orange-900">
-                          {ev.previous_owner ?? (ev.trigger === 'approval' ? 'Review desk' : 'Duty desk')} → {ev.next_owner ?? 'Review desk'}
-                        </p>}
-                        <p className="text-xs text-slate-700 [overflow-wrap:anywhere]">{ev.detail}</p>
-                        <p className="text-xs font-medium text-slate-600">Actor: {ev.actor}</p>
+                        {ev.trigger && (
+                          <p className="pl-4 text-xs font-semibold text-[#9A3412]">
+                            {ev.previous_owner ?? (ev.trigger === 'approval' ? 'Review desk' : 'Duty desk')} → {ev.next_owner ?? 'Review desk'}
+                          </p>
+                        )}
+                        <p className="pl-4 text-xs sm:text-sm text-slate-700 leading-relaxed [overflow-wrap:anywhere]">{ev.detail}</p>
+                        <p className="pl-4 text-[11px] font-medium text-slate-500">Actor: {ev.actor}</p>
                       </li>
                     ))}
                   </ol>
