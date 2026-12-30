@@ -20,7 +20,8 @@ export type TurnIntent =
   | 'question'
   | 'decline_current'
   | 'delegate_choice'
-  | 'meta_chitchat';
+  | 'meta_chitchat'
+  | 'off_topic';
 export type DraftReadiness = 'collecting' | 'needs_manual_completion' | 'ready_to_submit';
 
 export interface FieldSlot {
@@ -125,6 +126,18 @@ const TOPIC_KEYWORDS: Array<{ keywords: RegExp; categoryHints: RegExp }> = [
   },
 ];
 
+const SUGGESTION_STOPWORDS = new Set([
+  'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'had', 'her', 'was',
+  'one', 'our', 'out', 'get', 'has', 'him', 'his', 'how', 'its', 'may', 'too', 'use',
+  'who', 'why', 'did', 'own', 'put', 'say', 'she', 'way', 'two', 'what', 'when',
+  'where', 'which', 'will', 'with', 'from', 'have', 'been', 'were', 'they', 'them',
+  'then', 'than', 'that', 'this', 'there', 'their', 'these', 'those', 'into', 'more',
+  'some', 'very', 'also', 'just', 'like', 'know', 'make', 'want', 'need', 'here',
+  'does', 'done', 'could', 'would', 'should', 'about', 'other', 'such', 'only',
+  'over', 'after', 'under', 'again', 'being', 'both', 'each', 'most', 'please',
+  'help', 'tell', 'give', 'take',
+]);
+
 export function findSuggestedCategories(
   text: string,
   categoryOptions: CategoryOptionLite[],
@@ -135,19 +148,26 @@ export function findSuggestedCategories(
 
   const matchedHints = TOPIC_KEYWORDS.filter((topic) => topic.keywords.test(query)).map((t) => t.categoryHints);
   const queryWords = new Set(
-    (query.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3),
+    (query.match(/[\p{L}\p{N}]+/gu) ?? []).filter(
+      (w) => w.length >= 3 && !SUGGESTION_STOPWORDS.has(w),
+    ),
   );
 
   const scored = categoryOptions
     .map((option) => {
       const hay = `${option.category} ${option.subcategory} ${option.department}`;
       const hayLower = hay.toLowerCase();
+      const hayTokens = hayLower.match(/[\p{L}\p{N}]+/gu) ?? [];
       let score = 0;
       for (const hint of matchedHints) {
         if (hint.test(hay)) score += 5;
       }
       for (const word of queryWords) {
-        if (hayLower.includes(word)) score += 1;
+        const matchedToken = hayTokens.some((token) =>
+          token === word
+          || (word.length >= 4 && token.length >= 4 && (token.startsWith(word) || word.startsWith(token))),
+        );
+        if (matchedToken) score += 1;
       }
       return { option, score };
     })

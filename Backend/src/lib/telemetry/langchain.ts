@@ -29,7 +29,7 @@ function usage(span: Span, message: BaseMessage & {
   if (ns && output !== undefined) span.setAttribute('ollama.tokens_per_second', output * 1e9 / ns);
 }
 
-type Operation = 'location-extraction' | 'taluka-resolution' | 'locality-resolution'
+type Operation = 'scope-classification' | 'location-extraction' | 'taluka-resolution' | 'locality-resolution'
   | 'locality-match-validation' | 'description-generation' | 'policy-field-extraction'
   | 'conversational-reply' | 'grounded-selection' | 'case-evidence-summary';
 

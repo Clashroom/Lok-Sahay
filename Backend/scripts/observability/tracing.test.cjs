@@ -66,7 +66,8 @@ global.fetch = async (url, init) => {
     assert.deepEqual(Object.keys(JSON.parse(params.messages.at(-1).content)), ['description']);
     assert(!params.messages[0].content.includes('Test'));
   }
-  const value = fields.localityPhrase ? { localityPhrase: 'Itwara', talukaPhrase: 'Nandd', landmark: null }
+  const value = fields.scope ? { scope: 'civic_grievance' }
+    : fields.localityPhrase ? { localityPhrase: 'Itwara', talukaPhrase: 'Nandd', landmark: null }
     : fields.taluka ? { taluka: 'Nanded' }
     : fields.localityId ? { localityId: 'L1' }
     : fields.isPlausibleLocalityMatch ? { isPlausibleLocalityMatch: true }
@@ -187,7 +188,7 @@ test('local AI observability', async t => {
     assert.equal(saved[0].attributes['agent.linked'], 1);
     assert.equal(saved[1].attributes['agent.matches'], 1);
   });
-  await t.test('real LangChain callbacks: six generations, hierarchy, metrics, concurrent en/hi/mr', async () => {
+  await t.test('real LangChain callbacks: seven generations, hierarchy, metrics, concurrent en/hi/mr', async () => {
     const results = await Promise.all(['en','hi','mr'].map((language, i) =>
       send({ ...body, language, text: body.text + [' pothole',' गड्ढा',' खड्डा'][i] }, marker + i)));
     for (const res of results) {
@@ -199,7 +200,7 @@ test('local AI observability', async t => {
       assert.equal(data.categoryId, 'C001');
     }
     const all = await drain();
-    assert.equal(calls, 18);
+    assert.equal(calls, 21);
     const roots = all.filter(s => !s.parent);
     assert.equal(roots.length, 3);
     assert.equal(new Set(roots.map(r => r.attributes['session.id'])).size, 3);
@@ -213,13 +214,13 @@ test('local AI observability', async t => {
       assert.equal(root.attributes['input.mime_type'], 'text/plain');
       assert.equal(root.attributes['output.mime_type'], 'text/plain');
       assert.match(root.attributes['user.id'], /^[a-f0-9]{64}$/);
-      assert.equal(root.attributes['llm.invocation_count'], 6);
+      assert.equal(root.attributes['llm.invocation_count'], 7);
       const trace = all.filter(s => s.traceId === root.traceId);
-      assert.equal(trace.length, 19);
+      assert.equal(trace.length, 21);
       const models = trace.filter(s => s.name === 'qwen-generation');
-      assert.equal(models.length, 6);
+      assert.equal(models.length, 7);
       const parents = models.map(s => trace.find(p => p.spanId === s.parent)?.name);
-      assert.deepEqual(parents, ['location-extraction','taluka-resolution','locality-resolution',
+      assert.deepEqual(parents, ['scope-classification','location-extraction','taluka-resolution','locality-resolution',
         'locality-match-validation','description-generation','grounded-selection']);
       const intake = trace.find(s => s.name === 'intake-agent');
       const rag = trace.find(s => s.name === 'grievance-rag-agent');
