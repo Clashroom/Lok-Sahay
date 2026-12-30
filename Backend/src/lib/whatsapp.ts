@@ -128,6 +128,8 @@ const messages: Record<string, string> = {
   SLA_WARNING: 'The service window is halfway through.',
   SLA_ESCALATION: 'The service deadline is approaching.',
   STATUS_UPDATE: 'Your officer shared a status update.',
+  CCID_APPROVED: 'An important privacy update is available for your grievance. Please sign in to your Lok-Sahay dashboard to review the details.',
+  CCID_DISCLOSED: 'An important privacy update is available for your grievance. Please sign in to your Lok-Sahay dashboard to review the details.',
 };
 
 async function dispatchLinkedChats() {

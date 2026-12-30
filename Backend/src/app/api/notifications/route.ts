@@ -14,11 +14,12 @@ async function accessibleEvents(user: AuthUser): Promise<Prisma.NotificationWher
     if (!scope) return null;
     // Historical notification.departmentId may be stale after a transfer or reclassification.
     const cases = { grievance: scope.where };
-    if (user.role === 'admin') return { OR: [cases, { callbackId: { not: null }, grievanceId: null }] };
+    if (user.role === 'admin') return { OR: [cases, { callbackId: { not: null }, grievanceId: null }, { action: 'CCID_REQUESTED', recipientId: '@admin' }] };
     return { OR: [
-      { ...cases, action: { notIn: ['ROUTING_LOOP', 'ASSIGN_PARALLEL', 'REOPEN_PARALLEL', 'REASSIGN_DEPT', 'COMPLETE_PARALLEL'] } },
+      { ...cases, action: { notIn: ['ROUTING_LOOP', 'ASSIGN_PARALLEL', 'REOPEN_PARALLEL', 'REASSIGN_DEPT', 'COMPLETE_PARALLEL', 'CCID_REQUESTED', 'CCID_MISUSE_REPORT'] } },
       { ...cases, departmentId: user.department_id, action: { in: ['REASSIGN_DEPT', 'COMPLETE_PARALLEL'] } },
       { grievance: scope.readWhere, departmentId: user.department_id, action: { in: ['ASSIGN_PARALLEL', 'REOPEN_PARALLEL'] } },
+      { recipientId: user.id, action: { in: ['CCID_APPROVED', 'CCID_REJECTED'] } },
     ] };
   }
   return citizenInbox(user.phone_hash);

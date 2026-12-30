@@ -9,6 +9,7 @@ export function citizenInbox(phoneHash?: string): Prisma.NotificationWhereInput 
     action: { notIn: [
       'ROUTING_LOOP', 'ASSIGN_PARALLEL', 'REOPEN_PARALLEL', 'COMPLETE_PARALLEL', 'REMOVE_PARALLEL',
       'CITIZEN_REPLY_INFO', 'PRIORITY_REVIEW', 'HUMAN_INTERVENTION', 'ESCALATION_ASSIGNED', 'SLA_BREACH',
+      'CCID_REQUESTED', 'CCID_REJECTED', 'CCID_MISUSE_REPORT',
     ] },
   };
 }

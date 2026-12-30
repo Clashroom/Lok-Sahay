@@ -13,6 +13,7 @@ export interface AuthUser {
   display_name: string;
   role: AuthRole;
   department_id: string;
+  staff_level?: number;
   phone_hash?: string;
 }
 
@@ -20,6 +21,7 @@ interface AuthTokenPayload extends JWTPayload {
   role: AuthRole;
   department_id: string;
   display_name: string;
+  staff_level?: number;
   phone_hash?: string;
 }
 
@@ -39,6 +41,7 @@ export async function createAuthToken(
     role: user.role,
     department_id: user.department_id,
     display_name: user.display_name,
+    ...(typeof user.staff_level === 'number' ? { staff_level: user.staff_level } : {}),
     phone_hash: user.phone_hash,
   })
     .setProtectedHeader({ alg: 'HS256' })
@@ -64,6 +67,7 @@ export async function verifyAuthToken(token: string): Promise<AuthUser> {
     role: claims.role,
     department_id: claims.department_id,
     display_name: claims.display_name,
+    staff_level: typeof claims.staff_level === 'number' ? claims.staff_level : undefined,
     phone_hash: typeof claims.phone_hash === 'string' ? claims.phone_hash : undefined,
   };
 }

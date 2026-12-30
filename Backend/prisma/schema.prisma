@@ -390,3 +390,125 @@ model PolicyLog {
 
   @@map("policy_log")
 }
+
+// Controlled Complainant Identity Disclosure (CCID)
+enum DisclosureStatus {
+  PENDING_ADMIN
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  ACCESSED
+  EXPIRED
+  REVOKED
+}
+
+// Isolated synthetic demo complainant profiles (AES-256-GCM encrypted).
+// Never derived from phoneHash, WhatsApp auth links, attachments, or protected filings.
+model SyntheticComplainantRecord {
+  id                       String   @id @default(cuid())
+  grievanceId              String   @unique
+  citizenRef               String
+  fullNameMasked           String
+  fullNameEnc              Bytes
+  mobileMasked             String
+  mobileEnc                Bytes
+  emailMasked              String?
+  emailEnc                 Bytes?
+  addressEnc               Bytes
+  passportPhotoDataEnc     Bytes?
+  verified                 Boolean  @default(true)
+  isSyntheticDemo          Boolean  @default(true)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  @@index([grievanceId])
+  @@map("synthetic_complainant_records")
+}
+
+model IdentityDisclosureRequest {
+  id                     String                      @id @default(cuid())
+  requestReference       String                      @unique
+  grievanceId            String
+  departmentId           String
+  requestedBy            String
+  reasonCategory         String
+  encryptedJustification Bytes
+  requestedFields        Json
+  approvedFields         Json                        @default("[]")
+  status                 DisclosureStatus            @default(PENDING_ADMIN)
+  reviewedBy             String?
+  reviewedAt             DateTime?
+  rejectionReason        String?
+  expiresAt              DateTime?
+  revision               Int                         @default(1)
+  isSyntheticDemo        Boolean                     @default(true)
+  createdAt              DateTime                    @default(now())
+  updatedAt              DateTime                    @updatedAt
+
+  grant                  IdentityDisclosureGrant?
+  accessLogs             IdentityDisclosureAccessLog[]
+  misuseReports          DisclosureMisuseReport[]
+
+  @@index([grievanceId, status])
+  @@index([departmentId, status])
+  @@index([requestedBy, status])
+  @@index([status, createdAt])
+  @@map("identity_disclosure_requests")
+}
+
+model IdentityDisclosureGrant {
+  id               String                    @id @default(cuid())
+  requestId        String                    @unique
+  authorizedUserId String
+  approvedFields   Json
+  issuedAt         DateTime                  @default(now())
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  revokedAt        DateTime?
+  revocationReason String?
+
+  request          IdentityDisclosureRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([authorizedUserId, expiresAt])
+  @@map("identity_disclosure_grants")
+}
+
+model IdentityDisclosureAccessLog {
+  id          String                    @id @default(cuid())
+  requestId   String
+  grievanceId String
+  actorId     String
+  actorRole   String
+  action      String
+  fieldNames  Json
+  timestamp   DateTime                  @default(now())
+  outcome     String
+
+  request     IdentityDisclosureRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, timestamp])
+  @@index([grievanceId, timestamp])
+  @@map("identity_disclosure_access_logs")
+}
+
+model DisclosureMisuseReport {
+  id              String                    @id @default(cuid())
+  reportReference String                    @unique
+  requestId       String
+  grievanceId     String
+  citizenId       String
+  category        String
+  descriptionEnc  Bytes
+  evidenceNote    String?
+  excludedActors  Json
+  status          String                    @default("OPEN_OVERSIGHT")
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+
+  request         IdentityDisclosureRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@index([citizenId, createdAt])
+  @@index([status, createdAt])
+  @@map("disclosure_misuse_reports")
+}

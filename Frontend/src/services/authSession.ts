@@ -121,6 +121,7 @@ function writeSession(next: UserSession | null): void {
         user_id: next.user_id,
         display_name: next.display_name,
         department_id: next.department_id,
+        staff_level: next.staff_level,
         ticket_ref: next.ticket_ref,
         mobile_masked: next.mobile_masked,
         aadhaar_masked: next.aadhaar_masked,
@@ -203,16 +204,18 @@ export function loginAsOfficer(
 export async function syncBackendSession(): Promise<UserSession | null> {
   if (!ENABLE_BACKEND_API) return readStoredSession();
   const cached = readStoredSession();
-  type BackendUser = { id: string; role: UserRole; department_id: string; display_name: string };
+  type BackendUser = { id: string; role: UserRole; department_id: string; display_name: string; staff_level?: number };
   try {
     const { user } = await api<{ user: BackendUser | null }>('auth/me');
     const session = user && {
       authenticated: true, role: user.role, user_id: user.id, display_name: user.display_name,
-      department_id: user.department_id, login_at: cached?.login_at ?? new Date().toISOString(), is_demo_session: false,
+      department_id: user.department_id, staff_level: user.staff_level,
+      login_at: cached?.login_at ?? new Date().toISOString(), is_demo_session: false,
       aadhaar_masked: user.display_name.startsWith('XXXX-XXXX-') ? user.display_name : undefined,
     };
     if (memorySession?.user_id === session?.user_id && memorySession?.role === session?.role &&
-        memorySession?.display_name === session?.display_name && memorySession?.department_id === session?.department_id) {
+        memorySession?.display_name === session?.display_name && memorySession?.department_id === session?.department_id &&
+        memorySession?.staff_level === session?.staff_level) {
       return memorySession;
     }
     writeSession(session);

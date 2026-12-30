@@ -115,6 +115,7 @@ export interface IncidentProposal {
   category?: string;
   subcategory?: string;
   department_id?: string;
+  staff_level?: number;
   taluka?: string;
   locality?: string;
   landmark?: string;
@@ -416,6 +417,7 @@ export interface AuditLogEntry {
   target_type: 'case' | 'incident' | 'policy' | 'system';
   category_id?: string;
   department_id?: string;
+  staff_level?: number;
   sensitive_flag: boolean;
   details_summary: string;
 }
@@ -475,6 +477,7 @@ export interface UserSession {
   user_id: string;
   display_name: string;
   department_id?: string;
+  staff_level?: number;
   ticket_ref?: string;
   mobile_masked?: string;
   aadhaar_masked?: string;

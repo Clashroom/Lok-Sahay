@@ -25,5 +25,6 @@ export async function authenticateDemoAccount(id: string, password: string): Pro
     display_name: account.displayName,
     role: account.role === 'ADMIN' ? 'admin' : 'officer',
     department_id: account.departmentId,
+    staff_level: account.staffLevel,
   };
 }

@@ -2,6 +2,7 @@ import { activePolicy, evaluatePolicy, policyDetails, type Answers } from './liv
 import { readLandmark, encryptField } from './dataProtection';
 import { resolutionProblem } from './policyEvidence';
 import { escalate } from '@/lib/escalation';
+import { invalidateGrantsForGrievance } from '@/lib/disclosureAuthorization';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -454,6 +455,16 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
             status: 'UNCONFIRMED',
           },
         });
+      }
+
+      // Revoke pending or unused CCID grants if transferred, closed, or reclassified as protected.
+      if (saved.departmentId !== row.departmentId || saved.status === 'CLOSED' || becameProtected || saved.protectedFiling || saved.sensitive || saved.identityHiding) {
+        const reason = saved.departmentId !== row.departmentId
+          ? 'Grievance transferred to another department.'
+          : saved.status === 'CLOSED'
+            ? 'Grievance was closed.'
+            : 'Grievance was reclassified as protected.';
+        await invalidateGrantsForGrievance(tx, saved.id, reason);
       }
 
       // Immediately evict stale vectors if protected; otherwise enqueue reindex job.

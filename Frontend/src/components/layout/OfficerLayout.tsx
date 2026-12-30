@@ -16,6 +16,7 @@ import {
   InboxStackIcon,
   RectangleGroupIcon,
   BellAlertIcon,
+  ShieldCheckIcon,
   Bars3Icon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
@@ -83,6 +84,9 @@ export default function OfficerLayout({
     { label: ol.nav.reviewQueue, to: '/officer/review', icon: InboxStackIcon },
     { label: ol.nav.incidents, to: '/officer/incidents', icon: RectangleGroupIcon },
     { label: ol.nav.alertsSla, to: '/officer/alerts', icon: BellAlertIcon },
+    ...(session?.role === 'officer' && session?.staff_level === 2
+      ? [{ label: 'CCID', to: '/officer/ccid', icon: ShieldCheckIcon }]
+      : []),
   ];
 
   const officerName = parseOfficerName(session?.display_name);

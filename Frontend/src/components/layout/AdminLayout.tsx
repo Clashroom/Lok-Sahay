@@ -15,9 +15,11 @@ import {
   ChatBubbleLeftRightIcon,
   ShieldCheckIcon,
   ClipboardDocumentListIcon,
+  LockClosedIcon,
   Bars3Icon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
+import { fetchAdminCCIDDashboard } from '../../services/ccidService';
 import TopGovBar from '../common/TopGovBar';
 import PreviewNotice from '../common/PreviewNotice';
 import GlobalModals from '../common/GlobalModals';
@@ -43,6 +45,7 @@ interface NavItem {
   to: string;
   matchPrefixes?: string[];
   icon: typeof ShieldCheckIcon;
+  badge?: number;
 }
 
 const SIDEBAR_STORAGE_KEY = 'lok_sahay_admin_sidebar_collapsed';
@@ -77,6 +80,26 @@ export default function AdminLayout({
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
+  const [ccidPending, setCcidPending] = useState(0);
+
+  useEffect(() => {
+    if (!ENABLE_BACKEND_API || session?.role !== 'admin') return;
+    let active = true;
+    const poll = () => {
+      fetchAdminCCIDDashboard({ tab: 'pending', pageSize: 1 })
+        .then((res) => { if (active) setCcidPending(res.summary.pending); })
+        .catch(() => undefined);
+    };
+    poll();
+    const timer = window.setInterval(poll, 30000);
+    window.addEventListener('ccid-updated', poll);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('ccid-updated', poll);
+    };
+  }, [session?.role]);
+
   const adminNav: NavItem[] = [
     {
       label: ol.nav.actionNeeded,
@@ -85,6 +108,7 @@ export default function AdminLayout({
       icon: ExclamationCircleIcon,
     },
     ...(ENABLE_BACKEND_API ? [{ label: 'Action agent', to: '/admin/agent', icon: ChatBubbleLeftRightIcon }] : []),
+    { label: 'CCID', to: '/admin/ccid', icon: LockClosedIcon, badge: ccidPending },
     { label: ol.nav.policyViewer, to: '/admin/policy', icon: ShieldCheckIcon },
     { label: ol.nav.auditLog, to: '/admin/audit', icon: ClipboardDocumentListIcon },
   ];
@@ -189,7 +213,16 @@ export default function AdminLayout({
                   }`}
                   aria-hidden="true"
                 />
-                {!collapsed && <span className="relative z-10 truncate">{item.label}</span>}
+                {!collapsed && (
+                  <span className="relative z-10 flex items-center justify-between gap-2 flex-1 min-w-0">
+                    <span className="truncate">{item.label}</span>
+                    {typeof item.badge === 'number' && item.badge > 0 && (
+                      <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#EA580C] text-white text-[11px] font-bold font-mono tabular-nums leading-none shrink-0">
+                        {item.badge > 99 ? '99+' : item.badge}
+                      </span>
+                    )}
+                  </span>
+                )}
               </Link>
             </li>
           );

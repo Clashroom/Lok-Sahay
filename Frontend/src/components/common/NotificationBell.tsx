@@ -27,6 +27,9 @@ type Inbox = {
 };
 
 function noticeHref(item: Notice, role: UserSession['role']) {
+  if (item.action.startsWith('CCID_')) {
+    return role === 'admin' ? '/admin/ccid' : role === 'officer' ? '/officer/ccid' : '/citizen';
+  }
   if (!item.grievanceId) return '/admin/audit?callback=' + encodeURIComponent(item.callbackId ?? '');
   const id = encodeURIComponent(item.grievanceId);
   const href = role === 'citizen' ? '/tracker?id=' + id : '/officer/cases/' + id;
