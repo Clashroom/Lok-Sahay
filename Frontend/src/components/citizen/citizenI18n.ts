@@ -71,7 +71,7 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     headingDefault: 'My Grievance Desk',
     headingWithUser: (name) => `${name} • Grievance Desk`,
     actionFinding: (count) =>
-      `${count} resolved ${count === 1 ? 'grievance awaits' : 'grievances await'} your closure confirmation.`,
+      `${count} ${count === 1 ? 'grievance needs' : 'grievances need'} your response.`,
     allOnTrackFinding: (activeCount) =>
       `${activeCount} active ${activeCount === 1 ? 'grievance is' : 'grievances are'} progressing under department SLA.`,
     idleFinding: 'All listed grievances have been resolved and closed.',
@@ -86,8 +86,8 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     kpiTotalSub: 'In your workspace',
     kpiActiveLabel: 'Active in Progress',
     kpiActiveSub: 'Assigned to field units',
-    kpiNeedsActionLabel: 'Awaiting Confirmation',
-    kpiNeedsActionSub: 'Confirm or reopen',
+    kpiNeedsActionLabel: 'Needs Action',
+    kpiNeedsActionSub: 'Reply or review resolution',
     kpiClosedLabel: 'Closed & Verified',
     kpiClosedSub: 'Citizen confirmed',
     tabs: {
@@ -138,7 +138,7 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     headingDefault: 'मेरा शिकायत डेस्क',
     headingWithUser: (name) => `${name} • शिकायत डेस्क`,
     actionFinding: (count) =>
-      `${count} निवारित ${count === 1 ? 'शिकायत आपकी पुष्टि की प्रतीक्षा में है' : 'शिकायतें आपकी पुष्टि की प्रतीक्षा में हैं'}।`,
+      `${count} शिकायतों पर आपका उत्तर अपेक्षित है।`,
     allOnTrackFinding: (activeCount) =>
       `${activeCount} सक्रिय ${activeCount === 1 ? 'शिकायत' : 'शिकायतें'} विभागीय SLA के अंतर्गत प्रगति पर हैं।`,
     idleFinding: 'सभी सूचीबद्ध शिकायतें निवारित और बंद हो चुकी हैं।',
@@ -153,8 +153,8 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     kpiTotalSub: 'आपके डेस्क में',
     kpiActiveLabel: 'प्रगति पर',
     kpiActiveSub: 'विभागीय कार्रवाई जारी',
-    kpiNeedsActionLabel: 'पुष्टि अपेक्षित',
-    kpiNeedsActionSub: 'पुष्टि करें या पुनः खोलें',
+    kpiNeedsActionLabel: 'कार्रवाई अपेक्षित',
+    kpiNeedsActionSub: 'उत्तर दें या समाधान जाँचें',
     kpiClosedLabel: 'बंद व सत्यापित',
     kpiClosedSub: 'नागरिक द्वारा पुष्ट',
     tabs: {
@@ -175,7 +175,7 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     inspectPromptTitle: 'कोई शिकायत चयनित नहीं',
     inspectPromptDesc:
       'विभागीय प्रगति, SLA शेष समय और समाधान पुष्टि देखने के लिए बाईं सूची से किसी शिकायत का चयन करें।',
-    inspectActionBtn: 'लंबित पुष्टि देखें',
+    inspectActionBtn: 'लंबित कार्रवाई देखें',
     protectedTag: 'पहचान सुरक्षित',
     filedOriginSession: 'आपके द्वारा दर्ज',
     filedOriginSample: 'नागरिक रिकॉर्ड',
@@ -205,7 +205,7 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     headingDefault: 'माझा तक्रार कक्ष',
     headingWithUser: (name) => `${name} • तक्रार कक्ष`,
     actionFinding: (count) =>
-      `${count} निकाली निघालेल्या ${count === 1 ? 'तक्रारीवर तुमची खात्री प्रतीक्षेत आहे' : 'तक्रारींवर तुमची खात्री प्रतीक्षेत आहे'}.`,
+      `${count} तक्रारींवर तुमचे उत्तर आवश्यक आहे.`,
     allOnTrackFinding: (activeCount) =>
       `${activeCount} सक्रिय ${activeCount === 1 ? 'तक्रार' : 'तक्रारी'} विभागीय SLA अंतर्गत प्रगतीपथावर आहेत.`,
     idleFinding: 'सर्व यादीतील तक्रारी निकाली निघून बंद झाल्या आहेत.',
@@ -220,8 +220,8 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     kpiTotalSub: 'तुमच्या कक्षात',
     kpiActiveLabel: 'प्रगतीपथावर',
     kpiActiveSub: 'विभागीय कार्यवाही सुरू',
-    kpiNeedsActionLabel: 'खात्री प्रतीक्षेत',
-    kpiNeedsActionSub: 'निराकरण पुष्टी किंवा पुन्हा उघडा',
+    kpiNeedsActionLabel: 'कारवाई अपेक्षित',
+    kpiNeedsActionSub: 'उत्तर द्या किंवा निराकरण तपासा',
     kpiClosedLabel: 'बंद व सत्यापित',
     kpiClosedSub: 'नागरिक खात्री पूर्ण',
     tabs: {
@@ -242,7 +242,7 @@ export const CITIZEN_DASHBOARD_STRINGS: Record<Language, CitizenDashboardStrings
     inspectPromptTitle: 'कोणतीही तक्रार निवडलेली नाही',
     inspectPromptDesc:
       'विभागीय प्रगती, SLA मुदत आणि निराकरण खात्री पाहण्यासाठी डावीकडील यादीतून तक्रार निवडा.',
-    inspectActionBtn: 'प्रलंबित खात्री पहा',
+    inspectActionBtn: 'प्रलंबित कारवाई पहा',
     protectedTag: 'ओळख गोपनीय',
     filedOriginSession: 'तुम्ही नोंदवलेली',
     filedOriginSample: 'नागरी नोंद',

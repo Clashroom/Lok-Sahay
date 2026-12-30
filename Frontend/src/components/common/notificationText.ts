@@ -1,4 +1,16 @@
 const labels: Record<string, [string, string, string]> = {
+  PRIORITY_REVIEW: ['High-priority dispute · review before assignment', 'उच्च प्राथमिकता विवाद · आवंटन से पहले समीक्षा करें', 'उच्च प्राधान्याचा आक्षेप · नेमणुकीपूर्वी तपासा'],
+  HUMAN_INTERVENTION: ['Escalation needs human intervention', 'अधिकारी का हस्तक्षेप आवश्यक है', 'अधिकाऱ्याचा हस्तक्षेप आवश्यक आहे'],
+  ESCALATION_ASSIGNED: ['Reopened grievance assigned to you', 'पुनः खोली गई शिकायत आपको सौंपी गई', 'पुन्हा उघडलेली तक्रार तुमच्याकडे सोपवली आहे'],
+  ROUTING_LOOP: ['Routing loop blocked · assign a responsible department', 'बार-बार स्थानांतरण रोका गया · विभाग चुनें', 'वारंवार हस्तांतरण रोखले · विभाग निवडा'],
+  ASSIGN_PARALLEL: ['New parallel task for your department', 'आपके विभाग के लिए नया समानांतर कार्य', 'तुमच्या विभागासाठी नवीन समांतर काम'],
+  COMPLETE_PARALLEL: ['Parallel task completed', 'समानांतर कार्य पूरा हुआ', 'समांतर काम पूर्ण झाले'],
+  REOPEN_PARALLEL: ['Parallel task reopened', 'समानांतर कार्य फिर खुला', 'समांतर काम पुन्हा सुरू झाले'],
+  REQUEST_INFO: ['Your officer needs more information', 'अधिकारी ने आपसे और जानकारी मांगी है', 'अधिकाऱ्यांनी तुमच्याकडून अधिक माहिती मागितली आहे'],
+  CITIZEN_REPLY_INFO: ['Complainant replied to the information request', 'शिकायतकर्ता ने जानकारी के अनुरोध का उत्तर दिया', 'तक्रारदाराने माहितीच्या विनंतीला उत्तर दिले'],
+  NEW_GRIEVANCE: ['New grievance for review', 'समीक्षा के लिए नई शिकायत', 'पुनरावलोकनासाठी नवीन तक्रार'],
+  YOUR_GRIEVANCE: ['Your grievance was received', 'आपकी शिकायत प्राप्त हुई', 'तुमची तक्रार प्राप्त झाली'],
+  REVIEW_RESOLUTION: ['Please review the resolution', 'कृपया समाधान की समीक्षा करें', 'कृपया निराकरण तपासा'],
   INTAKE_SUBMIT: ['Received for review', 'समीक्षा के लिए प्राप्त', 'पुनरावलोकनासाठी प्राप्त'],
   PARTIAL_CLOSURE: ['Partial closure · work continues', 'आंशिक समाधान · काम जारी है', 'अंशतः निराकरण · काम सुरू आहे'],
   APPROVE_ROUTING: ['Work in progress', 'कार्य प्रगति पर है', 'काम सुरू आहे'],
@@ -14,7 +26,7 @@ const labels: Record<string, [string, string, string]> = {
   CALLBACK_REQUEST: ['New helpdesk callback request', 'कॉल बैक का नया अनुरोध', 'परत कॉल करण्याची नवीन विनंती'],
   SLA_WARNING: ['Half the service window has elapsed', 'सेवा की आधी अवधि बीत गई', 'सेवेची अर्धी मुदत संपली'],
   SLA_ESCALATION: ['Deadline approaching · 80% elapsed', 'समय सीमा नज़दीक · ८०% बीत गया', 'मुदत जवळ आली · ८०% वेळ संपला'],
-  SLA_BREACH: ['Service deadline missed', 'सेवा की समय सीमा समाप्त', 'सेवेची मुदत संपली'],
+  SLA_BREACH: ['Deadline missed · assigned to you', 'सेवा की समय सीमा समाप्त', 'सेवेची मुदत संपली'],
   title: ['Notifications', 'सूचनाएँ', 'सूचना'],
   readAll: ['Mark all as read', 'सभी को पढ़ा हुआ मानें', 'सर्व वाचले म्हणून नोंदवा'],
   empty: ['No notifications yet', 'अभी कोई सूचना नहीं', 'अद्याप सूचना नाहीत'],
@@ -36,6 +48,8 @@ const labels: Record<string, [string, string, string]> = {
   live: ['Connected endpoint', 'कॉन्फ़िगर किया गया', 'सेट केलेले'],
 };
 
-export function notificationText(language: string, key: string) {
+export function notificationText(language: string, key: string, role?: 'citizen' | 'officer' | 'admin') {
+  if (key === 'INTAKE_SUBMIT') key = role === 'citizen' ? 'YOUR_GRIEVANCE' : 'NEW_GRIEVANCE';
+  if (key === 'RESOLVE_CASE' && role === 'citizen') key = 'REVIEW_RESOLUTION';
   return labels[key]?.[language === 'mr' ? 2 : language === 'hi' ? 1 : 0] ?? key;
 }

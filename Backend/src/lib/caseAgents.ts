@@ -346,6 +346,7 @@ export async function findDuplicateProposal(
       taluka: { equals: row.taluka, mode: 'insensitive' },
       locality: { equals: row.locality, mode: 'insensitive' },
       ...routineCases,
+      routingLocked: false, escalationHold: null,
       departmentId: row.departmentId,
       workflow: { path: ['retrievalEligible'], equals: true },
       status: { notIn: ['CLOSED', 'RESOLVED'] },
@@ -380,7 +381,14 @@ export async function findDuplicateProposal(
       rowLandmark: rowLm,
       peerLandmark: landmarkOf(peer),
     });
-    if (analysis.compatible) {
+    const strongIssueMatch = analysis.reasonCodes.includes('EXACT_TEXT_MATCH')
+      || analysis.reasonCodes.includes('CROSS_LINGUAL_ISSUE_MATCH')
+      || analysis.reasonCodes.includes('SEMANTIC_MATCH')
+      || analysis.lexicalScore >= 0.7;
+    const missingLocationReview = analysis.missingLocation
+      && analysis.conflicts.length === 0
+      && strongIssueMatch;
+    if (analysis.compatible || missingLocationReview) {
       matches.push({ peer, analysis });
       allReasons.push(...analysis.reasonCodes);
     } else if (analysis.conflicts.length && analysis.reasonCodes.some(r => r === 'CROSS_LINGUAL_ISSUE_MATCH' || r === 'EXACT_TEXT_MATCH' || r === 'LEXICAL_OVERLAP')) {
@@ -493,6 +501,7 @@ export async function memoryAgent(row: Grievance, options?: { retrievalMode?: st
     prisma.grievance.findMany({
       where: {
         ...earlier,
+        routingLocked: false, escalationHold: null,
         protectedFiling: false,
         workflow: { path: ['retrievalEligible'], equals: true },
       },

@@ -163,13 +163,14 @@ export default function OfficerDashboardPage() {
   const filteredCases = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allCases.filter((row) => {
-      if (selectedDept !== 'ALL' && row.department_id !== selectedDept) return false;
+      if (selectedDept !== 'ALL' && row.department_id !== selectedDept && !row.parallel_only) return false;
       if (selectedPriority !== 'ALL' && row.priority !== selectedPriority) return false;
       if (selectedStatus !== 'ALL' && row.status !== selectedStatus) return false;
       if (sensitiveOnly && !row.sensitive && !row.identity_hiding) return false;
       if (!q) return true;
       return (
         row.grievance_id.toLowerCase().includes(q) ||
+        row.assigned_officer?.toLowerCase().includes(q) ||
         row.incident_id?.toLowerCase().includes(q) ||
         row.category.toLowerCase().includes(q) ||
         row.subcategory.toLowerCase().includes(q) ||
@@ -251,6 +252,12 @@ export default function OfficerDashboardPage() {
             <Link to={'/officer/incidents/' + encodeURIComponent(row.incident_id)} onClick={e => e.stopPropagation()}
               className="block text-xs font-semibold text-blue-800 underline">{row.incident_id}</Link>
           )}
+          {row.parallel_only && <span className="block text-xs font-bold text-teal-800">Parallel task</span>}
+          {!!row.sla_cycle && !row.parallel_only && <span className="block text-xs font-bold text-orange-800">
+            {row.escalation_hold ? 'Review required' : row.escalation_level === 2 ? 'Senior escalation' : 'Supervisor escalation'}
+          </span>}
+          {!row.parallel_only && row.assigned_officer === session?.user_id && session &&
+            <span className="block text-xs font-bold text-blue-800">Assigned to you</span>}
           {row.partial_closure && !['Resolved', 'Closed'].includes(row.status) && (
             <span className="block text-xs text-amber-800">Partial closure</span>
           )}
@@ -314,7 +321,7 @@ export default function OfficerDashboardPage() {
         <div className="min-w-[140px]">
           <SlaProgress
             slaHours={row.sla_days * 24}
-            createdIso={row.submission_date}
+            createdIso={row.sla_started_at ?? row.submission_date}
             status={row.status}
             compact
           />
@@ -336,7 +343,7 @@ export default function OfficerDashboardPage() {
       ),
     },
   ],
-  [od],
+  [od, session],
   );
 
   return (
@@ -363,6 +370,13 @@ export default function OfficerDashboardPage() {
         }
       >
         <div className="space-y-4">
+          {searchParams.has('handoff') && (
+            <p role="status" className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm font-semibold text-orange-900">
+              {searchParams.get('handoff') === 'loop' ? 'Routing loop blocked. Department access suspended and the administrator notified.'
+                : searchParams.get('handoff') === 'completed' ? 'Task completed. Your update was sent to the primary department.'
+                : 'Case transferred. The receiving desk now has responsibility.'}
+            </p>
+          )}
           {/* Compact 4-Column Hairline KPI Bar with Right-Side Icons */}
           <section
             aria-label="Operational KPIs"

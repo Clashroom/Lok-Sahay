@@ -203,7 +203,7 @@ export default function TrackerSidebar({
                   isOverdue ? 'text-rose-700' : 'text-emerald-700'
                 }`}
               >
-                {metrics.dueDateIso}
+                {record.escalation_hold ? '—' : metrics.dueDateIso}
               </dd>
             </div>
           </dl>

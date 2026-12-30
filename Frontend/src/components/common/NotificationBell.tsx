@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck, ChevronRight, X } from 'lucide-react';
 import { api } from '../../services/api';
+import { getCitizenCases } from '../../services/dataRepo';
+import { previewInfoNotices, subscribeCaseExtras } from '../../services/caseWorkflowExtras';
 import type { UserSession } from '../../types/domain';
 import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useApp } from '../../context/AppContext';
@@ -24,14 +26,22 @@ type Inbox = {
   failed?: number;
 };
 
+function noticeHref(item: Notice, role: UserSession['role']) {
+  if (!item.grievanceId) return '/admin/audit?callback=' + encodeURIComponent(item.callbackId ?? '');
+  const id = encodeURIComponent(item.grievanceId);
+  const href = role === 'citizen' ? '/tracker?id=' + id : '/officer/cases/' + id;
+  if (item.action !== 'REQUEST_INFO' && item.action !== 'CITIZEN_REPLY_INFO') return href;
+  return href + (role === 'citizen' ? '&' : '?') + 'info=' + encodeURIComponent(item.id);
+}
+
 export default function NotificationBell({ session }: { session: UserSession | null }) {
-  if (!ENABLE_BACKEND_API || !session) return null;
-  return <InboxButton key={session.user_id} session={session} />;
+  if (!session) return null;
+  return <InboxButton key={session.role + ':' + session.user_id} session={session} />;
 }
 
 function InboxButton({ session }: { session: UserSession }) {
   const { language } = useApp();
-  const t = (key: string) => notificationText(language, key);
+  const t = (key: string) => notificationText(language, key, session.role);
   const dialog = useRef<HTMLDialogElement>(null);
   const generation = useRef(0);
   const [data, setData] = useState<Inbox>();
@@ -39,10 +49,21 @@ function InboxButton({ session }: { session: UserSession }) {
   const [failedOnly, setFailedOnly] = useState(false);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const readPrefix = 'loksahay_notice_read:' + session.role + ':' + session.user_id + ':';
 
   const refresh = useCallback(async () => {
     const request = ++generation.current;
     try {
+      if (!ENABLE_BACKEND_API) {
+        const visibleCases = session.role === 'citizen'
+          ? new Set(getCitizenCases(session.ticket_ref).map(row => row.grievance_id.toUpperCase())) : null;
+        const items = previewInfoNotices(session)
+          .filter(item => !visibleCases || visibleCases.has(item.grievanceId))
+          .map(item => ({ ...item, read: !!localStorage.getItem(readPrefix + item.id) }));
+        setData({ items, unread: items.filter(item => !item.read).length, next: null });
+        setError(false);
+        return;
+      }
       const params = new URLSearchParams();
       if (cursor) params.set('before', cursor);
       if (failedOnly) params.set('failed', '1');
@@ -54,15 +75,17 @@ function InboxButton({ session }: { session: UserSession }) {
     } catch {
       if (request === generation.current) setError(true);
     }
-  }, [cursor, failedOnly]);
+  }, [cursor, failedOnly, readPrefix, session]);
 
   useEffect(() => {
     const initial = window.setTimeout(refresh, 0);
+    const unsubscribe = subscribeCaseExtras(refresh);
     const poll = () => { if (!document.hidden) void refresh(); };
     const timer = window.setInterval(poll, 20000);
     document.addEventListener('visibilitychange', poll);
     return () => {
       window.clearTimeout(initial);
+      unsubscribe();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', poll);
     };
@@ -71,22 +94,21 @@ function InboxButton({ session }: { session: UserSession }) {
   async function change(action: 'read' | 'readAll' | 'retry', item?: Notice) {
     setBusy(true);
     try {
-      if (action !== 'read' || !item?.read) {
+      if (!ENABLE_BACKEND_API) {
+        for (const notice of item ? [item] : data?.items ?? []) localStorage.setItem(readPrefix + notice.id, '1');
+      } else if (action !== 'read' || (!item?.read && !(failedOnly && item?.action === 'REQUEST_INFO'))) {
         await api('notifications', { action, id: item?.id }, 'PATCH');
       }
-      if (action === 'read' && item) {
-        // Reload even when already on the target case so the workspace is fresh.
-        const href = !item.grievanceId ? '/admin/audit?callback=' + encodeURIComponent(item.callbackId ?? '')
-          : session.role === 'citizen' ? '/tracker?id=' + encodeURIComponent(item.grievanceId)
-          : '/officer/cases/' + encodeURIComponent(item.grievanceId);
-        window.location.assign(href);
-      } else {
-        await refresh();
-      }
+      if (action !== 'read') await refresh();
     } catch {
       setError(true);
     } finally {
       setBusy(false);
+      // A failed read receipt must not prevent opening the case.
+      if (action === 'read' && item) {
+        // Reload even when already on the target case so the workspace is fresh.
+        window.location.assign(noticeHref(item, session.role));
+      }
     }
   }
 
@@ -132,7 +154,11 @@ function InboxButton({ session }: { session: UserSession }) {
             {!error && !data?.items.length && <p className="p-8 text-center text-slate-500">{t(data ? 'empty' : 'loading')}</p>}
             {data?.items.map(item => (
               <div key={item.id} className={'flex items-center border-t border-slate-100 ' + (item.read ? '' : 'bg-blue-50/60')}>
-                <button type="button" disabled={busy} onClick={() => change('read', item)}
+                <a href={noticeHref(item, session.role)} aria-disabled={busy} onClick={event => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  if (!busy) void change('read', item);
+                }}
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-slate-100">
                   <span className={'h-2 w-2 shrink-0 rounded-full ' + (item.read ? 'bg-slate-200' : 'bg-[#C2410C]')} />
                   <span className="flex-1">
@@ -144,7 +170,7 @@ function InboxButton({ session }: { session: UserSession }) {
                     {item.delivery && <span className="block text-xs text-slate-600">Webhook · {t(item.delivery)} ({item.attempts})</span>}
                   </span>
                   <ChevronRight size={16} aria-hidden />
-                </button>
+                </a>
                 {item.delivery === 'failed' && <button type="button" className={button} disabled={busy || !['live','mock'].includes(data.mode ?? '')}
                   onClick={() => change('retry', item)}>{t('retry')}</button>}
               </div>

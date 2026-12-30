@@ -52,6 +52,7 @@ async function collectDesiredAlerts(now: Date): Promise<DesiredAlert[]> {
   const openRows = await prisma.grievance.findMany({
     where: {
       status: { notIn: ['RESOLVED', 'CLOSED'] },
+      routingLocked: false, escalationHold: null,
       protectedFiling: false,
       sensitive: false,
       identityHiding: false,
@@ -84,7 +85,7 @@ async function collectDesiredAlerts(now: Date): Promise<DesiredAlert[]> {
         id: row.id,
         status: row.status,
         priority: row.priority,
-        submittedAt: row.submittedAt,
+        submittedAt: row.slaStartedAt ?? row.submittedAt,
         dueAt: row.dueAt,
         assignedTo: row.assignee,
       },
@@ -121,7 +122,7 @@ async function collectDesiredAlerts(now: Date): Promise<DesiredAlert[]> {
   const departments = [...new Set(eligibleOpen.map(r => r.departmentId))];
   for (const deptId of departments) {
     const analytics = await loadScopedHotspotAnalytics(
-      { departmentId: deptId, protectedFiling: false, sensitive: false, identityHiding: false },
+      { departmentId: deptId, protectedFiling: false, sensitive: false, identityHiding: false, routingLocked: false, escalationHold: null },
       now,
     );
     for (const bucket of analytics.hotspots) {

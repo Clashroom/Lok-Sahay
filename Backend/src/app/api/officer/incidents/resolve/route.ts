@@ -139,6 +139,7 @@ export async function POST(request: NextRequest) {
 
       const ineligible = members.find(member =>
         restricted(member) ||
+        member.routingLocked || member.escalationHold || member.parallelDepartmentIds.length > 0 ||
         member.departmentId !== incident.departmentId ||
         member.status === 'CLOSED' ||
         member.status === 'RESOLVED',

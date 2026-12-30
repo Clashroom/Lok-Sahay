@@ -22,6 +22,8 @@ import {
   approveCase,
   getCategoryById,
   getDepartmentById,
+  getDepartmentOfficers,
+  isReviewerDesk,
   getDepartments,
   getHistoryCases,
   reassignCase,
@@ -38,6 +40,7 @@ export default function ReviewQueuePage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [reassignTargetId, setReassignTargetId] = useState<string | null>(null);
   const [reassignDeptId, setReassignDeptId] = useState<string>('D001');
+  const [assignee, setAssignee] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(30);
   const prefersReduced = useReducedMotion();
 
@@ -47,7 +50,7 @@ export default function ReviewQueuePage() {
 
   const allCases = useMemo(() => {
     void refreshTick;
-    return getHistoryCases();
+    return getHistoryCases().filter(row => !row.parallel_only && !row.routing_locked && !row.escalation_hold);
   }, [refreshTick]);
 
   const queueItems = useMemo(() => {
@@ -152,7 +155,7 @@ export default function ReviewQueuePage() {
   };
 
   const handleReassignSubmit = async (row: HistoryCaseRow) => {
-    const updated = await reassignCase(row.grievance_id, reassignDeptId, undefined, actorId);
+    const updated = await reassignCase(row.grievance_id, reassignDeptId, assignee || undefined, actorId);
     if (updated) {
       setReassignTargetId(null);
       setRefreshTick((t) => t + 1);
@@ -512,7 +515,7 @@ export default function ReviewQueuePage() {
                         )}
                         <SlaProgress
                           slaHours={row.sla_days * 24}
-                          createdIso={row.submission_date}
+                          createdIso={row.sla_started_at ?? row.submission_date}
                           status={row.status}
                           compact
                         />
@@ -530,8 +533,8 @@ export default function ReviewQueuePage() {
                           transition={{ duration: 0.22, ease: CIVIC_EASE }}
                           className="overflow-hidden"
                         >
-                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
-                            <div className="flex-1">
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex flex-col lg:flex-row items-stretch lg:items-end gap-3">
+                            <div className="min-w-0 flex-1">
                               <label
                                 htmlFor={`reassign-${row.grievance_id}`}
                                 className="block text-xs font-bold text-slate-700 mb-1"
@@ -541,20 +544,29 @@ export default function ReviewQueuePage() {
                               <select
                                 id={`reassign-${row.grievance_id}`}
                                 value={reassignDeptId}
-                                onChange={(e) => setReassignDeptId(e.target.value)}
+                                onChange={(e) => { setReassignDeptId(e.target.value); setAssignee(''); }}
                                 className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
                               >
                                 {departments.map((d) => (
-                                  <option key={d.department_id} value={d.department_id}>
+                                  <option key={d.department_id} value={d.department_id}
+                                    disabled={row.parallel_branches?.some(b => b.departmentId === d.department_id && b.status === 'active')}>
                                     {d.department_id} — {d.department_name}
                                   </option>
                                 ))}
                               </select>
                             </div>
+                            <label className="min-w-0 flex-1 text-xs font-bold text-slate-700">Assignee {row.sla_cycle ? '(Required)' : '(Optional)'}
+                              <select value={assignee} onChange={e => setAssignee(e.target.value)}
+                                className="mt-1 block w-full min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-normal">
+                                <option value="">{row.sla_cycle ? 'Select an eligible officer' : 'Department duty desk'}</option>
+                                {getDepartmentOfficers(reassignDeptId, row.sla_cycle ? row.escalation_level : 0).map(o => <option key={o.id} value={o.id}>{o.id} — {o.displayName}</option>)}
+                              </select>
+                            </label>
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() => handleReassignSubmit(row)}
+                                disabled={!!row.sla_cycle && !assignee}
                                 className="min-h-[44px] px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-semibold cursor-pointer transition-colors"
                               >
                                 Confirm Reassign
@@ -589,17 +601,18 @@ export default function ReviewQueuePage() {
                           <CheckCircleIcon className="w-4 h-4" aria-hidden="true" />
                           Approve Routing
                         </button>
-                        <button
+                        {!isReviewerDesk() && <button
                           type="button"
                           onClick={() => {
                             setReassignTargetId(isReassigning ? null : row.grievance_id);
+                            setAssignee('');
                             setReassignDeptId(row.department_id);
                           }}
                           className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs font-semibold transition-colors"
                         >
                           <ArrowPathIcon className="w-4 h-4" aria-hidden="true" />
                           Reassign Dept
-                        </button>
+                        </button>}
                         <Link
                           to={`/officer/cases/${encodeURIComponent(row.grievance_id)}`}
                           className="min-h-[44px] inline-flex items-center px-3.5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-xs font-semibold transition-colors"

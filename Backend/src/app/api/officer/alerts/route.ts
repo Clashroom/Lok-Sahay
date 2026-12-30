@@ -1,9 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { Prisma, StaffAlert } from '@prisma/client';
 import { z } from 'zod';
 import { staffCaseScope } from '@/lib/caseAccess';
 import { prisma } from '@/lib/db';
 import { failure, recordEvent, session } from '@/lib/portal';
 import { syncStaffAlerts } from '@/lib/staffAlerts';
+
+// Stored alerts may predate a routing hold or transfer. Check live ownership before exposing IDs.
+async function visibleAlerts(rows: StaffAlert[], where: Prisma.GrievanceWhereInput) {
+  const references = rows.map(row => {
+    const meta = row.metadata as Prisma.JsonObject;
+    return [meta?.grievanceId, meta?.priorGrievanceId, meta?.newGrievanceId]
+      .filter((id): id is string => typeof id === 'string');
+  });
+  const ids = [...new Set(references.flat())];
+  if (!ids.length) return rows;
+  const cases = await prisma.grievance.findMany({ where: { ...where, id: { in: ids } }, select: { id: true } });
+  const allowed = new Set(cases.map(row => row.id));
+  return rows.filter((_, index) => references[index].every(id => allowed.has(id)));
+}
 
 const ackSchema = z
   .object({
@@ -30,11 +45,12 @@ export async function GET(request: NextRequest) {
     const departmentFilter = user.role === 'admin' || scope.reviewer
       ? {}
       : { departmentId: user.department_id };
-    const alerts = await prisma.staffAlert.findMany({
+    const rows = await prisma.staffAlert.findMany({
       where: departmentFilter,
       orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
       take: 200,
     });
+    const alerts = await visibleAlerts(rows, scope.where);
     return NextResponse.json(
       {
         data: {
@@ -84,6 +100,7 @@ export async function PATCH(request: NextRequest) {
     if (user.role !== 'admin' && !scope.reviewer && alert.departmentId !== user.department_id) {
       return failure('Access denied', 403);
     }
+    if (!(await visibleAlerts([alert], scope.where)).length) return failure('Alert not found', 404);
 
     const now = new Date();
     const updated = await prisma.$transaction(async tx => {

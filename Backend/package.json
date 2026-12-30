@@ -6,6 +6,7 @@
     "predev": "node scripts/ensure-local-postgres.mjs",
     "test:phase1": "node --test scripts/phase1-security.test.cjs",
     "test:portal": "node --test scripts/portal.test.cjs",
+    "demo:escalation": "node scripts/demo-escalation.cjs",
     "dev": "node scripts/ensure-ollama.mjs && next dev -p 3001",
     "build": "prisma generate && next build",
     "start": "node scripts/ensure-ollama.mjs && next start -p 3001",

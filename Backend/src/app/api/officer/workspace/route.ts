@@ -4,7 +4,7 @@ import { prisma } from '@/lib/db';
 import { initialDelivery } from '@/lib/webhooks';
 import { verifyAudit } from '@/lib/audit';
 import { duplicateWindowDays } from '@/lib/caseAgents';
-import { hiddenIncidentIds, routineCases, staffCaseScope } from '@/lib/caseAccess';
+import { hiddenIncidentIds, reviewerIds, routineCases, staffCaseScope } from '@/lib/caseAccess';
 import { workflowOf, caseView, failure, recordEvent, session } from '@/lib/portal';
 import { encryptWorkflow } from '@/lib/protectedWorkflow';
 import { scoreSlaRisk, summarizeIncidentSlaRisk, type SlaRiskResult } from '@/lib/slaRisk';
@@ -15,9 +15,25 @@ export async function GET(request: NextRequest) {
   try {
     const scope = await staffCaseScope(prisma, user);
     if (!scope) return failure('Staff session required', 403);
+    const ticketId = request.nextUrl.searchParams.get('ticketId');
+    if (ticketId) {
+      // A case tab can outlive a handoff or a collaborator's access. Do not reload the whole desk.
+      const row = await prisma.grievance.findFirst({
+        where: { ...scope.readWhere, id: ticketId },
+        include: { attachments: { select: { id: true, name: true } } },
+      });
+      if (!row) return failure('Case no longer available on this desk', 404);
+      if (row.incidentId && (await hiddenIncidentIds(prisma, scope.where, [row.incidentId])).has(row.incidentId)) {
+        row.incidentId = null;
+      }
+      return NextResponse.json({ data: {
+        ...await caseView(row, true, true), attachments: row.attachments,
+        parallel_only: !scope.reviewer && user.role !== 'admin' && row.departmentId !== user.department_id,
+      } }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     const { rows, events, incidentRecords, rawProposals } = await prisma.$transaction(async tx => {
       const rows = await tx.grievance.findMany({
-        where: scope.where,
+        where: scope.readWhere,
         orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
         include: { attachments: { select: { id: true, name: true } } },
       });
@@ -63,7 +79,7 @@ export async function GET(request: NextRequest) {
             id: row.id,
             status: row.status,
             priority: row.priority,
-            submittedAt: row.submittedAt,
+            submittedAt: row.slaStartedAt ?? row.submittedAt,
             dueAt: row.dueAt,
             assignedTo: row.assignee,
           },
@@ -75,7 +91,8 @@ export async function GET(request: NextRequest) {
 
     const grievances = await Promise.all(
       rows.map(async row => ({
-        ...await caseView(row),
+        ...await caseView(row, true, true),
+        parallel_only: !scope.reviewer && user.role !== 'admin' && row.departmentId !== user.department_id,
         sla_risk: riskById.get(row.id),
         attachments: row.attachments,
       })),
@@ -151,7 +168,7 @@ export async function GET(request: NextRequest) {
           : [];
         if (candidateIds.length < 2) return null;
         const members = candidateIds.map(cid => byId.get(cid)).filter((m): m is NonNullable<typeof m> => !!m);
-        if (members.length !== candidateIds.length) return null;
+        if (members.length !== candidateIds.length || members.some(m => m.parallel_only || m.routing_locked || m.escalation_hold)) return null;
         const dates = members.map(m => m.submission_date).sort();
         const sample = members[0];
         return {
@@ -184,8 +201,14 @@ export async function GET(request: NextRequest) {
       };
     }) : [];
 
+    const officers = await prisma.user.findMany({
+      where: { role: 'OFFICER', id: { notIn: reviewerIds() } },
+      select: { id: true, departmentId: true, displayName: true, staffLevel: true },
+      orderBy: { id: 'asc' },
+    });
     return NextResponse.json({
       data: {
+        officers,
         grievances,
         incidents,
         proposals,
@@ -234,7 +257,7 @@ export async function PATCH(request: NextRequest) {
         if (candidateIds.length < 2) return failure('Proposal has insufficient members', 409);
 
         const members = await tx.grievance.findMany({
-          where: { id: { in: candidateIds }, AND: [scope.where, routineCases] },
+          where: { id: { in: candidateIds }, AND: [scope.where, routineCases], routingLocked: false, escalationHold: null },
           orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
         });
         if (members.length !== candidateIds.length) return failure('Proposal not found', 404);
@@ -328,7 +351,7 @@ export async function PATCH(request: NextRequest) {
 
       const visibleMembers = async (incidentId: string) => {
         const members = await tx.grievance.findMany({
-          where: { incidentId, AND: [scope.where, routineCases] },
+          where: { incidentId, AND: [scope.where, routineCases], routingLocked: false, escalationHold: null },
           select: { id: true, departmentId: true, categoryId: true, taluka: true, locality: true, workflow: true },
         });
         const total = await tx.grievance.count({ where: { incidentId } });

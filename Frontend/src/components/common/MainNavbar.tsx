@@ -1,4 +1,5 @@
 import PreviewNotice from './PreviewNotice';
+import NotificationBell from './NotificationBell';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -110,6 +111,7 @@ export default function MainNavbar() {
         <button
           type="button"
           onClick={() => setUserMenuOpen((prev) => !prev)}
+          aria-label={isStaff ? officerDeskLabel : session?.display_name || t.nav.citizenDashboard}
           aria-expanded={userMenuOpen}
           aria-haspopup="menu"
           className={`min-h-[40px] sm:min-h-[44px] flex items-center space-x-1.5 rounded-full font-semibold transition-colors whitespace-nowrap cursor-pointer ${
@@ -123,7 +125,7 @@ export default function MainNavbar() {
           ) : (
             <UserGovIcon className="w-4 h-4 text-[#0B2545] shrink-0" />
           )}
-          <span className={isStaff ? '' : compact ? 'max-w-[82px] sm:max-w-[120px] truncate' : 'max-w-[120px] truncate'}>
+          <span className={compact ? 'hidden min-[430px]:inline max-w-[82px] sm:max-w-[120px] truncate' : 'max-w-[120px] truncate'}>
             {isStaff ? officerDeskLabel : session?.display_name || t.nav.citizenDashboard}
           </span>
           <ChevronDownIcon
@@ -268,6 +270,8 @@ export default function MainNavbar() {
               </button>
             )}
           </nav>
+
+          <NotificationBell session={session} />
 
           {/* Mobile Controls */}
           <div className="lg:hidden flex items-center space-x-1.5 sm:space-x-2 shrink-0">

@@ -158,6 +158,16 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   for (const locality of [marker, marker + ' B', marker + ' B']) {
     tickets.push((await call('grievances', { ...form, locality }, citizen, 201)).grievance.id);
   }
+  const proposals = (await desk()).proposals.filter(proposal =>
+    proposal.candidate_ids.some(ticketId => tickets.includes(ticketId)));
+  assert.equal(proposals.length, 2);
+  for (const proposal of proposals) {
+    assert.ok(proposal.reason_codes.includes('MISSING_LOCATION_REVIEW'));
+    await call('officer/workspace', {
+      action: 'CONFIRM_PROPOSAL',
+      id: proposal.proposal_id,
+    }, staff, 200, 'PATCH');
+  }
   const groups = (await desk()).incidents.filter(group => group.member_ids.some(id => tickets.includes(id)));
   incidents.push(...groups.map(group => group.incident_id));
   assert.equal(incidents.length, 2);
@@ -199,7 +209,7 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   assert.equal((await desk()).grievances.find(r => r.grievance_id === unrelated.id).incident_id, null);
   // Reassignment must revoke old links, inbox entries and historical matches immediately.
   const transfer = await call('grievances/action', { id: unrelated.id, action: 'REASSIGN_DEPT',
-    department_id: 'D002', assignee: 'OFF-ROADS-01' }, staff);
+    department_id: 'D002', assignee: waterId }, staff);
   assert.equal(transfer.removedId, unrelated.id);
   assert.equal(transfer.grievance, null);
   assert.deepEqual(transfer.updated, []);
@@ -303,8 +313,8 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   const act = (cookie, action, fields = {}, status) => call('grievances/action', { id, action, ...fields }, cookie, status);
   await act(citizen, 'RESOLVE_CASE', { resolutionText: 'done' }, 403);
   await act(staff, 'OVERRIDE_CLASSIFICATION', { category_id: 'C003', department_id: 'D001', reason: 'Test reclassification' });
-  await act(staff, 'REASSIGN_DEPT', { department_id: 'D001', assignee: 'Test desk' });
-  assert.equal((await mine()).find(row => row.grievance_id === id).assigned_officer, 'Test desk');
+  await act(staff, 'REASSIGN_DEPT', { department_id: 'D001', assignee: 'SUP-D001-01' });
+  assert.equal((await mine()).find(row => row.grievance_id === id).assigned_officer, 'SUP-D001-01');
   await act(staff, 'APPROVE_ROUTING', { note: 'reviewed' });
   const resultAfterMerge = await act(staff, 'RESOLVE_CASE', { incidentId: linked.incident_id, resolutionText: 'completed repairs' });
   assert.deepEqual(resultAfterMerge.updated.map(row => row.grievance_id), [id]);
@@ -312,7 +322,7 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   const peer = (await mine()).find(g => g.grievance_id === latest.id);
   assert.equal(peer.status, 'Received');
   assert.equal(peer.category_id, 'C001');
-  assert.notEqual(peer.assigned_officer, 'Test desk');
+  assert.notEqual(peer.assigned_officer, 'SUP-D001-01');
   await act(staff, 'RESOLVE_CASE', { id: latest.id, resolutionText: 'Separate repair' });
   await act(citizen, 'CITIZEN_REOPEN_CASE', { comment: 'Needs further repairs' });
   assert.equal((await mine()).find(g => g.grievance_id === latest.id).status, 'Resolved');
@@ -367,6 +377,165 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   await call('citizen/grievances', null, '', 401);
 });
 
+test('department ownership, parallel work, two-loop hold, admin release and resolution', async t => {
+  const id = 'ROUTING-' + crypto.randomUUID().toUpperCase();
+  const login = async officerId => (await call('auth/login', { officerId, password: 'demo' })).cookie;
+  const roads = await login('OFF-ROADS-01');
+  const water = await login('SUP-D002-01');
+  const sanitation = await login('SR-D003-01');
+  const admin = await login('ADM-NANDED-01');
+  const desk = cookie => call('officer/workspace', null, cookie);
+  const ticket = async cookie => (await desk(cookie)).grievances.find(row => row.grievance_id === id);
+  const notices = async cookie => (await call('notifications', null, cookie)).items.filter(n => n.grievanceId === id);
+  const act = (cookie, action, fields, status = 200) =>
+    call('grievances/action', { id, action, ...fields }, cookie, status);
+  const transfer = (cookie, department_id, assignee, status) =>
+    act(cookie, 'REASSIGN_DEPT', { department_id, assignee }, status);
+  await prisma.grievance.create({ data: {
+    id, departmentId: 'D001', categoryId: 'C001', descriptionMasked: 'Test road repair',
+    descriptionEnc: Buffer.from('fixture'), priority: 'MEDIUM', language: 'en', taluka: 'Nanded', locality: id,
+    sensitive: false, identityHiding: false, protectedFiling: false, dueAt: new Date(Date.now() + 86400000),
+    workflow: { retrievalEligible: false },
+  } });
+  t.after(async () => {
+    await prisma.portalEvent.deleteMany({ where: { target: id } });
+    await prisma.grievance.delete({ where: { id } });
+    await prisma.$disconnect();
+  });
+  const directory = (await desk(roads)).officers;
+  assert.ok(directory.some(o => o.id === 'SR-D003-01' && o.departmentId === 'D003'));
+  assert.ok(directory.every(o => !o.passwordHash && !o.id.startsWith('REV-')));
+  await transfer(roads, 'D002', 'OFF-ROADS-01', 400);
+  await act(roads, 'OVERRIDE_CLASSIFICATION', { category_id: 'C001', priority: 'HIGH', reason: 'Hazard' });
+  assert.equal((await ticket(roads)).priority, 'HIGH');
+  const assign = { department_id: 'D002', note: 'Inspect the nearby pipeline' };
+  await act(roads, 'ASSIGN_PARALLEL', assign);
+  await act(roads, 'ASSIGN_PARALLEL', assign, 409);
+  await act(roads, 'ASSIGN_PARALLEL', { department_id: 'D003' });
+  const shared = await ticket(water);
+  assert.equal(shared.department_id, 'D001');
+  assert.equal(shared.parallel_only, true);
+  assert.equal(shared.parallel_branches[0].note, assign.note);
+  assert.ok((await notices(water)).some(n => n.action === 'ASSIGN_PARALLEL'));
+  for (const other of [roads, admin]) {
+    assert.ok(!(await notices(other)).some(n => n.action === 'ASSIGN_PARALLEL'));
+  }
+  const [first, second] = shared.parallel_branches;
+  await transfer(water, 'D003', undefined, 404);
+  await act(water, 'COMPLETE_PARALLEL', { branchId: second.id }, 403);
+  await act(water, 'RESOLVE_CASE', { resolutionText: 'Premature' }, 404);
+  await act(roads, 'RESOLVE_CASE', { resolutionText: 'Premature' }, 409);
+  await act(water, 'COMPLETE_PARALLEL', { branchId: first.id, note: 'Pipeline inspected' });
+  assert.equal(await ticket(water), undefined);
+  assert.equal((await ticket(roads)).parallel_branches[0].completionNote, 'Pipeline inspected');
+  assert.doesNotMatch(JSON.stringify((await prisma.grievance.findUnique({ where: { id } })).workflow), /Pipeline inspected|nearby pipeline/);
+  await act(roads, 'REOPEN_PARALLEL', { branchId: first.id });
+  assert.equal((await ticket(water)).parallel_only, true);
+  await act(roads, 'REMOVE_PARALLEL', { branchId: first.id });
+  await act(sanitation, 'COMPLETE_PARALLEL', { branchId: second.id, note: 'Cleared debris' });
+  assert.equal((await ticket(roads)).transfer_streak, 0);
+  await transfer(roads, 'D002', 'SUP-D002-01');
+  assert.equal((await ticket(water)).assigned_officer, 'SUP-D002-01');
+  assert.ok((await notices(water)).some(n => n.action === 'REASSIGN_DEPT'));
+  assert.ok(!(await notices(water)).some(n => n.action === 'COMPLETE_PARALLEL'));
+  assert.equal(await ticket(roads), undefined);
+  await transfer(water, 'D001', 'OFF-ROADS-01');
+  await transfer(roads, 'D001', 'SR-D001-01');
+  assert.equal((await ticket(roads)).transfer_streak, 2);
+  await transfer(roads, 'D002', 'OFF-NANDED-01');
+  assert.equal((await ticket(water)).routing_locked, false);
+  assert.equal((await transfer(water, 'D001', 'SUP-D001-01')).routingLocked, true);
+  for (const deskCookie of [roads, water]) {
+    assert.equal(await ticket(deskCookie), undefined);
+    await call('officer/workspace?ticketId=' + id, null, deskCookie, 404);
+    assert.deepEqual(await notices(deskCookie), []);
+    await call('track?id=' + id, null, deskCookie, 404);
+    await transfer(deskCookie, 'D003', undefined, 404);
+  }
+  assert.equal((await ticket(admin)).routing_locked, true);
+  assert.equal((await notices(admin)).filter(n => n.action === 'ROUTING_LOOP').length, 1);
+  await act(admin, 'RESOLVE_CASE', { resolutionText: 'Not yet' }, 409);
+  await transfer(admin, 'D003', 'SR-D003-01');
+  assert.equal((await ticket(sanitation)).transfer_streak, 0);
+  assert.equal((await notices(sanitation)).filter(n => n.action === 'REASSIGN_DEPT').length, 1);
+  assert.ok(!(await notices(sanitation)).some(n => n.action === 'ROUTING_LOOP'));
+  const proof = new FormData();
+  proof.set('grievanceId', id);
+  proof.append('files', new Blob(['Work inspected']), 'inspection.txt');
+  await call('officer/attachment', proof, sanitation, 201);
+  await act(sanitation, 'RESOLVE_CASE', { resolutionText: 'Repair verified' });
+  assert.equal((await ticket(sanitation)).status, 'Resolved');
+});
+
+test('information requests persist, link both inboxes and accept only one owner reply', async t => {
+  const aadhaar = '00' + String(Date.now()).slice(-10);
+  const { hash } = require('../src/lib/citizenAuth.ts').identitySchema.parse({ aadhaar });
+  const tickets = [];
+  t.after(async () => {
+    await prisma.portalEvent.deleteMany({ where: { target: { in: tickets } } });
+    await prisma.grievance.deleteMany({ where: { id: { in: tickets } } });
+    await prisma.citizen.deleteMany({ where: { phoneHash: hash } });
+    await prisma.$disconnect();
+  });
+  const logger = t.mock.method(console, 'info', () => {});
+  await POST(new Request(origin, { method: 'POST', body: JSON.stringify({ aadhaar }) }));
+  logger.mock.restore();
+  const otp = logger.mock.calls.at(-1).arguments[0].match(/: (\d{6}) /)[1];
+  const citizen = (await call('citizen/otp/verify', { aadhaar, otp })).cookie;
+  const staff = (await call('auth/login', { officerId: 'OFF-ROADS-01', password: 'demo' })).cookie;
+  const other = (await call('auth/login', { officerId: 'OFF-NANDED-01', password: 'demo' })).cookie;
+  const form = { description: 'Road repairs needed near market', categoryId: 'C001',
+    taluka: 'Nanded', locality: crypto.randomUUID() };
+  const { id } = (await call('grievances', form, citizen, 201)).grievance;
+  tickets.push(id);
+  const ask = { id, action: 'REQUEST_INFO', note: 'Which market entrance?' };
+  const inbox = cookie => call('notifications', null, cookie);
+  const markRead = (cookie, noticeId, status) =>
+    call('notifications', { action: 'read', id: noticeId }, cookie, status, 'PATCH');
+  const staffUnread = (await inbox(staff)).unread;
+  await call('grievances/action', ask, citizen, 403);
+  await call('grievances/action', ask, other, 404);
+  await call('grievances/action', { ...ask, note: ' ' }, staff, 400);
+  const { grievance } = await call('grievances/action', ask, staff);
+  const question = grievance.info_requests[0];
+  assert.equal(question.message, ask.note);
+  await call('grievances/action', { ...ask, note: 'Which lane?' }, staff);
+  assert.equal((await call('track?id=' + id)).grievance.info_requests, undefined);
+  assert.equal((await call('track?id=' + id, null, citizen)).grievance.info_requests[1].id, question.id);
+  const notices = async cookie => (await inbox(cookie)).items.filter(n => n.grievanceId === id);
+  assert.ok((await notices(citizen)).some(n => n.id === question.id && n.action === ask.action));
+  assert.ok(!(await notices(staff)).some(n => n.action === ask.action));
+  assert.equal((await inbox(staff)).unread, staffUnread);
+  await markRead(staff, question.id, 404);
+  await call('notifications', { action: 'readAll' }, citizen, 200, 'PATCH');
+  const reply = { id, action: 'CITIZEN_REPLY_INFO', requestId: question.id, comment: 'The east gate' };
+  await call('grievances/action', reply, staff, 403);
+  await call('grievances/action', reply, '', 401);
+  await call('grievances/action', { ...reply, requestId: crypto.randomUUID() }, citizen, 404);
+  await call('grievances/action', reply, citizen);
+  await call('grievances/action', reply, citizen, 409);
+  const saved = (await call('officer/workspace', null, staff)).grievances.find(g => g.grievance_id === id);
+  assert.equal(saved.status, grievance.status);
+  assert.equal(saved.info_requests[0].reply, undefined);
+  assert.equal(saved.info_requests[1].reply, reply.comment);
+  assert.deepEqual((await call('citizen/grievances', null, citizen)).grievances[0].info_requests, saved.info_requests);
+  const replyId = saved.info_requests[1].replyId;
+  const replies = (await notices(staff)).filter(n => n.action === reply.action);
+  assert.deepEqual(replies.map(n => n.id), [replyId]);
+  assert.equal((await inbox(staff)).unread, staffUnread + 1);
+  assert.equal((await inbox(citizen)).unread, 0);
+  assert.ok(!(await notices(citizen)).some(n => n.action === reply.action));
+  assert.deepEqual(await notices(other), []);
+  await markRead(citizen, replyId, 404);
+  await markRead(staff, replyId, 200);
+  assert.equal((await inbox(staff)).unread, staffUnread);
+  const raw = await prisma.grievance.findUniqueOrThrow({ where: { id }, include: { notifications: true } });
+  assert.doesNotMatch(JSON.stringify(raw), /Which market entrance|The east gate/);
+  await call('grievances/action', { id, action: 'RESOLVE_CASE', resolutionText: 'Work complete' }, staff);
+  await call('grievances/action', ask, staff, 409);
+  await call('grievances/action', { ...reply, requestId: saved.info_requests[0].id }, citizen, 409);
+});
+
 test('protected multipart filing, authenticated encryption and receipt-scoped closure and appeal', async t => {
   const { decryptField } = require('../src/lib/dataProtection.ts');
   const tickets = [];
@@ -407,6 +576,13 @@ test('protected multipart filing, authenticated encryption and receipt-scoped cl
   assert.ok(!JSON.stringify(await call('officer/workspace', null, water)).includes(id));
   const track = 'track?id=' + id;
   await call(track, null, '', 404);
+  const { grievance: asked } = await call('grievances/action', { id, action: 'REQUEST_INFO', note: 'Which gate?' }, reviewer);
+  const answer = { id, action: 'CITIZEN_REPLY_INFO', requestId: asked.info_requests[0].id, comment: 'North gate' };
+  const wrongReceipt = await call('track/receipt', { id: second.grievance.id, receipt: second.privateReceipt });
+  await call('grievances/action', answer, wrongReceipt.cookie, 404);
+  const receipt = await call('track/receipt', { id, receipt: first.privateReceipt });
+  await call('grievances/action', answer, receipt.cookie);
+  assert.equal((await call(track, null, receipt.cookie)).grievance.info_requests[0].reply, answer.comment);
   const resolve = () => call('grievances/action', { id, action: 'RESOLVE_CASE', resolutionText: 'Done' }, reviewer);
   await resolve();
   const reopen = { id, action: 'CITIZEN_REOPEN_CASE', comment: 'Further work required' };

@@ -171,7 +171,7 @@ export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
     stepAwaitingCitizenDetail:
       'Review field resolution and confirm closure or reopen the ticket if work is incomplete.',
     stepClosedTitle: 'Closed by Citizen Confirmation',
-    stepReopenedTitle: 'Reopened & Escalated to Executive Engineer',
+    stepReopenedTitle: 'Reopened for further review',
   },
   hi: {
     trackerHeading: 'शिकायत ट्रैकर',
@@ -253,7 +253,7 @@ export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
     stepAwaitingCitizenTitle: 'नागरिक पुष्टि की प्रतीक्षा',
     stepAwaitingCitizenDetail: 'कृपया समाधान की पुष्टि करें या अपूर्ण कार्य पर टिकट पुनः खोलें।',
     stepClosedTitle: 'नागरिक पुष्टि द्वारा बंद',
-    stepReopenedTitle: 'पुनः खोली गई एवं कार्यपालन यंत्री को अग्रेषित',
+    stepReopenedTitle: 'पुनः खोली गई एवं संबंधित अधिकारी को अग्रेषित',
   },
   mr: {
     trackerHeading: 'तक्रार ट्रॅकर',
@@ -335,7 +335,7 @@ export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
     stepAwaitingCitizenTitle: 'नागरिक पुष्टीची प्रतीक्षा',
     stepAwaitingCitizenDetail: 'कृपया निवारणाची पुष्टी करा किंवा अपूर्ण कामासाठी तिकीट पुन्हा उघडा.',
     stepClosedTitle: 'नागरिकांच्या संमतीने बंद',
-    stepReopenedTitle: 'पुन्हा सुरू व कार्यकारी अभियंत्यांकडे वर्ग',
+    stepReopenedTitle: 'पुन्हा सुरू व संबंधित अधिकाऱ्यांकडे वर्ग',
   },
 };
 
@@ -399,7 +399,7 @@ export function buildTrackerTimeline(
 
   baseEvents.push({
     id: 'base-received',
-    timestamp: record.submission_date,
+    timestamp: record.submitted_at ?? record.submission_date,
     actor: 'Lok Sahay Portal',
     title: extra.stepReceivedTitle,
     detail: extra.stepReceivedDetail,
@@ -529,7 +529,7 @@ export function computeTrackerCaseMetrics(
   record: HistoryCaseRow,
   timelineEvents: CaseTimelineEvent[]
 ): TrackerCaseMetrics {
-  const dueDateIso = addDaysToIso(record.submission_date, record.sla_days);
+  const dueDateIso = record.due_at?.slice(0, 10) ?? addDaysToIso(record.submission_date, record.sla_days);
   const daysElapsed = Math.max(0, diffDaysFromToday(record.submission_date));
   const daysRemaining = -diffDaysFromToday(dueDateIso);
 
@@ -544,6 +544,7 @@ export function computeTrackerCaseMetrics(
     .find((evt) => evt.timestamp && evt.timestamp !== 'Pending' && evt.timestamp !== 'Action Required');
 
   const lastUpdatedRaw =
+    (record.data_origin === 'PORTAL' ? datedEvents?.timestamp : undefined) ??
     record.rating_feedback?.timestamp ??
     record.closure_feedback?.timestamp ??
     record.resolution_date ??

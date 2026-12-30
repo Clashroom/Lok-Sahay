@@ -56,6 +56,7 @@ model CitizenOtp {
 }
 
 model User {
+  staffLevel   Int       @default(0)
   id           String    @id
   displayName  String
   passwordHash String
@@ -118,10 +119,18 @@ model HistoricalCase {
 }
 
 model Grievance {
+  escalationLevel    Int             @default(0)
+  escalationHold     String?
+  slaStartedAt       DateTime?
+  slaCycle           Int             @default(0)
   id                 String          @id
   categoryId         String
   departmentId       String
   assignee           String?
+  previousDepartmentId String?
+  transferStreak     Int             @default(0)
+  routingLocked      Boolean         @default(false)
+  parallelDepartmentIds String[]     @default([])
   status             GrievanceStatus @default(RECEIVED)
   priority           String
   descriptionMasked  String
@@ -151,6 +160,8 @@ model Grievance {
   gateReason         String?
 
   @@index([phoneHash])
+  @@index([parallelDepartmentIds], type: Gin)
+  @@index([dueAt])
   @@index([citizenId, submittedAt])
   @@map("grievances")
 }
@@ -193,6 +204,7 @@ model Callback {
 
 // One durable inbox event doubles as a webhook outbox entry.
 model Notification {
+  recipientId  String?
   id           String   @id @default(uuid())
   createdAt    DateTime @default(now())
   action       String

@@ -1,3 +1,7 @@
+import { ENABLE_BACKEND_API } from '../config/siteConfig';
+import type { HistoryCaseRow, InfoRequestNote, UserSession } from '../types/domain';
+import { getSession } from './authSession';
+
 export interface ParallelDepartmentBranch {
   id: string;
   grievanceId: string;
@@ -8,14 +12,8 @@ export interface ParallelDepartmentBranch {
   assignedAt: string;
   status: 'active' | 'merged';
   completedAt?: string;
-}
-
-export interface InfoRequestNote {
-  id: string;
-  grievanceId: string;
-  message: string;
-  requestedBy: string;
-  requestedAt: string;
+  completedBy?: string;
+  completionNote?: string;
 }
 
 const BRANCHES_STORAGE_PREFIX = 'loksahay_parallel_branches_v1:';
@@ -55,6 +53,8 @@ function emitChanged(grievanceId: string): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(EXTRAS_EVENT, { detail: { grievanceId: normKey(grievanceId) } }));
 }
+
+export { emitChanged as notifyInfoSaved };
 
 export function subscribeCaseExtras(listener: () => void): () => void {
   if (typeof window === 'undefined') return () => {};
@@ -158,7 +158,15 @@ export function removeParallelBranch(
   return next;
 }
 
-export function listInfoRequests(grievanceId: string): InfoRequestNote[] {
+export function infoRequestsFor(row: HistoryCaseRow): InfoRequestNote[] {
+  return ENABLE_BACKEND_API ? row.info_requests ?? [] : listInfoRequests(row.grievance_id);
+}
+
+export function needsInfo(row: HistoryCaseRow) {
+  return row.status !== 'Resolved' && row.status !== 'Closed' && infoRequestsFor(row).some(note => !note.replyId);
+}
+
+function listInfoRequests(grievanceId: string): InfoRequestNote[] {
   const key = normKey(grievanceId);
   if (!key) return [];
   try {
@@ -171,27 +179,33 @@ export function listInfoRequests(grievanceId: string): InfoRequestNote[] {
   }
 }
 
-export function addInfoRequest(
-  grievanceId: string,
-  message: string,
-  requestedBy: string,
-): InfoRequestNote[] {
+// Preview only. Connected cases never read or write browser-stored messages.
+export function savePreviewInfo(grievanceId: string, text: string, requestId?: string) {
   const key = normKey(grievanceId);
-  const trimmed = message.trim();
-  if (!key || !trimmed) return listInfoRequests(key);
-  const note: InfoRequestNote = {
-    id: `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    grievanceId: key,
-    message: trimmed,
-    requestedBy,
-    requestedAt: new Date().toISOString(),
-  };
-  const next = [note, ...listInfoRequests(key)];
-  try {
-    localStorage.setItem(`${INFO_REQUESTS_STORAGE_PREFIX}${key}`, JSON.stringify(next));
-  } catch {
-    // Ignore storage failures.
+  const notes = listInfoRequests(key);
+  const id = 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  const now = new Date().toISOString();
+  if (requestId) {
+    const question = notes.find(note => note.id === requestId);
+    if (!question || question.replyId) return false;
+    Object.assign(question, { replyId: id, reply: text, repliedAt: now });
+  } else {
+    notes.unshift({ id, message: text, requestedAt: now, requestedBy: getSession()?.user_id });
   }
+  localStorage.setItem(INFO_REQUESTS_STORAGE_PREFIX + key, JSON.stringify(notes));
   emitChanged(key);
-  return next;
+  return true;
+}
+
+export function previewInfoNotices(session: UserSession) {
+  return Object.keys(localStorage).filter(key => key.startsWith(INFO_REQUESTS_STORAGE_PREFIX)).flatMap(key => {
+    const grievanceId = key.slice(INFO_REQUESTS_STORAGE_PREFIX.length);
+    return listInfoRequests(grievanceId).flatMap(note => {
+      if (session.role === 'citizen') {
+        return [{ id: note.id, grievanceId, action: 'REQUEST_INFO', createdAt: note.requestedAt }];
+      }
+      if (!note.replyId || !note.repliedAt || (note.requestedBy && note.requestedBy !== session.user_id)) return [];
+      return [{ id: note.replyId, grievanceId, action: 'CITIZEN_REPLY_INFO', createdAt: note.repliedAt }];
+    });
+  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }

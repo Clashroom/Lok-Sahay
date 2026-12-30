@@ -1,0 +1,89 @@
+.anonymous-toggle {
+  --accent: #c2410c;
+  --ease-out-privacy: cubic-bezier(.22, 1, .36, 1);
+  color: #9a3412;
+  transition: color .18s, scale .16s var(--ease-out-privacy);
+}
+.anonymous-toggle:active { scale: .97; }
+.anonymous-face {
+  background: #fff8f0;
+  border-color: #fdba74;
+  transition: inset .44s var(--ease-out-privacy), border-radius .44s var(--ease-out-privacy),
+    background-color .18s, border-color .18s, box-shadow .22s;
+}
+.anonymous-toggle:hover .anonymous-face { background: #ffedd5; }
+.anonymous-toggle[aria-pressed="true"], .anonymous-toggle[data-compact="true"] { color: white; }
+.anonymous-toggle:is([aria-pressed="true"], [data-compact="true"]) .anonymous-face {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 3px 8px -4px #9a341266;
+}
+.anonymous-toggle[aria-pressed="true"][data-phase="idle"]:hover .anonymous-face { background: #9a3412; }
+.anonymous-seat {
+  left: 0;
+  color: var(--accent);
+  transition: left .44s var(--ease-out-privacy), color .18s;
+}
+.anonymous-toggle:is([aria-pressed="true"], [data-compact="true"]) .anonymous-seat { color: white; }
+.anonymous-seat svg, .anonymous-seat .incognito-hat {
+  transform-origin: 50% 88%;
+  transition: rotate .42s var(--ease-out-privacy);
+}
+.anonymous-seat .incognito-hat { transform-origin: 9% 50%; }
+.anonymous-seat .incognito-fill {
+  fill: currentColor;
+  clip-path: inset(100% 0 0);
+  transition: clip-path .38s var(--ease-out-privacy);
+}
+.anonymous-toggle[data-phase="eat"] .anonymous-seat svg { rotate: 14deg; }
+.anonymous-toggle[data-phase="eat"] .incognito-hat { rotate: -54deg; }
+.anonymous-toggle[data-phase="eat"] .incognito-fill {
+  clip-path: inset(60% 0 0);
+  transition: clip-path var(--fill-time) linear .72s;
+}
+.anonymous-toggle:is([data-phase="furl"], [data-phase="pending"]) .incognito-fill { clip-path: inset(60% 0 0); }
+
+/* Both labels reserve the same space, so switching languages or modes never shifts the icon mid-flight. */
+.anonymous-label[data-visible="false"], .anonymous-toggle[data-compact="true"] .anonymous-label { visibility: hidden; }
+.anonymous-toggle[data-phase="eat"] .anonymous-label[data-visible="true"] > span {
+  animation: privacy-fly .48s var(--delay) both;
+}
+@keyframes privacy-fly {
+  0% { transform: translate(0, 0); animation-timing-function: cubic-bezier(.3,.7,.45,1); }
+  46% { transform: translate(calc(var(--dx) * .76), calc(var(--dy) - .78rem)) scale(.78); animation-timing-function: cubic-bezier(.5,0,.8,.45); }
+  80% { transform: translate(var(--dx), var(--dy)) scale(.5); opacity: 1; }
+  100% { transform: translate(var(--dx), calc(var(--dy) + .38rem)) scale(.36); opacity: 0; }
+}
+
+/* Collapse only the face; the button's hit area and surrounding layout stay fixed. */
+.anonymous-toggle[data-compact="true"] .anonymous-face {
+  inset-inline: calc(50% - 1.5rem);
+  border-radius: 1.5rem;
+  box-shadow: 0 6px 16px -6px #9a34128c;
+}
+.anonymous-toggle[data-compact="true"] .anonymous-seat { left: calc(50% - .625rem); }
+.anonymous-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3.84rem;
+  height: 3.84rem;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  pointer-events: none;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 0 100;
+  opacity: 0;
+  transition: opacity .22s, stroke-dasharray .5s var(--ease-out-privacy);
+}
+.anonymous-toggle[data-phase="pending"] .anonymous-ring { opacity: 1; stroke-dasharray: 92 100; }
+.anonymous-toggle[data-phase="done"] .anonymous-ring { opacity: 1; stroke-dasharray: 100 100; transition-duration: .34s; }
+.anonymous-toggle[data-phase="return"] .anonymous-ring { stroke-dasharray: 100 100; }
+.anonymous-toggle[data-phase="return"] .anonymous-label { animation: privacy-back .26s var(--ease-out-privacy) .2s both; }
+@keyframes privacy-back { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .anonymous-toggle, .anonymous-toggle * { transition: none !important; animation: none !important; }
+  .anonymous-toggle:active { scale: 1; }
+}

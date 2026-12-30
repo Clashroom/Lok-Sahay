@@ -136,7 +136,7 @@ export const landingTranslations: Record<SiteLanguage, LandingHeroTranslation> =
         shortTitle: 'Citizen Confirmation',
         title: 'You Confirm Resolution Before the Ticket Closes',
         description:
-          'Resolved tickets await citizen verification—confirm work is complete or reopen immediately for Executive Engineer review.',
+          'Resolved tickets await citizen verification—confirm work is complete or reopen immediately for further review.',
         guarantee: 'AI auto-close disabled across policy engine',
         actionLabel: 'Track Ticket Status',
         actionTo: '/tracker',

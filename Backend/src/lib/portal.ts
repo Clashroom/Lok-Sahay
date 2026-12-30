@@ -33,7 +33,7 @@ const statuses = {
   IN_PROGRESS: 'In Progress', RESOLVED: 'Resolved', CLOSED: 'Closed', REOPENED: 'Reopened',
 };
 
-export async function caseView(row: Grievance, full = true) {
+export async function caseView(row: Grievance, full = true, staff = false) {
   const category = await categoryFor(row.categoryId);
   const hideLocation = !full && (row.identityHiding || row.sensitive);
   const workflow = full ? protectedWorkflowOf(row) : {};
@@ -42,6 +42,21 @@ export async function caseView(row: Grievance, full = true) {
     : [];
   return {
     ...workflow,
+    timeline_events: !staff && Array.isArray(workflow.timeline_events)
+      ? workflow.timeline_events.map(event => {
+          if (!event || typeof event !== 'object' || Array.isArray(event)) return event;
+          const { previous_owner, next_owner, ...visible } = event;
+          return visible;
+        }) : workflow.timeline_events,
+    parallel_branches: staff ? workflow.parallel_branches ?? [] : undefined,
+    escalation_level: full ? row.escalationLevel : undefined,
+    escalation_hold: full ? row.escalationHold : undefined,
+    sla_cycle: full ? row.slaCycle : undefined,
+    sla_started_at: (row.slaStartedAt ?? row.submittedAt).toISOString(),
+    due_at: row.dueAt.toISOString(),
+    routing_locked: staff ? row.routingLocked : undefined,
+    previous_department_id: staff ? row.previousDepartmentId : undefined,
+    transfer_streak: staff ? row.transferStreak : undefined,
     partial_closure: full ? workflow.partial_closure : undefined,
     grievance_id: row.id, category_id: row.categoryId, department_id: row.departmentId,
     category: category?.category ?? row.categoryId, subcategory: category?.subcategory ?? '',
@@ -49,11 +64,13 @@ export async function caseView(row: Grievance, full = true) {
     broad_location_taluka: hideLocation ? '' : row.taluka,
     broad_location_locality: hideLocation ? '' : row.locality,
     landmark: full ? readLandmark(row) : undefined,
+    submitted_at: row.submittedAt.toISOString(),
     submission_date: row.submittedAt.toISOString().slice(0, 10),
     status: statuses[row.status], priority: row.priority, language: row.language,
-    sla_days: Math.round((+row.dueAt - +row.submittedAt) / 86400000),
+    sla_days: Math.round((+row.dueAt - +(row.slaStartedAt ?? row.submittedAt)) / 86400000),
     sensitive: row.sensitive, identity_hiding: row.identityHiding || row.protectedFiling,
-    assigned_officer: row.assignee ?? category?.default_assignee.replace(/\s*\(Demo\)/gi, ''),
+    assigned_officer: full && row.escalationHold ? (row.protectedFiling ? "Restricted review" : "Admin review") : row.assignee ?? (category?.responsible_department_id === row.departmentId
+      ? category.default_assignee.replace(/\s*\(Demo\)/gi, '') : 'Department duty desk'),
     incident_id: full ? row.incidentId : undefined,
     ai_confidence: typeof row.confidence === 'number' ? row.confidence : null,
     ai_rationale: row.gateReason,

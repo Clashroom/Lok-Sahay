@@ -297,7 +297,8 @@ export function submitGrievance(data: SubmitGrievanceInput): GrievanceRecord {
 export function updateGrievanceClosure(
   id: string,
   resolved: boolean,
-  comment?: string
+  comment?: string,
+  nextOwner = 'Supervisor',
 ): GrievanceRecord | null {
   const normalized = id.trim().toUpperCase();
   if (!normalized) {
@@ -350,15 +351,15 @@ export function updateGrievanceClosure(
         : [...completedBaseSteps, closedStep];
   } else {
     nextStatus = 'Reopened';
-    nextOfficer = 'Executive Engineer (Escalated Review)';
+    nextOfficer = nextOwner;
     const reasonSuffix = cleanComment ? ` • Reason: "${cleanComment}"` : '';
     nextTimeline = [
       ...completedBaseSteps,
       {
         id: `step-reopen-${Date.now()}`,
-        title: 'Reopened & Escalated to Executive Engineer',
+        title: 'Reopened for further review',
         titleHi: 'शिकायत पुनः खोली गई एवं उच्च अधिकारी को अग्रेषित',
-        titleMr: 'तक्रार पुन्हा सुरू व कार्यकारी अभियंत्यांकडे वर्ग',
+        titleMr: 'तक्रार पुन्हा सुरू व संबंधित अधिकाऱ्यांकडे वर्ग',
         detail: `Citizen marked issue unresolved${reasonSuffix}`,
         detailHi: `नागरिक ने समस्या को असंतुष्ट/अधूरा बताया${reasonSuffix}`,
         detailMr: `नागरिकांनी समस्या अद्याप सुटली नसल्याचे कळवले${reasonSuffix}`,

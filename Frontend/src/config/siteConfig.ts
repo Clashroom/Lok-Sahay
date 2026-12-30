@@ -213,7 +213,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           },
           {
             q: 'What happens if my issue is marked Resolved without actual work?',
-            a: 'Our Citizen Closure Confirmation Gate requires your confirmation on the Tracker page. Selecting "No, Reopen Grievance" immediately escalates the ticket to the Executive Engineer.',
+            a: 'Our Citizen Closure Confirmation Gate requires your confirmation on the Tracker page. Selecting "No, Reopen Grievance" reopens the same ticket. High-priority disputes go to the administrator first.',
           },
           {
             q: 'How are target SLA timelines calculated?',
@@ -337,7 +337,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           },
           {
             q: 'यदि काम पूरा हुए बिना शिकायत को Resolved दिखाया जाए तो क्या करें?',
-            a: 'ट्रैकर पेज पर "नागरिक समापन पुष्टि गेट" मौजूद है। "नहीं, शिकायत पुनः खोलें" चुनने पर मामला तुरंत उच्च अधिकारी (कार्यपालन यंत्री) को भेज दिया जाता है।',
+            a: 'ट्रैकर पेज पर "नागरिक समापन पुष्टि गेट" मौजूद है। "नहीं, शिकायत पुनः खोलें" चुनने पर मामला तुरंत संबंधित अधिकारी को भेज दिया जाता है।',
           },
           {
             q: 'लक्ष्य समयसीमा (SLA) की गणना कैसे होती है?',
@@ -461,7 +461,7 @@ export const siteTranslations: Record<SiteLanguage, SiteTranslationSlice> = {
           },
           {
             q: 'प्रत्यक्ष काम न होता तक्रार "Resolved" दाखवली गेल्यास काय करावे?',
-            a: 'ट्रॅकर पृष्ठावर "नागरिक समाप्ती पुष्टी गेट" आहे. "नाही, तक्रार पुन्हा उघडा" निवडताच तक्रार थेट कार्यकारी अभियंत्यांकडे वर्ग केली जाते.',
+            a: 'ट्रॅकर पृष्ठावर "नागरिक समाप्ती पुष्टी गेट" आहे. "नाही, तक्रार पुन्हा उघडा" निवडताच तक्रार थेट संबंधित अधिकाऱ्यांकडे वर्ग केली जाते.',
           },
           {
             q: 'अपेक्षित कालमर्यादा (SLA) कशी ठरवली जाते?',

@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
   if (!id) return failure('Missing attachment ID', 400);
   const scope = await staffCaseScope(prisma, user);
   if (!scope) return failure('Staff session required', 403);
-  const file = await prisma.attachment.findFirst({ where: { id, grievance: scope.where } });
+  const file = await prisma.attachment.findFirst({ where: { id, grievance: scope.readWhere } });
   if (!file) return failure('Attachment not found', 404);
   let bytes;
   try { bytes = decryptField(file.content, file.grievanceId + ':file:' + file.id); }
@@ -112,7 +112,7 @@ export async function POST(request: NextRequest) {
       const scope = await staffCaseScope(tx, user);
       if (!scope) return null;
       const exists = await tx.grievance.findFirst({
-        where: { id: grievanceId, ...scope.where },
+        where: { id: grievanceId, ...scope.readWhere, routingLocked: false, escalationHold: null },
         select: { id: true },
       });
       if (!exists) return null;

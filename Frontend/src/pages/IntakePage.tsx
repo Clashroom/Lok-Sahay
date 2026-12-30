@@ -34,6 +34,7 @@ import TopGovBar from '../components/common/TopGovBar';
 import MainNavbar from '../components/common/MainNavbar';
 import BottomFooterStrip from '../components/common/BottomFooterStrip';
 import LanguageChoiceModal from '../components/common/LanguageChoiceModal';
+import AnonymousFilingButton from '../components/intake/AnonymousFilingButton';
 import IntakeReviewModal from '../components/intake/IntakeReviewModal';
 import SavedDraftsModal from '../components/intake/SavedDraftsModal';
 import PolicyBadge from '../components/shared/PolicyBadge';
@@ -2205,29 +2206,12 @@ export default function IntakePage() {
               </button>
             )}
 
-            {/* Alternative Anonymous Filing Button — fixed width & height so toggling never resizes */}
-            <button
-              type="button"
-              onClick={() => setAnonymous((prev) => !prev)}
-              aria-pressed={state.anonymous}
-              className={`h-[48px] w-full sm:w-[248px] px-4 rounded-xl border text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                state.anonymous
-                  ? 'bg-[#C2410C] border-[#C2410C] text-white shadow-xs'
-                  : 'bg-orange-50/80 border-orange-300 text-[#9A3412] hover:bg-orange-100/80'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  state.anonymous ? 'bg-emerald-300' : 'bg-[#C2410C]'
-                }`}
-                aria-hidden="true"
-              />
-              <span className="truncate">
-                {state.anonymous
-                  ? t.intake.sidebar.anonymousActiveBtn
-                  : t.intake.sidebar.anonymousBtn}
-              </span>
-            </button>
+            <AnonymousFilingButton
+              active={state.anonymous}
+              label={t.intake.sidebar.anonymousBtn}
+              activeLabel={t.intake.sidebar.anonymousActiveBtn}
+              onToggle={() => setAnonymous(prev => !prev)}
+            />
           </div>
         </div>
 

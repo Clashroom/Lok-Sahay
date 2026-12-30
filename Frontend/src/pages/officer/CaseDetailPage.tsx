@@ -42,30 +42,35 @@ import {
   StatusBadge,
   type AgentTimelineStep,
 } from '../../components/shared';
+import InfoRequests from '../../components/shared/InfoRequests';
 import ParallelBranchTimeline from '../../components/shared/ParallelBranchTimeline';
 import { api } from '../../services/api';
 import {
-  addInfoRequest,
+  infoRequestsFor,
   addParallelBranch,
   getRoutingApprovedState,
-  listInfoRequests,
   listParallelBranches,
   removeParallelBranch,
   setRoutingApprovedState,
   subscribeCaseExtras,
   toggleParallelBranchMerged,
-  type InfoRequestNote,
   type ParallelDepartmentBranch,
 } from '../../services/caseWorkflowExtras';
 import {
   approveCase,
+  approveEscalation,
+  sendCaseInfo,
   getAuditLog,
   getCaseById,
   getCaseExplainability,
   getCategories,
   getCategoryById,
   getDepartmentById,
+  getDepartmentOfficers,
+  refreshOfficerCase,
   getDepartments,
+  updateParallelTask,
+  isReviewerDesk,
   overrideCase,
   reassignCase,
   resolveCase,
@@ -88,9 +93,11 @@ export default function CaseDetailPage() {
     | 'assign_more'
     | 'resolve';
 
-  const [selectedAction, setSelectedAction] = useState<OfficerActionType>('request_info');
+  const [chosenAction, setSelectedAction] = useState<OfficerActionType>('request_info');
+  const [saving, setSaving] = useState(false);
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
   const actionMenuRef = useRef<HTMLDivElement>(null);
+  const [sendingInfo, setSendingInfo] = useState(false);
   const [infoRequestText, setInfoRequestText] = useState('');
   const [extraDeptId, setExtraDeptId] = useState('');
   const [extraDeptNote, setExtraDeptNote] = useState('');
@@ -117,20 +124,16 @@ export default function CaseDetailPage() {
     };
   }, [actionMenuOpen]);
 
-  const parallelBranches = useMemo<ParallelDepartmentBranch[]>(() => {
+  const previewBranches = useMemo<ParallelDepartmentBranch[]>(() => {
     void extrasTick;
-    return decodedId ? listParallelBranches(decodedId) : [];
-  }, [decodedId, extrasTick]);
-
-  const infoRequests = useMemo<InfoRequestNote[]>(() => {
-    void extrasTick;
-    return decodedId ? listInfoRequests(decodedId) : [];
+    return !ENABLE_BACKEND_API && decodedId ? listParallelBranches(decodedId) : [];
   }, [decodedId, extrasTick]);
 
   const isRoutingApproved = useMemo(() => {
     void refreshTick;
     void extrasTick;
     if (!decodedId) return false;
+    if (ENABLE_BACKEND_API) return getCaseById(decodedId)?.status === 'In Progress';
     const target = decodedId.trim().toUpperCase();
     const explicitState = getRoutingApprovedState(target);
     if (explicitState !== null) return explicitState;
@@ -146,6 +149,7 @@ export default function CaseDetailPage() {
   const rerouteCount = useMemo(() => {
     void refreshTick;
     if (!decodedId) return 0;
+    if (ENABLE_BACKEND_API) return getCaseById(decodedId)?.transfer_streak ?? 0;
     const target = decodedId.trim().toUpperCase();
     return getAuditLog().filter(
       (entry) =>
@@ -192,8 +196,6 @@ export default function CaseDetailPage() {
       icon: CheckCircle2,
     },
   ];
-  const currentActionOption =
-    actionOptions.find((opt) => opt.value === selectedAction) ?? actionOptions[0];
 
   const session = getSession();
   const actorId = session?.user_id ?? 'OFF-NANDED-01';
@@ -225,22 +227,45 @@ export default function CaseDetailPage() {
   const [overridePriority, setOverridePriority] = useState<PriorityLevel | null>(null);
   const [overrideDeptId, setOverrideDeptId] = useState<string | null>(null);
   const [overrideReason, setOverrideReason] = useState('');
+  const [reviewNote, setReviewNote] = useState('');
 
   const [reassignDeptId, setReassignDeptId] = useState<string | null>(null);
   const [reassignAssignee, setReassignAssignee] = useState<string | null>(null);
 
   const [uploadedAttachments, setUploadedAttachments] = useState<Array<{ id: string; name: string }> | null>(null);
   const [evidenceUploading, setEvidenceUploading] = useState(false);
+  useEffect(() => {
+    if (!ENABLE_BACKEND_API || saving || sendingInfo || evidenceUploading || !decodedId) return;
+    const controller = new AbortController();
+    const refresh = async () => {
+      if (!document.hidden && await refreshOfficerCase(decodedId, controller.signal)) {
+        setUploadedAttachments(null);
+        setRefreshTick(t => t + 1);
+      }
+    };
+    const interval = window.setInterval(refresh, 20_000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [decodedId, saving, sendingInfo, evidenceUploading]);
   const resolveFileInputRef = useRef<HTMLInputElement>(null);
   const [resolutionText, setResolutionText] = useState('');
   const [prevDecodedId, setPrevDecodedId] = useState(decodedId);
 
   if (prevDecodedId !== decodedId) {
     setPrevDecodedId(decodedId);
+    setSelectedAction('request_info');
+    setInfoRequestText('');
+    setExtraDeptId('');
+    setExtraDeptNote('');
     setOverrideCatId(null);
     setOverridePriority(null);
     setOverrideDeptId(null);
     setOverrideReason('');
+    setReviewNote('');
     setReassignDeptId(null);
     setReassignAssignee(null);
     setResolutionText('');
@@ -268,11 +293,21 @@ export default function CaseDetailPage() {
     );
   }
 
+  const infoRequests = infoRequestsFor(caseRow);
+  const selectedAction = caseRow.routing_locked ? 'reassign' : chosenAction;
+  const currentActionOption = actionOptions.find(opt => opt.value === selectedAction) ?? actionOptions[0];
+  const parallelBranches = ENABLE_BACKEND_API ? caseRow.parallel_branches ?? [] : previewBranches;
+  const activeTasks = parallelBranches.filter(b => b.status === 'active');
+  const myTask = caseRow.parallel_only && activeTasks.find(b => b.departmentId === session?.department_id);
+  const canManage = !isTerminalStatus && !caseRow.parallel_only && !caseRow.routing_locked && !caseRow.escalation_hold;
+  const escalationTarget = isReviewerDesk() ? 'restricted reviewer' : caseRow.escalation_level === 2 ? 'senior officer' : 'supervisor';
   const effectiveCatId = overrideCatId ?? caseRow.category_id;
   const effectivePriority = overridePriority ?? caseRow.priority;
   const effectiveDeptId = overrideDeptId ?? caseRow.department_id;
   const effectiveReassignDeptId = reassignDeptId ?? caseRow.department_id;
-  const effectiveReassignAssignee = reassignAssignee ?? caseRow.assigned_officer ?? '';
+  const officers = getDepartmentOfficers(effectiveReassignDeptId, caseRow.sla_cycle ? caseRow.escalation_level : 0);
+  const effectiveReassignAssignee = reassignAssignee ??
+    officers.find(o => o.id === caseRow.assigned_officer)?.id ?? '';
 
   const catRule = getCategoryById(caseRow.category_id);
   const dept = getDepartmentById(caseRow.department_id);
@@ -291,6 +326,16 @@ export default function CaseDetailPage() {
     outputLabel: s.actor,
   }));
 
+  const saveAction = async (operation: () => Promise<unknown>) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await operation();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleApprove = async () => {
     const updated = await approveCase(
       caseRow.grievance_id,
@@ -298,7 +343,7 @@ export default function CaseDetailPage() {
       'Routing, category, and priority verified by human officer.'
     );
     if (updated) {
-      setRoutingApprovedState(caseRow.grievance_id, true);
+      if (!ENABLE_BACKEND_API) setRoutingApprovedState(caseRow.grievance_id, true);
       setRefreshTick((t) => t + 1);
       setActionBanner({
         type: 'success',
@@ -348,7 +393,7 @@ export default function CaseDetailPage() {
       actorId
     );
     if (updated) {
-      setRoutingApprovedState(caseRow.grievance_id, false);
+      if (!ENABLE_BACKEND_API) setRoutingApprovedState(caseRow.grievance_id, false);
       setReassignDeptId(null);
       setReassignAssignee(null);
       setRefreshTick((t) => t + 1);
@@ -362,9 +407,11 @@ export default function CaseDetailPage() {
 
   const activeAttachments = uploadedAttachments ?? caseRow.attachments ?? [];
   const hasResolutionEvidence = activeAttachments.length > 0;
+  const canResolve = canManage && hasResolutionEvidence && !activeTasks.length && !evidenceUploading && !saving;
 
   const handleResolve = async (e: FormEvent) => {
     e.preventDefault();
+    if (activeTasks.length) return;
     if (!hasResolutionEvidence) {
       setActionBanner({
         type: 'error',
@@ -447,6 +494,20 @@ export default function CaseDetailPage() {
             )}
           </AnimatePresence>
 
+          {caseRow.escalation_hold && (
+            <div role="alert" className="rounded-xl border border-orange-300 bg-orange-50 p-4 text-sm text-orange-950">
+              <strong>{caseRow.escalation_hold === 'PRIORITY_REVIEW' ? 'High-priority dispute: admin approval required'
+                : caseRow.escalation_hold === 'NO_OWNER' ? 'Human intervention: no eligible officer'
+                : 'Human intervention required at senior level'}</strong>
+              <p>Review the grievance, evidence and <a href="#case-audit-timeline" className="underline">timeline</a> before authorizing further work. The new deadline starts on approval.</p>
+            </div>
+          )}
+          {caseRow.routing_locked && (
+            <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
+              <strong>Routing loop blocked: {caseRow.previous_department_id} ↔ {caseRow.department_id}</strong>
+              <p>After two round trips, department access was suspended. Assign a responsible department below to release the case.</p>
+            </div>
+          )}
           {/* Sensitive Policy Guard Banner */}
           {isProtected && (
             <div
@@ -538,12 +599,15 @@ export default function CaseDetailPage() {
 
               {/* Right side: Decluttered SLA progress + concise risk pill */}
               <div className="w-full lg:w-72 shrink-0 lg:border-l lg:border-slate-100 lg:pl-5 space-y-2.5">
-                <SlaProgress
+                {caseRow.escalation_hold ? <p className="text-sm font-semibold text-orange-800">Awaiting review · SLA paused</p> : <SlaProgress
                   slaHours={caseRow.sla_days * 24}
-                  createdIso={caseRow.submission_date}
+                  createdIso={caseRow.sla_started_at ?? caseRow.submission_date}
                   status={caseRow.status}
-                />
-                {caseRow.sla_risk && caseRow.sla_risk.band !== 'NONE' && (
+                />}
+                {!!caseRow.sla_cycle && !caseRow.escalation_hold && caseRow.due_at && (
+                  <p className="text-xs font-semibold text-[#0B2545]">Escalation: {escalationTarget} · Due {new Date(caseRow.due_at).toLocaleString('en-IN')}</p>
+                )}
+                {!caseRow.escalation_hold && caseRow.sla_risk && caseRow.sla_risk.band !== 'NONE' && (
                   <div className="space-y-1.5">
                     <div
                       className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
@@ -664,8 +728,8 @@ export default function CaseDetailPage() {
               </div>
               <button
                 type="button"
-                onClick={handleApprove}
-                disabled={isTerminalStatus || isRoutingApproved}
+                onClick={() => saveAction(handleApprove)}
+                disabled={!canManage || isRoutingApproved || saving}
                 className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 rounded-xl text-sm font-semibold transition-colors ${
                   isRoutingApproved
                     ? 'bg-emerald-50 border border-emerald-200 text-emerald-800 cursor-not-allowed'
@@ -685,6 +749,45 @@ export default function CaseDetailPage() {
               aria-labelledby="officer-actions-heading"
               className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-4"
             >
+              {caseRow.escalation_hold ? (
+                <form className="space-y-3" onSubmit={e => {
+                  e.preventDefault();
+                  void saveAction(async () => {
+                    const updated = await approveEscalation(caseRow, reviewNote.trim());
+                    if (!updated) return;
+                    setReviewNote('');
+                    setRefreshTick(t => t + 1);
+                    setActionBanner({ type: 'success', text: 'Review approved. Assigned to ' + updated.assigned_officer + '.' });
+                  });
+                }}>
+                  <h2 id="officer-actions-heading" className="text-base font-extrabold text-[#0B2545]">Escalation review</h2>
+                  {caseRow.resolution_text && <p className="text-sm"><strong>Previous resolution:</strong> {caseRow.resolution_text}</p>}
+                  {caseRow.closure_feedback?.resolved === false && <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-950"><strong>Citizen dispute:</strong> {caseRow.closure_feedback.comment}</p>}
+                  <label className="block text-sm font-semibold">Review decision and instructions
+                    <textarea required maxLength={5000} rows={3} value={reviewNote} onChange={e => setReviewNote(e.target.value)}
+                      className="mt-2 block w-full rounded-xl border border-slate-300 p-3 font-normal" />
+                  </label>
+                  <button disabled={saving || !reviewNote.trim()} className="min-h-11 rounded-xl bg-[#0B2545] px-5 text-sm font-bold text-white disabled:opacity-50">
+                    Approve and assign to {escalationTarget}
+                  </button>
+                </form>
+              ) : myTask ? (
+                <form className="space-y-3" onSubmit={e => {
+                  e.preventDefault();
+                  void saveAction(() => updateParallelTask(caseRow.grievance_id, {
+                    action: 'COMPLETE_PARALLEL', branchId: myTask.id, note: extraDeptNote.trim(),
+                  }));
+                }}>
+                  <h2 id="officer-actions-heading" className="text-base font-extrabold text-[#0B2545]">Your department’s parallel task</h2>
+                  <p className="text-sm text-slate-600">Primary responsibility remains with {dept?.department_name}. Complete only your part of the work.</p>
+                  <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900 [overflow-wrap:anywhere]">{myTask.note || 'Assist the primary department.'}</p>
+                  <label className="block text-xs font-bold text-slate-700">Work completed
+                    <textarea required maxLength={2000} rows={3} value={extraDeptNote} onChange={e => setExtraDeptNote(e.target.value)}
+                      className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm font-normal" />
+                  </label>
+                  <button disabled={saving || !extraDeptNote.trim()} className="min-h-11 rounded-xl bg-[#0B2545] px-5 text-sm font-semibold text-white disabled:opacity-50">Complete parallel task</button>
+                </form>
+              ) : <>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div className="flex items-start gap-2.5 min-w-0">
                   <span className="size-8 rounded-lg bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">
@@ -705,6 +808,7 @@ export default function CaseDetailPage() {
                   <button
                     type="button"
                     aria-haspopup="listbox"
+                    disabled={caseRow.routing_locked || saving}
                     aria-expanded={actionMenuOpen}
                     onClick={() => setActionMenuOpen((prev) => !prev)}
                     className={`w-full min-h-[44px] px-3.5 rounded-xl border text-left text-sm font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
@@ -740,7 +844,7 @@ export default function CaseDetailPage() {
                         style={{ transformOrigin: 'top' }}
                         className="absolute left-0 right-0 mt-1.5 w-full z-30 rounded-2xl border border-slate-200 bg-white shadow-xl overflow-hidden p-1.5 space-y-0.5"
                       >
-                        {actionOptions.map((opt) => {
+                        {actionOptions.filter(opt => !isReviewerDesk() || !['reassign', 'assign_more'].includes(opt.value)).map((opt) => {
                           const OptIcon = opt.icon;
                           const isSelected = opt.value === selectedAction;
                           return (
@@ -798,21 +902,21 @@ export default function CaseDetailPage() {
                       animate={{ opacity: 1, y: 0 }}
                       exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
                       transition={{ duration: 0.18, ease: CIVIC_EASE }}
-                      onSubmit={(e) => {
+                      onSubmit={async (e) => {
                         e.preventDefault();
-                        if (!infoRequestText.trim()) {
-                          setActionBanner({
-                            type: 'error',
-                            text: 'Please describe the details needed from the complainant.',
-                          });
-                          return;
+                        if (sendingInfo || !infoRequestText.trim() || isTerminalStatus) return;
+                        setSendingInfo(true);
+                        try {
+                          const saved = await sendCaseInfo(caseRow, infoRequestText);
+                          if (!saved) return;
+                          setInfoRequestText('');
+                          setRefreshTick(t => t + 1);
+                          setActionBanner({ type: 'success', text: 'Information request sent to the complainant.' });
+                        } catch {
+                          setActionBanner({ type: 'error', text: 'Request not saved. Please try again.' });
+                        } finally {
+                          setSendingInfo(false);
                         }
-                        addInfoRequest(caseRow.grievance_id, infoRequestText, actorId);
-                        setInfoRequestText('');
-                        setActionBanner({
-                          type: 'success',
-                          text: `Info request recorded on ${caseRow.grievance_id}.`,
-                        });
                       }}
                       className="space-y-3"
                     >
@@ -822,41 +926,24 @@ export default function CaseDetailPage() {
                         </label>
                         <textarea
                           id="request-info-msg"
+                          maxLength={5000}
+                          disabled={sendingInfo || isTerminalStatus}
                           rows={3}
                           value={infoRequestText}
                           onChange={(e) => setInfoRequestText(e.target.value)}
-                          placeholder="Ask for a clearer photo, landmark, or bill reference..."
+                          placeholder="Ask for a nearby landmark, date, or bill reference..."
                           className="w-full p-3 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0B2545]"
                         />
                       </div>
                       <button
                         type="submit"
-                        disabled={!infoRequestText.trim()}
+                        disabled={sendingInfo || isTerminalStatus || !infoRequestText.trim()}
                         className="min-h-[44px] px-5 rounded-xl bg-[#0B2545] hover:bg-[#C2410C] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer"
                       >
-                        Send Info Request
+                        {sendingInfo ? 'Sending…' : 'Send Info Request'}
                       </button>
 
-                      {infoRequests.length > 0 && (
-                        <div className="pt-3 border-t border-slate-100 space-y-2">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            Previous Info Requests ({infoRequests.length})
-                          </p>
-                          <ul className="space-y-2">
-                            {infoRequests.map((req) => (
-                              <li
-                                key={req.id}
-                                className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
-                              >
-                                <p className="text-slate-800">{req.message}</p>
-                                <p className="text-[11px] text-slate-500 font-mono mt-1">
-                                  {req.requestedBy} • {req.requestedAt.slice(0, 16).replace('T', ' ')}
-                                </p>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                      <InfoRequests row={caseRow} />
                     </motion.form>
                   )}
 
@@ -867,7 +954,7 @@ export default function CaseDetailPage() {
                       animate={{ opacity: 1, y: 0 }}
                       exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
                       transition={{ duration: 0.18, ease: CIVIC_EASE }}
-                      onSubmit={handleOverride}
+                      onSubmit={e => { e.preventDefault(); void saveAction(() => handleOverride(e)); }}
                       className="space-y-3"
                     >
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -925,6 +1012,8 @@ export default function CaseDetailPage() {
                         </label>
                         <textarea
                           id="override-reason"
+                          required
+                          maxLength={5000}
                           rows={2}
                           value={overrideReason}
                           onChange={(e) => setOverrideReason(e.target.value)}
@@ -935,7 +1024,8 @@ export default function CaseDetailPage() {
 
                       <button
                         type="submit"
-                        className="min-h-[44px] px-5 rounded-xl border border-[#C2410C] text-[#C2410C] hover:bg-orange-50 text-sm font-semibold transition-colors cursor-pointer"
+                        disabled={!canManage || saving || !overrideReason.trim()}
+                        className="min-h-[44px] px-5 rounded-xl border border-[#C2410C] text-[#C2410C] hover:bg-orange-50 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
                       >
                         Save Category Override
                       </button>
@@ -949,7 +1039,7 @@ export default function CaseDetailPage() {
                       animate={{ opacity: 1, y: 0 }}
                       exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
                       transition={{ duration: 0.18, ease: CIVIC_EASE }}
-                      onSubmit={handleReassign}
+                      onSubmit={e => { e.preventDefault(); void saveAction(() => handleReassign(e)); }}
                       className="space-y-3"
                     >
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -960,11 +1050,11 @@ export default function CaseDetailPage() {
                           <select
                             id="reassign-dept"
                             value={effectiveReassignDeptId}
-                            onChange={(e) => setReassignDeptId(e.target.value)}
+                            onChange={(e) => { setReassignDeptId(e.target.value); setReassignAssignee(''); }}
                             className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900"
                           >
                             {departments.map((d) => (
-                              <option key={d.department_id} value={d.department_id}>
+                              <option key={d.department_id} value={d.department_id} disabled={activeTasks.some(b => b.departmentId === d.department_id)}>
                                 {d.department_id} — {d.department_name}
                               </option>
                             ))}
@@ -973,24 +1063,29 @@ export default function CaseDetailPage() {
 
                         <div>
                           <label htmlFor="reassign-officer" className="block text-xs font-bold text-slate-700 mb-1">
-                            Assignee Role / Officer (Optional)
+                            Assignee {caseRow.sla_cycle ? '(Required)' : '(Optional)'}
                           </label>
-                          <input
+                          <select
                             id="reassign-officer"
-                            type="text"
                             value={effectiveReassignAssignee}
                             onChange={(e) => setReassignAssignee(e.target.value)}
-                            placeholder="Junior Engineer (Water Supply)"
                             className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-500"
-                          />
+                          >
+                            <option value="">{caseRow.sla_cycle ? 'Select an eligible officer' : 'Department duty desk'}</option>
+                            {officers.map(o => <option key={o.id} value={o.id}>{o.id} — {o.displayName}</option>)}
+                          </select>
                         </div>
                       </div>
 
+                      {rerouteCount === 3 && caseRow.previous_department_id === effectiveReassignDeptId && (
+                        <p role="alert" className="text-sm font-semibold text-red-800">This transfer completes a second round trip. Department access will be suspended for admin review.</p>
+                      )}
                       <button
                         type="submit"
-                        className="min-h-[44px] px-5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-sm font-semibold transition-colors cursor-pointer"
+                        disabled={saving || isTerminalStatus || (!!caseRow.sla_cycle && !effectiveReassignAssignee)}
+                        className="min-h-[44px] px-5 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
                       >
-                        Reassign Department
+                        {caseRow.routing_locked ? 'Release and assign department' : 'Reassign Department'}
                       </button>
                     </motion.form>
                   )}
@@ -1012,18 +1107,19 @@ export default function CaseDetailPage() {
                           });
                           return;
                         }
-                        addParallelBranch(
-                          caseRow.grievance_id,
-                          targetDept.department_id,
-                          targetDept.department_name,
-                          extraDeptNote,
-                          actorId,
-                        );
-                        setExtraDeptId('');
-                        setExtraDeptNote('');
-                        setActionBanner({
-                          type: 'success',
-                          text: `Assigned parallel branch to ${targetDept.department_name}. Branch timeline updated.`,
+                        void saveAction(async () => {
+                          if (ENABLE_BACKEND_API) {
+                            const saved = await updateParallelTask(caseRow.grievance_id, {
+                              action: 'ASSIGN_PARALLEL', department_id: extraDeptId, note: extraDeptNote.trim(),
+                            });
+                            if (!saved) return;
+                            setRefreshTick(t => t + 1);
+                          } else {
+                            addParallelBranch(caseRow.grievance_id, extraDeptId, targetDept.department_name, extraDeptNote, actorId);
+                          }
+                          setExtraDeptId('');
+                          setExtraDeptNote('');
+                          setActionBanner({ type: 'success', text: 'Parallel task assigned to ' + targetDept.department_name + '.' });
                         });
                       }}
                       className="space-y-4"
@@ -1062,6 +1158,7 @@ export default function CaseDetailPage() {
                           </label>
                           <input
                             id="parallel-dept-note"
+                            maxLength={2000}
                             type="text"
                             value={extraDeptNote}
                             onChange={(e) => setExtraDeptNote(e.target.value)}
@@ -1073,7 +1170,7 @@ export default function CaseDetailPage() {
 
                       <button
                         type="submit"
-                        disabled={!extraDeptId}
+                        disabled={!extraDeptId || !canManage || saving}
                         className="min-h-[44px] px-5 rounded-xl bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer"
                       >
                         Create Parallel Branch
@@ -1088,7 +1185,7 @@ export default function CaseDetailPage() {
                       animate={{ opacity: 1, y: 0 }}
                       exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
                       transition={{ duration: 0.18, ease: CIVIC_EASE }}
-                      onSubmit={handleResolve}
+                      onSubmit={e => { e.preventDefault(); void saveAction(() => handleResolve(e)); }}
                       className="space-y-4"
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -1213,6 +1310,9 @@ export default function CaseDetailPage() {
                         </div>
                       )}
 
+                      {activeTasks.length > 0 && (
+                        <p className="text-xs font-semibold text-orange-800">Complete all parallel tasks before resolving this grievance.</p>
+                      )}
                       {!hasResolutionEvidence && !isTerminalStatus && (
                         <p
                           role="status"
@@ -1234,16 +1334,16 @@ export default function CaseDetailPage() {
                         </button>
                         <motion.button
                           type="submit"
-                          disabled={isTerminalStatus || !hasResolutionEvidence}
+                          disabled={!canResolve}
                           initial={false}
                           animate={{
                             backgroundColor:
-                              hasResolutionEvidence && !isTerminalStatus ? '#047857' : '#CBD5E1',
+                              canResolve ? '#047857' : '#CBD5E1',
                             color:
-                              hasResolutionEvidence && !isTerminalStatus ? '#FFFFFF' : '#475569',
+                              canResolve ? '#FFFFFF' : '#475569',
                           }}
                           whileHover={
-                            hasResolutionEvidence && !isTerminalStatus
+                            canResolve
                               ? { backgroundColor: '#065F46' }
                               : undefined
                           }
@@ -1253,7 +1353,7 @@ export default function CaseDetailPage() {
                               : { duration: 0.35, ease: CIVIC_EASE }
                           }
                           className={`min-h-[44px] px-5 rounded-xl text-sm font-semibold inline-flex items-center gap-2 ${
-                            hasResolutionEvidence && !isTerminalStatus
+                            canResolve
                               ? 'cursor-pointer shadow-xs'
                               : 'cursor-not-allowed'
                           }`}
@@ -1265,18 +1365,28 @@ export default function CaseDetailPage() {
                     </motion.form>
                   )}
                 </AnimatePresence>
+                </>}
 
                 {parallelBranches.length > 0 && (
                   <div className="pt-2">
                     <ParallelBranchTimeline
                       primaryDepartment={dept?.department_name ?? caseRow.department_id}
                       branches={parallelBranches}
-                      editable
+                      editable={canManage && !saving}
                       onToggleMerged={(branchId) => {
-                        toggleParallelBranchMerged(caseRow.grievance_id, branchId);
+                        if (!ENABLE_BACKEND_API) return void toggleParallelBranchMerged(caseRow.grievance_id, branchId);
+                        const merged = parallelBranches.find(b => b.id === branchId)?.status === 'merged';
+                        void saveAction(async () => {
+                          if (await updateParallelTask(caseRow.grievance_id, {
+                            action: merged ? 'REOPEN_PARALLEL' : 'COMPLETE_PARALLEL', branchId,
+                          })) setRefreshTick(t => t + 1);
+                        });
                       }}
                       onRemove={(branchId) => {
-                        removeParallelBranch(caseRow.grievance_id, branchId);
+                        if (!ENABLE_BACKEND_API) return void removeParallelBranch(caseRow.grievance_id, branchId);
+                        void saveAction(async () => {
+                          if (await updateParallelTask(caseRow.grievance_id, { action: 'REMOVE_PARALLEL', branchId })) setRefreshTick(t => t + 1);
+                        });
                       }}
                     />
                   </div>
@@ -1494,7 +1604,7 @@ export default function CaseDetailPage() {
                 </section>
               )}
 
-              {ENABLE_BACKEND_API && <CaseMemory key={caseRow.grievance_id + caseRow.category_id} id={caseRow.grievance_id} />}
+              {ENABLE_BACKEND_API && !caseRow.parallel_only && <CaseMemory key={caseRow.grievance_id + caseRow.category_id} id={caseRow.grievance_id} />}
               {/* Similar Historical Cases */}
               {explainability && explainability.similar_cases.length > 0 && (
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
@@ -1534,16 +1644,22 @@ export default function CaseDetailPage() {
                     <h2 className="text-base font-extrabold text-[#0B2545]">Case Audit &amp; Activity Timeline</h2>
                   </div>
                   <ol className="space-y-3">
+                    <li className="rounded-xl bg-[#0B2545] p-3 text-xs font-semibold text-white">
+                      {caseRow.grievance_id} · Filed {caseRow.submitted_at ? new Date(caseRow.submitted_at).toLocaleString('en-IN') : caseRow.submission_date}
+                    </li>
                     {caseRow.timeline_events.map((ev) => (
                       <li
                         key={ev.id}
-                        className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-1"
+                        className={`rounded-xl border p-3 space-y-1 ${ev.trigger ? 'border-orange-200 bg-orange-50' : 'border-slate-200 bg-slate-50/60'}`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-bold text-[#0B2545]">{ev.title}</span>
-                          <span className="text-xs font-mono text-slate-600">{ev.timestamp}</span>
+                          <span className="text-xs text-slate-600">{ev.timestamp.includes('T') && !isNaN(Date.parse(ev.timestamp)) ? new Date(ev.timestamp).toLocaleString('en-IN') : ev.timestamp}</span>
                         </div>
-                        <p className="text-xs text-slate-700">{ev.detail}</p>
+                        {ev.trigger && <p className="text-xs font-bold text-orange-900">
+                          {ev.previous_owner ?? (ev.trigger === 'approval' ? 'Review desk' : 'Duty desk')} → {ev.next_owner ?? 'Review desk'}
+                        </p>}
+                        <p className="text-xs text-slate-700 [overflow-wrap:anywhere]">{ev.detail}</p>
                         <p className="text-xs font-medium text-slate-600">Actor: {ev.actor}</p>
                       </li>
                     ))}

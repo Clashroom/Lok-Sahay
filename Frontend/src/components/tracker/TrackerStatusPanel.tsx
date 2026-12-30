@@ -76,7 +76,7 @@ export default function TrackerStatusPanel({
   const [reopenMode, setReopenMode] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
 
-  const canModifyClosure = owner && activeRecord?.status === 'Resolved';
+  const canModifyClosure = owner && (activeRecord?.status === 'Resolved' || activeRecord?.status === 'Closed');
 
   const handleConfirmReopen = () => {
     onReopenTicket(reopenReason);
@@ -262,7 +262,7 @@ export default function TrackerStatusPanel({
                   {extra.statsRemainingLabel}
                 </dt>
                 <dd className="text-xs sm:text-[13px] font-mono font-bold tabular-nums text-slate-900 break-words">
-                  {formatRemainingText(activeRecord.status, metrics.daysRemaining, extra)}
+                  {activeRecord.escalation_hold ? '—' : formatRemainingText(activeRecord.status, metrics.daysRemaining, extra)}
                 </dd>
               </div>
 
@@ -301,14 +301,14 @@ export default function TrackerStatusPanel({
             <div className="space-y-2">
               {canModifyClosure && !reopenMode && (
                 <>
-                  <button
+                  {activeRecord.status === 'Resolved' && <button
                     type="button"
                     onClick={onConfirmClosure}
                     className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] text-white text-xs font-bold transition-[background-color,transform] duration-200 cursor-pointer"
                   >
                     <CheckCircleGovIcon className="w-4 h-4 shrink-0" />
                     <span>{extra.confirmResolvedBtn}</span>
-                  </button>
+                  </button>}
 
                   <button
                     type="button"
@@ -338,7 +338,8 @@ export default function TrackerStatusPanel({
                     <button
                       type="button"
                       onClick={handleConfirmReopen}
-                      className="flex-1 min-h-[44px] px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                      disabled={!reopenReason.trim()}
+                      className="flex-1 min-h-[44px] px-2.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer"
                     >
                       {extra.submitReopenBtn}
                     </button>
@@ -356,9 +357,9 @@ export default function TrackerStatusPanel({
                 </div>
               )}
 
-              {!canModifyClosure && (
+              {!canModifyClosure && activeRecord.status !== 'Reopened' && (
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  {!owner && activeRecord.status === 'Resolved' ? 'Sign in with the filing account to confirm or reopen this ticket.' : extra.reopenEligibilityHint}
+                  {!owner && (activeRecord.status === 'Resolved' || activeRecord.status === 'Closed') ? 'Sign in with the filing account to confirm or reopen this ticket.' : extra.reopenEligibilityHint}
                 </p>
               )}
 

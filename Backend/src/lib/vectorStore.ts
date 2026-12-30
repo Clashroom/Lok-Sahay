@@ -205,11 +205,11 @@ export function historicalContentRevision(
 export function isGrievanceEligibleForIndex(
   row: Pick<
     Grievance,
-    'categoryId' | 'descriptionMasked' | 'sensitive' | 'identityHiding' | 'protectedFiling' | 'workflow'
+    'categoryId' | 'descriptionMasked' | 'sensitive' | 'identityHiding' | 'protectedFiling' | 'workflow' | 'routingLocked' | 'escalationHold'
   >,
   protectedIds: Set<string>,
 ): boolean {
-  if (row.protectedFiling || row.sensitive || row.identityHiding) return false;
+  if (row.escalationHold || row.routingLocked || row.protectedFiling || row.sensitive || row.identityHiding) return false;
   if (protectedIds.has(row.categoryId)) return false;
   const wf = (row.workflow ?? {}) as Record<string, unknown>;
   if (wf.manualOnly === true || wf.safetyFlagged === true || wf.retrievalEligible === false) return false;

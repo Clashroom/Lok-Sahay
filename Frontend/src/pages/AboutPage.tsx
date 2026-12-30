@@ -58,7 +58,7 @@ const ABOUT_COPY = {
         step: '04',
         title: 'Citizen Closure Confirmation Gate',
         description:
-          'Tickets marked Resolved wait for the citizen to confirm closure or reopen with Executive Engineer escalation.',
+          'Tickets marked Resolved wait for the citizen to confirm closure or reopen with further review.',
         icon: CheckBadgeIcon,
       },
     ],

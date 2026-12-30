@@ -21,6 +21,9 @@ import {
 } from 'lucide-react';
 import CitizenLayout, { type CitizenSection } from '../components/layout/CitizenLayout';
 import RequireRole from '../components/shared/RequireRole';
+import InfoRequests from '../components/shared/InfoRequests';
+import { needsInfo, subscribeCaseExtras } from '../services/caseWorkflowExtras';
+import { notificationText } from '../components/common/notificationText';
 import StatusBadge from '../components/shared/StatusBadge';
 import { CITIZEN_DASHBOARD_STRINGS } from '../components/citizen/citizenI18n';
 import {
@@ -29,7 +32,7 @@ import {
   TRACKER_STRINGS,
 } from '../components/tracker/trackerI18n';
 import { useApp, type Language } from '../context/AppContext';
-import { API_BASE_URL, ENABLE_BACKEND_API } from '../config/siteConfig';
+import { ENABLE_BACKEND_API } from '../config/siteConfig';
 import { LANDING_ROUTES } from '../config/landingConfig';
 import { CIVIC_EASE, CIVIC_SPRING } from '../lib/motion';
 import {
@@ -41,9 +44,8 @@ import {
 import {
   getCaseById,
   getCategoryById,
-  getDemoScenarioIds,
+  getCitizenCases,
   getDepartmentById,
-  getHistoryCases,
   submitCitizenClosure,
   submitCitizenFeedback,
 } from '../services/dataRepo';
@@ -112,10 +114,10 @@ const SECTION_COPY: Record<
     signOutBtn: 'Sign Out',
     needsActionTitle: 'Needs Action',
     needsActionSubtitle:
-      'Resolved grievances awaiting your closure confirmation or reopen feedback.',
+      'Reply to an officer’s request or review a proposed resolution.',
     needsActionEmptyTitle: 'Nothing awaits your action',
     needsActionEmptyDesc:
-      'All resolved grievances have already been confirmed. Check My Grievances for active cases.',
+      'No information requests or resolutions are waiting for your response.',
     viewAllBtn: 'View My Grievances',
     draftsTitle: 'Saved Drafts',
     draftsSubtitle: 'Resume a masked grievance draft saved under your account.',
@@ -137,10 +139,10 @@ const SECTION_COPY: Record<
     citizenRoleValue: 'नागरिक',
     signOutBtn: 'साइन आउट',
     needsActionTitle: 'कार्रवाई अपेक्षित',
-    needsActionSubtitle: 'निवारित शिकायतें जो आपकी पुष्टि या पुनः खोलने की प्रतीक्षा में हैं।',
+    needsActionSubtitle: 'अधिकारी के अनुरोध का उत्तर दें या प्रस्तावित समाधान की समीक्षा करें।',
     needsActionEmptyTitle: 'कोई कार्रवाई लंबित नहीं है',
     needsActionEmptyDesc:
-      'सभी निवारित शिकायतों की पुष्टि हो चुकी है। सक्रिय मामले देखने के लिए मेरी शिकायतें खोलें।',
+      'जानकारी या समाधान के लिए कोई उत्तर लंबित नहीं है।',
     viewAllBtn: 'मेरी शिकायतें देखें',
     draftsTitle: 'सहेजे गए ड्राफ्ट',
     draftsSubtitle: 'अपने खाते में सहेजे गए मास्क्ड शिकायत ड्राफ्ट को यहीं से आगे बढ़ाएँ।',
@@ -161,10 +163,10 @@ const SECTION_COPY: Record<
     citizenRoleValue: 'नागरिक',
     signOutBtn: 'साइन आउट',
     needsActionTitle: 'कारवाई अपेक्षित',
-    needsActionSubtitle: 'निकाली निघालेल्या तक्रारी ज्या तुमच्या खात्रीची वाट पाहत आहेत.',
+    needsActionSubtitle: 'अधिकाऱ्यांच्या विनंतीला उत्तर द्या किंवा सुचवलेले निराकरण तपासा.',
     needsActionEmptyTitle: 'सध्या कोणतीही कारवाई प्रलंबित नाही',
     needsActionEmptyDesc:
-      'सर्व निकाली तक्रारींची पुष्टी पूर्ण झाली आहे. सक्रिय तक्रारी पाहण्यासाठी माझ्या तक्रारी उघडा.',
+      'माहितीच्या विनंत्या किंवा निराकरणासाठी कोणतेही उत्तर प्रलंबित नाही.',
     viewAllBtn: 'माझ्या तक्रारी पहा',
     draftsTitle: 'जतन केलेले मसुदे',
     draftsSubtitle: 'तुमच्या खात्यात जतन केलेला मास्क्ड तक्रार मसुदा पुन्हा उघडा.',
@@ -176,6 +178,10 @@ const SECTION_COPY: Record<
     langTag: { en: 'EN', hi: 'हिन्दी', mr: 'मराठी' },
   },
 };
+
+function requiresCitizenAction(row: HistoryCaseRow) {
+  return row.status === 'Resolved' || needsInfo(row);
+}
 
 function getStageIndex(status: CaseStatus): number {
   if (status === 'Submitted' || status === 'Received') return 0;
@@ -219,9 +225,6 @@ export default function CitizenDashboardPage() {
   const [reopenReason, setReopenReason] = useState('');
   const [ratingScore, setRatingScore] = useState<number>(8);
   const [ratingSavedId, setRatingSavedId] = useState<string | null>(null);
-  const [backendCases, setBackendCases] = useState<HistoryCaseRow[]>([]);
-  const [backendSyncStatus, setBackendSyncStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
-  const [backendSyncRetry, setBackendSyncRetry] = useState(0);
   const [savedDrafts, setSavedDrafts] = useState<SavedIntakeDraft[]>(() => {
     const initial = getSession();
     return initial?.user_id ? listSavedUserDrafts(initial.user_id) : [];
@@ -231,6 +234,7 @@ export default function CitizenDashboardPage() {
   const selectCaseWithScroll = (grievanceId: string | null) => {
     setSelectedId(grievanceId);
     setReopenOpen(false);
+    setReopenReason('');
     if (grievanceId && typeof window !== 'undefined' && window.innerWidth < 1024) {
       window.requestAnimationFrame(() => {
         inspectorRef.current?.scrollIntoView({
@@ -255,100 +259,21 @@ export default function CitizenDashboardPage() {
   );
 
   useEffect(() => {
-    if (!ENABLE_BACKEND_API || !session || session.role !== 'citizen') {
-      setBackendCases([]);
-      setBackendSyncStatus('idle');
-      return;
-    }
-    let cancelled = false;
-    setBackendSyncStatus('loading');
-    setBackendCases([]);
-    void fetch(`${API_BASE_URL}/citizen/grievances`, { credentials: 'same-origin' })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<{ data?: { grievances?: HistoryCaseRow[] } }>;
-      })
-      .then((payload) => {
-        if (!cancelled) {
-          setBackendCases(payload?.data?.grievances ?? []);
-          setBackendSyncStatus('success');
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setBackendCases([]);
-          setBackendSyncStatus('error');
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [session, backendSyncRetry]);
+    if (!ENABLE_BACKEND_API) return subscribeCaseExtras(() => setStoreVersion(v => v + 1));
+  }, []);
 
   const workspaceCases = useMemo<HistoryCaseRow[]>(() => {
     void storeVersion;
-    const all = getHistoryCases();
-    const demoIds = getDemoScenarioIds();
-    const showcaseOrder = [demoIds.resolved, demoIds.routine, demoIds.sensitive];
-
-    const seen = new Set<string>();
-    const list: HistoryCaseRow[] = [];
-
-    // 1. Use server records as the source of truth for filed grievances.
-    for (const row of backendCases) {
-      const key = row.grievance_id.toUpperCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        list.push(row);
-      }
-    }
-
-    // 2. Include local submissions that have not synced to the backend.
-    for (const row of all) {
-      if (row.data_origin === 'CITIZEN_SESSION_SUBMISSION') {
-        const grievanceId = row.grievance_id ?? (row as { id?: string }).id;
-        if (!grievanceId) continue;
-        const key = String(grievanceId).toUpperCase();
-        if (!seen.has(key)) {
-          seen.add(key);
-          list.push({ ...row, grievance_id: String(grievanceId) });
-        }
-      }
-    }
-
-    // 3. Include a local ticket referenced in the current session.
-    const linkedIds = session?.ticket_ref ? [session.ticket_ref] : [];
-    for (const id of linkedIds) {
-      if (typeof id !== 'string' || !id.trim()) continue;
-      const key = id.toUpperCase();
-      if (seen.has(key)) continue;
-      const found = getCaseById(key);
-      if (found) {
-        seen.add(key);
-        list.push(found);
-      }
-    }
-
-    for (const id of showcaseOrder) {
-      const key = id.toUpperCase();
-      if (seen.has(key)) continue;
-      const found = getCaseById(key);
-      if (found) {
-        seen.add(key);
-        list.push(found);
-      }
-    }
-
-    return list;
-  }, [storeVersion, session, backendCases]);
+    return getCitizenCases(session?.ticket_ref);
+  }, [storeVersion, session]);
 
   const kpis = useMemo(() => {
     let active = 0;
     let needsAction = 0;
     let closed = 0;
     for (const row of workspaceCases) {
-      if (row.status === 'Resolved') needsAction += 1;
-      else if (CLOSED_STATUSES.has(row.status)) closed += 1;
+      if (requiresCitizenAction(row)) needsAction += 1;
+      if (CLOSED_STATUSES.has(row.status)) closed += 1;
       else if (ACTIVE_STATUSES.has(row.status)) active += 1;
     }
     return {
@@ -365,7 +290,7 @@ export default function CitizenDashboardPage() {
     const q = search.trim().toLowerCase();
     return workspaceCases.filter((row) => {
       if (effectiveTab === 'active' && !ACTIVE_STATUSES.has(row.status)) return false;
-      if (effectiveTab === 'needs_action' && row.status !== 'Resolved') return false;
+      if (effectiveTab === 'needs_action' && !requiresCitizenAction(row)) return false;
       if (effectiveTab === 'closed' && !CLOSED_STATUSES.has(row.status)) return false;
       if (!q) return true;
       const dept = getDepartmentById(row.department_id)?.department_name ?? '';
@@ -391,7 +316,7 @@ export default function CitizenDashboardPage() {
   }, [selectedId, workspaceCases, storeVersion]);
 
   const firstActionItem = useMemo(
-    () => workspaceCases.find((r) => r.status === 'Resolved') ?? null,
+    () => workspaceCases.find(requiresCitizenAction) ?? null,
     [workspaceCases],
   );
 
@@ -418,6 +343,7 @@ export default function CitizenDashboardPage() {
     if (row.status === 'Resolved' || row.status === 'Closed') {
       return { text: cs.completedLabel, toneClass: 'text-[#047857]' };
     }
+    if (row.escalation_hold) return { text: row.assigned_officer ?? 'Under review', toneClass: 'text-[#C2410C]' };
     const events = buildTrackerTimeline(row, row.department_id, row.assigned_officer ?? '', trackerExtra);
     const m = computeTrackerCaseMetrics(row, events);
     if (m.daysRemaining < 0) {
@@ -441,7 +367,7 @@ export default function CitizenDashboardPage() {
   };
 
   const handleReopenSubmit = async (id: string) => {
-    const updated = await submitCitizenClosure(id, false, reopenReason.trim());
+    const updated = await submitCitizenClosure(id, false, reopenReason.trim(), selectedCase?.sla_cycle);
     if (updated) {
       setStoreVersion((v) => v + 1);
       setReopenReason('');
@@ -643,38 +569,6 @@ export default function CitizenDashboardPage() {
           </div>
         </div>
 
-        {ENABLE_BACKEND_API && session?.role === 'citizen' && backendSyncStatus === 'loading' && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-600 flex items-center gap-2"
-          >
-            <span className="w-3 h-3 rounded-full border-2 border-[#0B2545] border-t-transparent animate-spin motion-reduce:animate-none shrink-0" />
-            <span>Syncing your latest grievances…</span>
-          </div>
-        )}
-
-        {ENABLE_BACKEND_API && session?.role === 'citizen' && backendSyncStatus === 'error' && (
-          <div
-            role="alert"
-            className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2"
-          >
-            <span className="font-medium">
-              Could not refresh grievances from the server. Showing available local records.
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setBackendSyncStatus('loading');
-                setBackendSyncRetry((n) => n + 1);
-              }}
-              className="min-h-[32px] px-3 py-1 rounded-lg bg-white border border-amber-300 hover:border-[#C2410C] text-[#0B2545] font-bold transition-colors cursor-pointer"
-            >
-              Retry
-            </button>
-          </div>
-        )}
-
         {/* List */}
         {filteredCases.length === 0 ? (
           <div className="p-8 text-center space-y-3">
@@ -751,6 +645,11 @@ export default function CitizenDashboardPage() {
                           label={getLocalizedStatus(row.status)}
                           size="sm"
                         />
+                        {needsInfo(row) && (
+                          <span className="rounded-md bg-orange-50 px-2 py-1 text-[11px] font-bold text-orange-800">
+                            {notificationText(language, 'REQUEST_INFO')}
+                          </span>
+                        )}
                         {isProtected && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800">
                             <Lock className="w-3 h-3" aria-hidden="true" />
@@ -943,6 +842,8 @@ export default function CitizenDashboardPage() {
                   </div>
                 </dl>
 
+                <InfoRequests row={selectedCase} onReply={() => setStoreVersion(v => v + 1)} />
+
                 {selectedCase.resolution_text && (
                   <div className="border-l-2 border-[#047857] pl-3 text-xs text-slate-700">
                     {selectedCase.resolution_text}
@@ -950,16 +851,16 @@ export default function CitizenDashboardPage() {
                 )}
 
                 <div className="border-t border-slate-200 pt-4 space-y-3">
-                  {selectedCase.status === 'Resolved' && !reopenOpen && (
+                  {(selectedCase.status === 'Resolved' || selectedCase.status === 'Closed') && !reopenOpen && (
                     <div className="space-y-2">
-                      <button
+                      {selectedCase.status === 'Resolved' && <button
                         type="button"
                         onClick={() => handleConfirmResolved(selectedCase.grievance_id)}
                         className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#047857] hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer"
                       >
                         <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                         <span>{cs.confirmResolvedBtn}</span>
-                      </button>
+                      </button>}
                       <button
                         type="button"
                         onClick={() => setReopenOpen(true)}
@@ -971,7 +872,7 @@ export default function CitizenDashboardPage() {
                     </div>
                   )}
 
-                  {selectedCase.status === 'Resolved' && reopenOpen && (
+                  {(selectedCase.status === 'Resolved' || selectedCase.status === 'Closed') && reopenOpen && (
                     <div className="space-y-2">
                       <textarea
                         rows={2}
@@ -1038,7 +939,7 @@ export default function CitizenDashboardPage() {
                     </div>
                   )}
 
-                  {selectedCase.status !== 'Resolved' && selectedCase.status !== 'Closed' && (
+                  {selectedCase.status !== 'Resolved' && selectedCase.status !== 'Closed' && selectedCase.status !== 'Reopened' && (
                     <p className="text-xs text-slate-500 leading-relaxed">{cs.reopenHint}</p>
                   )}
 

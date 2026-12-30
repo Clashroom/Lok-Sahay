@@ -12,9 +12,10 @@ export async function GET(request: NextRequest) {
     });
     const rows = await prisma.grievance.findMany({
       where: {
+        protectedFiling: false,
         OR: [
           ...(citizen ? [{ citizenId: citizen.id }] : []),
-          { phoneHash: user.phone_hash, protectedFiling: false },
+          { phoneHash: user.phone_hash },
         ],
       },
       orderBy: { submittedAt: 'desc' },

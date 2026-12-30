@@ -45,6 +45,9 @@ export interface DepartmentDirectoryRow {
 }
 
 export interface CaseTimelineEvent {
+  previous_owner?: string | null;
+  next_owner?: string | null;
+  trigger?: 'dispute' | 'deadline' | 'approval';
   id: string;
   timestamp: string;
   actor: string;
@@ -234,7 +237,29 @@ export interface IncidentAnalyticsResponse {
   };
 }
 
+export interface InfoRequestNote {
+  id: string;
+  requestedBy?: string;
+  message: string;
+  requestedAt: string;
+  replyId?: string;
+  reply?: string;
+  repliedAt?: string;
+}
+
 export interface HistoryCaseRow {
+  parallel_branches?: import('../services/caseWorkflowExtras').ParallelDepartmentBranch[];
+  parallel_only?: boolean;
+  escalation_level?: number;
+  submitted_at?: string;
+  escalation_hold?: 'PRIORITY_REVIEW' | 'SENIOR_REVIEW' | 'NO_OWNER' | null;
+  sla_cycle?: number;
+  sla_started_at?: string;
+  due_at?: string;
+  routing_locked?: boolean;
+  transfer_streak?: number;
+  previous_department_id?: string | null;
+  info_requests?: InfoRequestNote[];
   grievance_id: string;
   attachments?: { id: string; name: string }[];
   complaint_text: string;
@@ -353,6 +378,13 @@ export interface AuditLogEntry {
   actor_id: string;
   actor_role: UserRole | 'SYSTEM_DEMO';
   action:
+    | 'ROUTING_LOOP'
+    | 'ASSIGN_PARALLEL'
+    | 'COMPLETE_PARALLEL'
+    | 'REOPEN_PARALLEL'
+    | 'REMOVE_PARALLEL'
+    | 'REQUEST_INFO'
+    | 'CITIZEN_REPLY_INFO'
     | 'APPROVE_ROUTING'
     | 'OVERRIDE_CLASSIFICATION'
     | 'RESOLVE_CASE'

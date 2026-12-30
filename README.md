@@ -194,6 +194,8 @@ npm run dev
 - Local mode needs PostgreSQL and a non-placeholder JWT secret. Use fictional 12-digit Aadhaar test numbers only. Request an OTP at Login or Intake and read the six-digit code from the **backend development terminal** (`[LOCAL OTP]`). Codes expire after five minutes, five failed attempts, successful verification, or resend. No SMS or UIDAI verification occurs. The backend issues an HttpOnly JWT cookie. Protected submissions are not linked to a citizen account.
 - Local demo staff use password `demo` with `DEMO_AUTH_ENABLED=true`. On an existing **disposable demo database**, run `npm run db:seed-staff` from [Backend](./Backend) to add missing accounts without resetting passwords or reseeding cases. The full seed also creates synthetic grievances. Run `npm run test:portal` only with both dev servers and the test runner using the same isolated test database.
 
+  See [all demo staff logins and routing scenarios](./DEMO_STAFF.md) for all 20 departments. Parallel tasks grant temporary case access, not primary ownership. Two consecutive round trips between the same departments suspend staff access until the administrator reassigns the case.
+
   | Account | Connected case access |
   | --- | --- |
   | `OFF-NANDED-01` | Water Supply (D002), ordinary cases |
@@ -251,9 +253,17 @@ If you do not want to store the local Indic-Transcribe FP16 ONNX weights on disk
 
 After pulling this change, stop the backend, run `npx prisma migrate deploy` and `npm run db:generate` in `Backend`, then restart. The notification worker runs inside the long-lived Next.js Node server; no separate process is needed. It does not run when the backend is stopped or in frontend-only preview mode.
 
-The signed-in bell refreshes when opened, when the tab becomes visible and every 20 seconds while visible. It uses the selected portal language. Citizens see their own non-protected filings, officers see events for their department at the time of the event, and administrators see all events plus helpdesk requests and delivery status. Opening an item marks it read for that account only. Admins can filter failed deliveries and retry them from the bell.
+The signed-in bell refreshes when opened, when the tab becomes visible and every 20 seconds while visible. It uses the selected portal language. Citizens see their own non-protected filings, and staff see cases within their current access scope. Information requests notify the citizen; replies notify the authorized desk. Both sides can read the entire conversation on the case. Opening an item marks it read for that account only. Admins can also see helpdesk requests, filter failed deliveries and retry them from the bell.
 
-New filings, routing and classification updates, reassignments, resolutions, reopening, closure, feedback, incident changes and callback requests create entries transactionally. Every minute the worker checks unresolved cases at 50%, 80% and 100% of their service window. After downtime only the highest applicable stage is recorded, once per ticket and stage. Existing case history is not backfilled.
+New filings, routing and classification updates, reassignments, resolutions, reopening, closure, feedback, incident changes and callback requests create entries transactionally. Every minute the worker checks unresolved cases at 50%, 80% and 100% of their current service window. After downtime only the highest applicable stage is recorded, once per ticket, window and stage.
+
+### Reopening and escalation demo
+
+With the local database migrated, [demo staff](./DEMO_STAFF.md) seeded and both development servers running, run `npm run demo:escalation` from [Backend](./Backend). The demo uses temporary tickets and a simulated time passed only to the selected ticket's deadline check. It prints the original filing, resolution, citizen closure, dispute, both handoffs and the senior intervention flag, then removes the fixtures. It also checks concurrent retries and the high-priority review gate.
+
+- The filing citizen can dispute a resolved or closed grievance from the tracker or dashboard. The ID, submission time, evidence and timeline stay intact.
+- Each dispute or missed deadline advances the current owner one level (duty officer → supervisor → senior officer). Each assignment starts a new full category SLA. A senior-level dispute or breach requires human intervention; no further automatic reassignment occurs while held.
+- High and critical disputes go to the administrator first. Open the bell notification, inspect the reason and evidence, then enter the review decision and approve. The next officer receives a direct link only after approval. Protected filings stay exclusively on the restricted reviewer desk.
 
 ### Receiver setup
 

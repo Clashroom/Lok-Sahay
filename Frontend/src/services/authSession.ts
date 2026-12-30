@@ -1,4 +1,5 @@
 import { api } from './api';
+import demoDepartments from '../data/seed/departments.json';
 import type { UserRole, UserSession } from '../types/domain';
 import { ENABLE_BACKEND_API } from '../config/siteConfig';
 
@@ -43,6 +44,14 @@ export const CITIZEN_PREVIEW_ACCOUNTS: CitizenPreviewAccount[] = [
 ];
 
 export const LOCAL_PREVIEW_ACCOUNTS: PreviewAccount[] = [
+  ...demoDepartments.flatMap(({ department_id, department_name }) =>
+    [['OFF', 'Duty Officer'], ['SUP', 'Supervisor'], ['SR', 'Senior Officer']]
+      .filter(([prefix]) => prefix !== 'OFF' || department_id !== 'D002')
+      .map(([prefix, title]) => ({
+        id: prefix === 'OFF' && department_id === 'D001' ? 'OFF-ROADS-01' : `${prefix}-${department_id}-01`,
+        display_name: title + ' · ' + department_name,
+        role: 'officer' as const, department_id, passwordHint: 'demo',
+      }))),
   {
     id: 'OFF-NANDED-01',
     passwordHint: 'demo',

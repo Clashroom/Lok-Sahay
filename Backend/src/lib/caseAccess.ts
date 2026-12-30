@@ -10,7 +10,7 @@ export function restricted(row: Pick<Grievance, keyof typeof routineCases> & { c
 }
 
 // The reviewer desk is separate from both the ordinary department queue and admin audit.
-function reviewerIds() {
+export function reviewerIds() {
   const demo = process.env.NODE_ENV !== 'production' && process.env.DEMO_AUTH_ENABLED !== 'false';
   const ids = process.env.SENSITIVE_REVIEWER_IDS ?? (demo ? 'REV-NANDED-01' : '');
   return ids.split(',').map(id => id.trim()).filter(Boolean);
@@ -40,12 +40,22 @@ export async function staffCaseScope(db: Prisma.TransactionClient, user: AuthUse
     ...routineCases,
     categoryId: { notIn: protectedIds },
   };
+  const primary = {
+    ...routineOnly, routingLocked: false, escalationHold: null, departmentId: staff.departmentId,
+    OR: [{ slaCycle: 0 }, { assignee: user.id }],
+  };
   const where: Prisma.GrievanceWhereInput = reviewer
     ? { OR: [{ NOT: routineCases }, { categoryId: { in: protectedIds } }] }
     : user.role === 'admin'
       ? routineOnly
-      : { ...routineOnly, departmentId: staff.departmentId };
-  return { where, reviewer };
+      : primary;
+  // Collaborators may inspect the case, attach evidence and finish their own task.
+  // Ownership, incident operations and resolution still use the narrower primary scope.
+  const readWhere: Prisma.GrievanceWhereInput = reviewer || user.role === 'admin' ? where : {
+    ...routineOnly, routingLocked: false, escalationHold: null,
+    OR: [primary, { parallelDepartmentIds: { has: staff.departmentId } }],
+  };
+  return { where, readWhere, reviewer };
 }
 
 // Legacy groups can straddle queues. Use the same visible incident ID for display and stale-view checks.

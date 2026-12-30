@@ -24,6 +24,9 @@ import {
 } from '../services/dataRepo';
 import type { CaseStatus, HistoryCaseRow } from '../types/domain';
 import { SkeletonCard } from '../components/shared/Skeleton';
+import InfoRequests from '../components/shared/InfoRequests';
+import { notificationText } from '../components/common/notificationText';
+import { infoRequestsFor } from '../services/caseWorkflowExtras';
 import TrackerSidebar from '../components/tracker/TrackerSidebar';
 import TrackerStatusPanel from '../components/tracker/TrackerStatusPanel';
 import TrackerFeedbackCard from '../components/tracker/TrackerFeedbackCard';
@@ -198,7 +201,7 @@ function TrackerContent({
 
   const handleReopenTicket = async (reason: string) => {
     if (!activeRecord) return;
-    const updated = await submitCitizenClosure(activeRecord.grievance_id, false, reason);
+    const updated = await submitCitizenClosure(activeRecord.grievance_id, false, reason.trim(), activeRecord.sla_cycle);
     if (updated) {
       setStoreVersion((v) => v + 1);
     }
@@ -255,6 +258,10 @@ function TrackerContent({
     : [];
 
   const metrics = activeRecord ? computeTrackerCaseMetrics(activeRecord, timelineEvents) : null;
+  // Receipt-only filings have no account inbox. Keep the pending notice on the unlocked tracker.
+  const pendingRequest = activeRecord && (!ENABLE_BACKEND_API || ticket?.owner) &&
+    activeRecord.status !== 'Resolved' && activeRecord.status !== 'Closed'
+    ? infoRequestsFor(activeRecord).find(note => !note.replyId) : undefined;
 
   return (
     <main
@@ -262,6 +269,13 @@ function TrackerContent({
       className="w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-10 xl:px-12 py-5 sm:py-8 space-y-5 sm:space-y-6 flex-1"
     >
       {lookupError && <p role="alert">{lookupError}</p>}
+      {pendingRequest && (
+        <div role="status" className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm font-semibold text-orange-900">
+          <a href={'#info-' + pendingRequest.id} className="underline underline-offset-4">
+            {notificationText(language, 'REQUEST_INFO')} →
+          </a>
+        </div>
+      )}
       {/* Two-Column Skeleton Layout with smooth idle-to-selected morph */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start">
         {/* Left Column: Grievance Summary, Assigned Unit, Grievant Info */}
@@ -383,6 +397,12 @@ function TrackerContent({
                   transition={{ ...CIVIC_SPRING, delay: 0.06 }}
                   className="space-y-6"
                 >
+                  {(!ENABLE_BACKEND_API || ticket?.owner) && (
+                    <InfoRequests row={activeRecord} onReply={updated => {
+                      if (ENABLE_BACKEND_API) setTicket({ grievance: updated, owner: true });
+                      setStoreVersion(v => v + 1);
+                    }} />
+                  )}
                   {(!ENABLE_BACKEND_API || ticket?.owner) && <TrackerFeedbackCard
                     key={`${activeRecord.grievance_id}-${activeRecord.status}`}
                     record={activeRecord}

@@ -118,16 +118,17 @@ export default function AdminActionNeededPage() {
           protected: Boolean(row.identity_hiding),
         });
       }
-      if (row.status === 'Reopened') {
+      if (row.status === 'Reopened' || row.escalation_hold) {
         reopenedCount += 1;
         list.push({
           id: `reopen-${row.grievance_id}`,
           kind: 'reopened',
           title: row.grievance_id,
           subtitle: `${row.category} — ${row.subcategory}`,
-          meta: `${deptName} • Citizen requested follow-up`,
-          badgeLabel: 'Reopened Escalation',
-          badgeTone: 'amber',
+          meta: row.escalation_hold ? deptName + ' · ' + (row.escalation_hold === 'PRIORITY_REVIEW'
+            ? 'Review dispute before assignment' : 'Human intervention required') : deptName + ' · Citizen requested follow-up',
+          badgeLabel: row.escalation_hold ? 'Admin approval required' : 'Reopened Escalation',
+          badgeTone: row.escalation_hold ? 'red' : 'amber',
           href: `/officer/cases/${encodeURIComponent(row.grievance_id)}`,
           status: row.status,
           sensitive: Boolean(row.sensitive),
@@ -143,7 +144,7 @@ export default function AdminActionNeededPage() {
       );
       if (
         !isClosed &&
-        (deptMismatch || conflictAuditIds.has(row.grievance_id.toUpperCase()))
+        (row.routing_locked || deptMismatch || conflictAuditIds.has(row.grievance_id.toUpperCase()))
       ) {
         conflictCount += 1;
         const expectedDept = categoryRule?.responsible_department_id
@@ -155,11 +156,11 @@ export default function AdminActionNeededPage() {
           kind: 'conflict',
           title: row.grievance_id,
           subtitle: `${row.category} — ${row.subcategory}`,
-          meta: deptMismatch
+          meta: row.routing_locked ? `Routing suspended: ${row.previous_department_id} ↔ ${row.department_id}. Assign a responsible desk.` : deptMismatch
             ? `Assigned to ${deptName} (policy: ${expectedDept})`
             : `${deptName} • Reassigned / classification override`,
-          badgeLabel: 'Dept Conflict',
-          badgeTone: 'navy',
+          badgeLabel: row.routing_locked ? 'Routing loop · Admin required' : 'Dept Conflict',
+          badgeTone: row.routing_locked ? 'red' : 'navy',
           href: `/officer/cases/${encodeURIComponent(row.grievance_id)}`,
           status: row.status,
           sensitive: Boolean(row.sensitive),

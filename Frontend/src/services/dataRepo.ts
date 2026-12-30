@@ -1,4 +1,6 @@
 import { ENABLE_BACKEND_API } from '../config/siteConfig';
+import { notifyInfoSaved, savePreviewInfo } from './caseWorkflowExtras';
+import { LOCAL_PREVIEW_ACCOUNTS } from './authSession';
 import { api, ApiError } from './api';
 import aggregatesJson from '../data/seed/aggregates.json';
 import categoriesJson from '../data/seed/categories.json';
@@ -100,6 +102,7 @@ const DEPARTMENT_BY_ID = new Map<string, DepartmentDirectoryRow>(
 );
 
 interface Workspace {
+  officers?: { id: string; displayName: string; departmentId: string; staffLevel: number }[];
   reviewer?: boolean;
   duplicateWindowDays?: number;
   retrievalMode?: string;
@@ -111,6 +114,24 @@ interface Workspace {
 }
 
 let workspace: Workspace = { grievances: [] };
+
+export function getDepartmentOfficers(departmentId: string, minimumLevel = 0) {
+  if (ENABLE_BACKEND_API) return (workspace.officers ?? []).filter(officer => officer.departmentId === departmentId && officer.staffLevel >= minimumLevel);
+  return LOCAL_PREVIEW_ACCOUNTS.filter(a => a.department_id === departmentId && a.role === 'officer')
+    .map(a => ({ id: a.id, displayName: a.display_name }));
+}
+
+export function approveEscalation(row: HistoryCaseRow, note: string) {
+  return caseAction(row.grievance_id, 'APPROVE_ESCALATION', { note, cycle: row.sla_cycle });
+}
+
+export function updateParallelTask(id: string, input:
+  | { action: 'ASSIGN_PARALLEL'; department_id: string; note: string }
+  | { action: 'COMPLETE_PARALLEL' | 'REOPEN_PARALLEL' | 'REMOVE_PARALLEL'; branchId: string; note?: string }
+) {
+  const { action, ...fields } = input;
+  return caseAction(id, action, fields);
+}
 
 export function getWorkspaceRetrievalMeta(): { retrievalMode?: string; modelVersion?: string } {
   return {
@@ -147,11 +168,32 @@ export async function loadWorkspace(path: string, signal?: AbortSignal) {
   if (!signal?.aborted) workspace = data;
 }
 
+export async function refreshOfficerCase(id: string, signal: AbortSignal) {
+  const current = workspace;
+  const previous = getCaseById(id);
+  if (!previous) return false;
+  try {
+    const latest = await api<HistoryCaseRow>('officer/workspace?ticketId=' + encodeURIComponent(id));
+    // Never let an older response undo a local save or restore a previous session's data.
+    if (signal.aborted || workspace !== current || getCaseById(id) !== previous) return false;
+    workspace.grievances = workspace.grievances.map(row =>
+      row === previous ? { ...latest, sla_risk: previous.sla_risk } : row);
+    return true;
+  } catch (error) {
+    if (!signal.aborted && current === workspace && error instanceof ApiError && [403, 404].includes(error.status)) {
+      clearWorkspace();
+      window.location.replace('/officer');
+    }
+    return false;
+  }
+}
+
 async function caseAction(id: string, action: string, fields = {}) {
   const current = workspace;
   try {
     const incidentId = getCaseById(id)?.incident_id ?? null;
-    const { grievance, updated, removedId } = await api<{
+    const { grievance, updated, removedId, routingLocked } = await api<{
+      routingLocked?: boolean;
       grievance: HistoryCaseRow | null; updated: HistoryCaseRow[]; removedId?: string;
     }>(
       'grievances/action', { id, action, incidentId, ...fields }
@@ -160,7 +202,8 @@ async function caseAction(id: string, action: string, fields = {}) {
     if (removedId === id) {
       // A transfer or protected reclassification revoked access, including cached evidence and incidents.
       clearWorkspace();
-      window.location.replace('/officer');
+      const handoff = routingLocked ? 'loop' : action === 'COMPLETE_PARALLEL' ? 'completed' : 'transferred';
+      window.location.replace('/officer?handoff=' + handoff);
       return null;
     }
     const changes = new Map(updated.map(item => [item.grievance_id, item]));
@@ -935,6 +978,24 @@ export function getDemoScenarioIds(): DemoScenarioIds {
   return DEMO_SCENARIO_IDS;
 }
 
+// The preview dashboard and its inbox must agree on which demo tickets belong to the citizen.
+export function getCitizenCases(ticketRef?: string): HistoryCaseRow[] {
+  const all = getHistoryCases();
+  if (ENABLE_BACKEND_API) return all;
+  const demo = getDemoScenarioIds();
+  const cases = new Map<string, HistoryCaseRow>();
+  for (const row of all) {
+    if (row.data_origin === 'CITIZEN_SESSION_SUBMISSION') cases.set(row.grievance_id.toUpperCase(), row);
+  }
+  for (const id of [ticketRef, demo.resolved, demo.routine, demo.sensitive]) {
+    const key = id?.trim().toUpperCase();
+    if (!key || cases.has(key)) continue;
+    const row = all.find(item => item.grievance_id.toUpperCase() === key);
+    if (row) cases.set(key, row);
+  }
+  return [...cases.values()];
+}
+
 export function getTrackerDemoCaseById(id: string): HistoryCaseRow | null {
   const normalized = id.trim().toUpperCase();
   if (!normalized) return null;
@@ -1496,6 +1557,19 @@ function saveCasePatch(
   return { ...existing, ...patch };
 }
 
+export async function sendCaseInfo(row: HistoryCaseRow, text: string, requestId?: string) {
+  const message = text.trim();
+  if (!message || message.length > 5000 || row.status === 'Resolved' || row.status === 'Closed') return null;
+  if (ENABLE_BACKEND_API) {
+    const saved = requestId
+      ? await caseAction(row.grievance_id, 'CITIZEN_REPLY_INFO', { requestId, comment: message })
+      : await caseAction(row.grievance_id, 'REQUEST_INFO', { note: message });
+    if (saved) notifyInfoSaved(row.grievance_id);
+    return saved;
+  }
+  return savePreviewInfo(row.grievance_id, message, requestId) ? row : null;
+}
+
 export async function approveCase(
   id: string,
   actor = 'OFF-NANDED-01',
@@ -1715,13 +1789,17 @@ export async function reassignCase(
 export async function submitCitizenClosure(
   id: string,
   resolved: boolean,
-  comment?: string
+  comment?: string,
+  cycle?: number
 ): Promise<HistoryCaseRow | null> {
-  if (ENABLE_BACKEND_API) return caseAction(id, resolved ? 'CITIZEN_CONFIRM_CLOSURE' : 'CITIZEN_REOPEN_CASE', { comment });
+  if (ENABLE_BACKEND_API) return caseAction(id, resolved ? 'CITIZEN_CONFIRM_CLOSURE' : 'CITIZEN_REOPEN_CASE', { comment, cycle });
   const current = getCaseById(id);
   if (!current) return null;
 
-  updateGrievanceClosure(current.grievance_id, resolved, comment);
+  const level = current.escalation_level ?? (current.assigned_officer?.startsWith('SR-') ? 2 : current.assigned_officer?.startsWith('SUP-') ? 1 : 0);
+  const hold = level === 2 ? 'SENIOR_REVIEW' : ['HIGH', 'CRITICAL'].includes(current.priority) ? 'PRIORITY_REVIEW' : null;
+  const nextOwner = hold ? 'Admin review' : level === 1 ? 'Senior officer' : 'Supervisor';
+  updateGrievanceClosure(current.grievance_id, resolved, comment, nextOwner);
 
   const today = getTodayIso();
   const cleanComment = comment?.trim() || undefined;
@@ -1750,18 +1828,18 @@ export async function submitCitizenClosure(
         id: `evt-citizen-${Date.now()}`,
         timestamp: today,
         actor: 'Citizen Escalation',
-        title: 'Reopened & Escalated to Executive Engineer',
-        titleHi: 'शिकायत पुनः खोली गई एवं कार्यपालन यंत्री को अग्रेषित',
-        titleMr: 'तक्रार पुन्हा सुरू व कार्यकारी अभियंत्यांकडे वर्ग',
+        title: 'Reopened for further review',
+        titleHi: 'शिकायत पुनः खोली गई एवं संबंधित अधिकारी को अग्रेषित',
+        titleMr: 'तक्रार पुन्हा सुरू व संबंधित अधिकाऱ्यांकडे वर्ग',
         detail: cleanComment
           ? `Citizen marked unresolved • Reason: "${cleanComment}"`
-          : 'Citizen marked issue unresolved; escalated to Executive Engineer.',
+          : 'Citizen marked issue unresolved; sent for further review.',
         detailHi: cleanComment
           ? `नागरिक ने समस्या को अधूरा बताया • कारण: "${cleanComment}"`
-          : 'नागरिक ने समाधान असंतोषजनक बताया; कार्यपालन यंत्री को भेजा गया।',
+          : 'नागरिक ने समाधान असंतोषजनक बताया; संबंधित अधिकारी को भेजा गया।',
         detailMr: cleanComment
           ? `नागरिकांनी समस्या अद्याप सुटली नसल्याचे कळवले • कारण: "${cleanComment}"`
-          : 'नागरिकांनी निवारण असमाधानकारक कळवले; कार्यकारी अभियंत्यांकडे वर्ग.',
+          : 'नागरिकांनी निवारण असमाधानकारक कळवले; संबंधित अधिकाऱ्यांकडे वर्ग.',
         status: 'active',
         channelNote: 'Update sent through the portal',
       };
@@ -1777,7 +1855,11 @@ export async function submitCitizenClosure(
     resolution_actor: resolved ? 'CITIZEN_CONFIRMED' : 'NOT_RESOLVED',
     assigned_officer: resolved
       ? current.assigned_officer
-      : 'Executive Engineer (Escalated Review)',
+      : nextOwner,
+    ...(!resolved && {
+      escalation_level: Math.min(2, level + 1), escalation_hold: hold,
+      sla_started_at: new Date().toISOString(), due_at: addDaysToIso(today, current.sla_days),
+    }),
     closure_feedback: {
       resolved,
       comment: cleanComment,
@@ -1798,7 +1880,7 @@ export async function submitCitizenClosure(
       sensitive_flag: updated.sensitive,
       details_summary: resolved
         ? 'Citizen confirmed closure via Confirmation Gate.'
-        : 'Citizen reopened ticket; escalated to Executive Engineer.',
+        : 'Citizen reopened ticket; sent for further review.',
     });
   }
 
@@ -1870,7 +1952,8 @@ export function getAlerts(): {
 
     const rawElapsed = Math.max(0, diffDaysFromToday(row.submission_date));
     const slaDays = Math.max(1, row.sla_days);
-    let elapsedDays = rawElapsed;
+    let elapsedDays = row.sla_started_at
+      ? Math.max(0, (Date.now() - Date.parse(row.sla_started_at)) / 86400000) : rawElapsed;
     let pct = Math.round((elapsedDays / slaDays) * 100);
 
     // Distribute historical synthetic alerts across 100%, 80%, and 50% tiers instead of clamping all to 100%.
@@ -1889,7 +1972,7 @@ export function getAlerts(): {
       }
     }
 
-    if (isOpen && pct >= 50) {
+    if (isOpen && !row.escalation_hold && !row.routing_locked && pct >= 50) {
       const threshold: SlaAlertItem['threshold'] =
         pct >= 100 ? '100%' : pct >= 80 ? '80%' : '50%';
       slaAlerts.push({
@@ -1908,7 +1991,7 @@ export function getAlerts(): {
         threshold,
         status: row.status,
         sensitive: row.sensitive,
-        due_date: addDaysToIso(row.submission_date, slaDays),
+        due_date: row.due_at?.slice(0, 10) ?? addDaysToIso(row.submission_date, slaDays),
       });
     }
 

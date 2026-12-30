@@ -41,32 +41,38 @@ async function main() {
   const accounts = [
     ['OFF-NANDED-01', 'Er. S. Deshmukh (Water Supply)', 'OFFICER', 'D002'],
     ['OFF-ROADS-01', 'Public Works Duty Officer', 'OFFICER', 'D001'],
+    ['PMC-JE-1042', 'Er. A. Kulkarni (Duty Officer - PWD)', 'OFFICER', 'D001'],
     ['REV-NANDED-01', 'Protected Case Reviewer', 'OFFICER', 'D020'],
     ['ADM-NANDED-01', 'District Grievance Nodal Admin', 'ADMIN', 'D020'],
   ];
+  const departments = parse(await fs.readFile(path.join(DATASET_DIR, 'department_directory-CyhHxWN9.csv'), 'utf8'),
+    { bom: true, columns: true, skip_empty_lines: true, trim: true });
+  for (const { department_id: id, department_name: name } of departments) {
+    if (!accounts.some(account => account[3] === id && account[0].startsWith('OFF-'))) {
+      accounts.push([`OFF-${id}-01`, `Duty Officer · ${name}`, 'OFFICER', id]);
+    }
+    accounts.push([`SUP-${id}-01`, `Supervisor · ${name}`, 'OFFICER', id],
+      [`SR-${id}-01`, `Senior Officer · ${name}`, 'OFFICER', id]);
+  }
 
+  const levelFor = id => id.startsWith('SUP-') ? 1 : id.startsWith('SR-') ? 2 : 0;
   if (process.argv.includes('--staff-only')) {
     if (process.env.NODE_ENV === 'production' || process.env.DEMO_AUTH_ENABLED === 'false') {
       throw new Error('Demo staff setup is disabled.');
     }
     const result = await prisma.user.createMany({
-      data: accounts.map(([id, displayName, role, departmentId]) => ({ id, displayName, role, departmentId, passwordHash })),
+      data: accounts.map(([id, displayName, role, departmentId]) => ({ id, displayName, role, departmentId, passwordHash, staffLevel: levelFor(id) })),
       skipDuplicates: true,
     });
     console.log(`Added ${result.count} missing demo accounts. Existing accounts and grievances unchanged.`);
     return;
   }
 
-  // Remove the extra demo officer account if present
-  await prisma.user.deleteMany({
-    where: { id: 'PMC-JE-1042' },
-  });
-
   for (const [id, displayName, role, departmentId] of accounts) {
     await prisma.user.upsert({
       where: { id },
-      update: { displayName, role, departmentId, passwordHash },
-      create: { id, displayName, role, departmentId, passwordHash },
+      update: { displayName, role, departmentId, passwordHash, staffLevel: levelFor(id) },
+      create: { id, displayName, role, departmentId, passwordHash, staffLevel: levelFor(id) },
     });
   }
 
@@ -274,7 +280,7 @@ async function main() {
   }
 
   console.log(
-    `Seeded ${accounts.length} staff accounts (2 department officers, 1 reviewer, 1 admin), ${seededCases} grievances (${openIdx} open across equal SLA tiers), and ${clusterIds.length} incident clusters.`
+    `Seeded ${accounts.length} staff accounts across ${departments.length} departments, ${seededCases} grievances (${openIdx} open across equal SLA tiers), and ${clusterIds.length} incident clusters.`
   );
 }
 

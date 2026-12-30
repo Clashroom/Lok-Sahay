@@ -341,7 +341,7 @@ export const trackerTranslations: Record<Language, Translations['tracker']> = {
       title: 'Citizen Closure Confirmation Gate',
       promptQuestion: 'Was your grievance resolved satisfactorily?',
       promptHint:
-        'Selecting "Yes" closes the ticket. Selecting "No" automatically reopens the ticket and escalates it to the Executive Engineer.',
+        'Selecting "Yes" closes the ticket. Selecting "No" automatically reopens the ticket for further review.',
       closurePendingTitle: 'Awaiting Department Field Resolution',
       closurePendingDesc:
         'Once the assigned officer marks field work as Resolved, you will be able to confirm closure or reopen the ticket right here.',
@@ -353,7 +353,7 @@ export const trackerTranslations: Record<Language, Translations['tracker']> = {
       closedBannerTitle: 'Ticket Closed by Citizen Confirmation',
       closedBannerDesc: 'Thank you for confirming resolution. Your feedback has been recorded for department audit.',
       reopenedBannerTitle: 'Ticket Reopened & Escalated',
-      reopenedBannerDesc: 'This grievance has been reopened and escalated to the Executive Engineer for immediate review.',
+      reopenedBannerDesc: 'This grievance has been reopened for further review.',
       citizenCommentLabel: 'Citizen Note',
     },
   },
@@ -408,7 +408,7 @@ export const trackerTranslations: Record<Language, Translations['tracker']> = {
       title: 'नागरिक समापन पुष्टि गेट',
       promptQuestion: 'क्या आपकी शिकायत का संतोषजनक समाधान हो गया है?',
       promptHint:
-        '"हाँ" चुनने पर टिकट बंद हो जाएगा। "नहीं" चुनने पर शिकायत स्वतः पुनः खुल जाएगी और कार्यपालन यंत्री को अग्रेषित होगी।',
+        '"हाँ" चुनने पर टिकट बंद हो जाएगा। "नहीं" चुनने पर शिकायत स्वतः पुनः खुल जाएगी और संबंधित अधिकारी को अग्रेषित होगी।',
       closurePendingTitle: 'विभागीय कार्य पूर्ण होने की प्रतीक्षा',
       closurePendingDesc:
         'जब संबंधित अधिकारी द्वारा कार्य पूर्ण (Resolved) चिह्नित किया जाएगा, तब आप यहीं से समापन की पुष्टि या पुनः खोलने का विकल्प चुन सकेंगे।',
@@ -420,7 +420,7 @@ export const trackerTranslations: Record<Language, Translations['tracker']> = {
       closedBannerTitle: 'नागरिक पुष्टि द्वारा टिकट बंद किया गया',
       closedBannerDesc: 'पुष्टि के लिए धन्यवाद। आपकी प्रतिक्रिया विभागीय ऑडिट में दर्ज कर ली गई है।',
       reopenedBannerTitle: 'शिकायत पुनः खोली गई एवं उच्च अधिकारी को भेजी गई',
-      reopenedBannerDesc: 'इस शिकायत को पुनः सक्रिय कर त्वरित समीक्षा हेतु कार्यपालन यंत्री को भेजा गया है।',
+      reopenedBannerDesc: 'इस शिकायत को पुनः सक्रिय कर त्वरित समीक्षा हेतु संबंधित अधिकारी को भेजा गया है।',
       citizenCommentLabel: 'नागरिक की टिप्पणी',
     },
   },
@@ -475,7 +475,7 @@ export const trackerTranslations: Record<Language, Translations['tracker']> = {
       title: 'नागरिक समाप्ती पुष्टी गेट',
       promptQuestion: 'तुमच्या तक्रारीचे समाधानकारक निवारण झाले आहे का?',
       promptHint:
-        '"होय" निवडल्यास तक्रार बंद होईल. "नाही" निवडल्यास तक्रार आपोआप पुन्हा सुरू होऊन कार्यकारी अभियंत्यांकडे वर्ग केली जाईल.',
+        '"होय" निवडल्यास तक्रार बंद होईल. "नाही" निवडल्यास तक्रार आपोआप पुन्हा सुरू होऊन संबंधित अधिकाऱ्यांकडे वर्ग केली जाईल.',
       closurePendingTitle: 'विभागीय क्षेत्रीय काम पूर्ण होण्याची प्रतीक्षा',
       closurePendingDesc:
         'संबंधित अधिकाऱ्याने काम "निवारण पूर्ण" (Resolved) नोंदवल्यानंतर आपण येथूनच तक्रार बंद करण्याची पुष्टी किंवा पुन्हा सुरू करू शकता.',
@@ -487,7 +487,7 @@ export const trackerTranslations: Record<Language, Translations['tracker']> = {
       closedBannerTitle: 'नागरिकांच्या संमतीने तक्रार बंद केली',
       closedBannerDesc: 'पुष्टी दिल्याबद्दल धन्यवाद. तुमचा अभिप्राय विभागीय तपासणीसाठी नोंदवला गेला आहे.',
       reopenedBannerTitle: 'तक्रार पुन्हा सुरू करून वरिष्ठ अधिकाऱ्यांकडे पाठवली',
-      reopenedBannerDesc: 'ही तक्रार पुन्हा सुरू केली असून तात्काळ तपासणीसाठी कार्यकारी अभियंत्यांकडे पाठवली आहे.',
+      reopenedBannerDesc: 'ही तक्रार पुन्हा सुरू केली असून तात्काळ तपासणीसाठी संबंधित अधिकाऱ्यांकडे पाठवली आहे.',
       citizenCommentLabel: 'नागरिकाची नोंद',
     },
   },
