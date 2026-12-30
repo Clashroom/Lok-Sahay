@@ -6,7 +6,7 @@ import {
   EnvelopeIcon,
   InformationCircleIcon,
 } from '@heroicons/react/24/outline';
-import { CircleDot, Lock } from 'lucide-react';
+import { CircleDot, Copy, Lock } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { CIVIC_EASE } from '../../lib/motion';
 import type { Language } from '../../context/AppContext';
@@ -73,6 +73,12 @@ export default function TrackerSidebar({
 }: TrackerSidebarProps) {
   const prefersReduced = useReducedMotion();
   const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [copyStatus, setCopyStatus] = useState('');
+  const portalCopy = language === 'hi'
+    ? { label: 'अधिकारी पोर्टल आईडी', copy: 'कॉपी करें', copied: 'कॉपी किया गया', failed: 'कॉपी नहीं हो सका' }
+    : language === 'mr'
+      ? { label: 'अधिकारी पोर्टल आयडी', copy: 'कॉपी करा', copied: 'कॉपी केले', failed: 'कॉपी करता आले नाही' }
+      : { label: 'Officer Portal ID', copy: 'Copy', copied: 'Copied', failed: 'Could not copy' };
 
   const citizenName = hideIdentityDetails
     ? extra.grievantProtectedName
@@ -248,6 +254,27 @@ export default function TrackerSidebar({
                 </dd>
               )}
             </div>
+
+            {record.assigned_officer_portal_id && (
+              <div>
+                <dt className="text-slate-600 font-medium">{portalCopy.label}</dt>
+                <dd className="flex flex-wrap items-center gap-2 mt-0.5">
+                  <span className="font-mono text-sm text-slate-900 break-all">{record.assigned_officer_portal_id}</span>
+                  <button type="button" className="inline-flex items-center gap-1 text-[#C2410C] font-semibold hover:underline"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(record.assigned_officer_portal_id!);
+                        setCopyStatus(portalCopy.copied);
+                      } catch {
+                        setCopyStatus(portalCopy.failed);
+                      }
+                    }}>
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" /> {portalCopy.copy}
+                  </button>
+                  <span role="status" className="text-slate-600">{copyStatus}</span>
+                </dd>
+              </div>
+            )}
 
             {deptRow && (
               <div className="pt-1 border-t border-slate-100 space-y-1">

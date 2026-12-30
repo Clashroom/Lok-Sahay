@@ -214,7 +214,7 @@ npm run dev
 - Local mode needs PostgreSQL and a non-placeholder JWT secret. Use fictional 12-digit Aadhaar test numbers only. Request an OTP at Login or Intake. Linked accounts receive the six-digit code by WhatsApp; unlinked accounts use the **backend development terminal** (`[LOCAL OTP]`). Codes expire after five minutes, five failed attempts, successful verification, or resend. No SMS or UIDAI verification occurs. The backend issues an HttpOnly JWT cookie. Protected submissions are not linked to a citizen account.
 - Local demo staff use password `demo` with `DEMO_AUTH_ENABLED=true`. On an existing **disposable demo database**, run `npm run db:seed-staff` from [Backend](./Backend) to add missing accounts without resetting passwords or reseeding cases. The full seed also creates synthetic grievances. Run `npm run test:portal` only with both dev servers and the test runner using the same isolated test database.
 
-  See [all demo staff logins and routing scenarios](./DEMO_STAFF.md) for all 20 departments. Parallel tasks grant temporary case access, not primary ownership. Two consecutive round trips between the same departments suspend staff access until the administrator reassigns the case.
+  See [all demo staff logins and routing scenarios](./DEMO_STAFF.md) for all 28 departments in the V2 directory. Parallel tasks grant temporary case access, not primary ownership. Two consecutive round trips between the same departments suspend staff access until the administrator reassigns the case.
 
   | Account | Connected case access |
   | --- | --- |

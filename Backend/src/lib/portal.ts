@@ -83,6 +83,7 @@ export async function caseView(row: Grievance, full = true, staff = false) {
     sensitive: row.sensitive, identity_hiding: row.identityHiding || row.protectedFiling,
     assigned_officer: full && row.escalationHold ? (row.protectedFiling ? "Restricted review" : "Admin review") : row.assignee ?? (category?.responsible_department_id === row.departmentId
       ? category.default_assignee.replace(/\s*\(Demo\)/gi, '') : 'Department duty desk'),
+    assigned_officer_portal_id: full && !row.escalationHold ? row.assignee : undefined,
     incident_id: full ? row.incidentId : undefined,
     ai_confidence: typeof row.confidence === 'number' ? row.confidence : null,
     ai_rationale: row.gateReason,

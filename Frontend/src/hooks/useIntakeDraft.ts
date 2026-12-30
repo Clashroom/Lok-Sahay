@@ -23,6 +23,7 @@ export interface IntakeChatMessage {
   sender: 'assistant' | 'citizen';
   text: string;
   hadPiiMasked?: boolean;
+  policyExchange?: boolean;
   timestamp: string;
   detectedLang?: Language;
 }

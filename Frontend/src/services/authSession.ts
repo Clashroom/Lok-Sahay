@@ -44,7 +44,12 @@ export const CITIZEN_PREVIEW_ACCOUNTS: CitizenPreviewAccount[] = [
 ];
 
 export const LOCAL_PREVIEW_ACCOUNTS: PreviewAccount[] = [
-  ...demoDepartments.flatMap(({ department_id, department_name }) =>
+  ...[...demoDepartments, ...[
+    ['D021', 'Road Inspection Cell'], ['D022', 'Water Operations Cell'],
+    ['D023', 'Sewer Maintenance Cell'], ['D024', 'Urban Forestry Cell'],
+    ['D025', 'Accessibility Cell'], ['D026', 'Health Inspection Cell'],
+    ['D027', 'Digital Services Cell'], ['D028', 'Traffic Engineering Cell'],
+  ].map(([department_id, department_name]) => ({ department_id, department_name }))].flatMap(({ department_id, department_name }) =>
     [['OFF', 'Duty Officer'], ['SUP', 'Supervisor'], ['SR', 'Senior Officer']]
       .filter(([prefix]) => prefix !== 'OFF' || department_id !== 'D002')
       .map(([prefix, title]) => ({

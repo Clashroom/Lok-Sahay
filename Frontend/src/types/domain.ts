@@ -308,6 +308,7 @@ export interface HistoryCaseRow {
   priority_floor?: PriorityLevel;
   sla_risk?: SlaRiskAssessment | null;
   assigned_officer?: string;
+  assigned_officer_portal_id?: string | null;
   contact_masked?: string;
   aadhaar_masked?: string;
   citizen_name_masked?: string;

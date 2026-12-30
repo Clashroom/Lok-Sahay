@@ -24,12 +24,22 @@ Use **Authority Login** with the portal ID below. All listed passwords are `demo
 | D018 | District Child Protection Unit | `OFF-D018-01` | `SUP-D018-01` | `SR-D018-01` | `demo` |
 | D019 | Disaster Management Cell | `OFF-D019-01` | `SUP-D019-01` | `SR-D019-01` | `demo` |
 | D020 | District Grievance Coordination Cell | `OFF-D020-01` | `SUP-D020-01` | `SR-D020-01` | `demo` |
+| D021 | Road Inspection Cell | `OFF-D021-01` | `SUP-D021-01` | `SR-D021-01` | `demo` |
+| D022 | Water Operations Cell | `OFF-D022-01` | `SUP-D022-01` | `SR-D022-01` | `demo` |
+| D023 | Sewer Maintenance Cell | `OFF-D023-01` | `SUP-D023-01` | `SR-D023-01` | `demo` |
+| D024 | Urban Forestry Cell | `OFF-D024-01` | `SUP-D024-01` | `SR-D024-01` | `demo` |
+| D025 | Accessibility Cell | `OFF-D025-01` | `SUP-D025-01` | `SR-D025-01` | `demo` |
+| D026 | Health Inspection Cell | `OFF-D026-01` | `SUP-D026-01` | `SR-D026-01` | `demo` |
+| D027 | Digital Services Cell | `OFF-D027-01` | `SUP-D027-01` | `SR-D027-01` | `demo` |
+| D028 | Traffic Engineering Cell | `OFF-D028-01` | `SUP-D028-01` | `SR-D028-01` | `demo` |
 
 | Special desk | Portal ID | Password |
 | --- | --- | --- |
 | Additional Public Works officer (D001) | `PMC-JE-1042` | `demo` |
 | District administrator | `ADM-NANDED-01` | `demo` |
 | Protected case reviewer | `REV-NANDED-01` | `demo` |
+
+The protected case reviewer requires the connected portal; it is not available in local preview mode. Existing accounts may have a changed password: the staff-only seed does not reset passwords.
 
 ## Testing the workflow
 

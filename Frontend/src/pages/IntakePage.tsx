@@ -75,7 +75,26 @@ import {
   type GrievanceRecord,
   type UrgencyLevel,
 } from '../services/grievanceStore';
-import type { CategoryMasterRow } from '../types/domain';
+import type { CategoryMasterRow, PolicyQuestion } from '../types/domain';
+
+function policyReply(question: PolicyQuestion, raw: string) {
+  const value = raw.trim();
+  switch (question.type) {
+    case 'enum': return question.constraint.split('|').find(choice => choice.toLowerCase() === value.toLowerCase());
+    case 'boolean':
+      if (/^(yes|true|हाँ|हां|हो)$/i.test(value)) return true;
+      if (/^(no|false|नहीं|नाही)$/i.test(value)) return false;
+      return undefined;
+    case 'integer': {
+      const [min, max] = question.constraint.split('..').map(Number);
+      const n = Number(value);
+      return /^\d+$/.test(value) && Number.isInteger(n) && n >= min && n <= max ? n : undefined;
+    }
+    case 'text':
+      if (question.field_id === 'landmark' && /\[|\]/.test(value)) return undefined;
+      return value && value.length <= (question.field_id === 'landmark' ? 160 : 300) ? value : undefined;
+  }
+}
 import { getSession, subscribeSession, loginAsCitizen, requestOtp, verifyOtp } from '../services/authSession';
 
 interface StepErrors {
@@ -229,6 +248,27 @@ export default function IntakePage() {
   } = useIntakeDraft(language, session?.user_id);
   const [answers, setAnswers] = useState<PolicyAnswers>({});
   useEffect(() => { setAnswers({}); }, [state.categoryId]);
+  const [pausedPolicyCategory, setPausedPolicyCategory] = useState<string | null>(null);
+  const [policyError, setPolicyError] = useState('');
+  const [deferredLandmark, setDeferredLandmark] = useState(false);
+  useEffect(() => { setDeferredLandmark(false); }, [state.categoryId, state.locality]);
+  useEffect(() => { setPolicyError(''); }, [state.categoryId]);
+  const landmarkQuestion: PolicyQuestion = {
+    field_id: 'landmark', type: 'text', constraint: '',
+    prompt: {
+      en: 'What public landmark is closest to the issue, such as a hospital or bus stop? Please leave out your home address.',
+      hi: 'समस्या वाली जगह के सबसे पास कौन-सा अस्पताल, बस स्टॉप या अन्य सार्वजनिक स्थल है? अपने घर का पता न दें।',
+      mr: 'समस्येच्या ठिकाणाजवळ कोणते रुग्णालय, बस थांबा किंवा इतर सार्वजनिक ठिकाण आहे? घरचा पत्ता देऊ नका.',
+    }[state.detectedLanguage || language],
+  };
+  const pendingQuestion = selectedCategory && pausedPolicyCategory !== state.categoryId && state.description.trim() && state.locality &&
+    state.chatMessages.some(message => message.sender === 'assistant')
+    ? [landmarkQuestion, ...(selectedCategory?.questions ?? []).filter(q => q.field_id !== 'landmark')].find(q =>
+      !(q.field_id === 'landmark' && deferredLandmark) &&
+      policyReply(q, String(q.field_id === 'landmark' ? state.landmark : answers[q.field_id] ?? '')) === undefined)
+    : undefined;
+  const policyChoices = pendingQuestion?.type === 'enum' ? pendingQuestion.constraint.split('|')
+    : pendingQuestion?.type === 'boolean' ? ['Yes', 'No'] : [];
   const chatLocalityOptions = useMemo(() => {
     return talukas
       .flatMap((taluka) =>
@@ -472,6 +512,8 @@ export default function IntakePage() {
     resetAll(true);
     setCurrentStep(1);
     setFormInputMode('type');
+    setPausedPolicyCategory(null);
+    setPolicyError('');
     setChatInput('');
     setChatThinking(false);
     setChatFallbackVisible(false);
@@ -770,6 +812,25 @@ export default function IntakePage() {
 
     const nextTaluka = state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA;
 
+    if (pendingQuestion) {
+      const value = policyReply(pendingQuestion, maskedText);
+      if (value === undefined) {
+        setPolicyError(policyChoices.length ? 'Choose one of the listed answers.'
+          : pendingQuestion.type === 'integer' ? 'Enter a whole number within the indicated range.'
+          : 'Enter a short public landmark or description.');
+        return;
+      }
+      if (pendingQuestion.field_id === 'landmark') setLandmark(String(value));
+      else setAnswers(prev => ({ ...prev, [pendingQuestion.field_id]: value }));
+      setChatMessages(prev => [...prev,
+        { ...citizenMsg, id: 'q-' + citizenMsg.id, sender: 'assistant', text: pendingQuestion.prompt, policyExchange: true },
+        { ...citizenMsg, policyExchange: true },
+      ]);
+      setPolicyError('');
+      setChatInput('');
+      return;
+    }
+
     patchDraft({
       detectedLanguage: detectedLang,
       chatMessages: [...state.chatMessages, citizenMsg],
@@ -815,15 +876,17 @@ export default function IntakePage() {
               landmark: state.landmark || undefined,
               description: maskPiiInText(state.description).maskedText,
             },
-            history: state.chatMessages.slice(-32).map((message) => ({
+            history: state.chatMessages.filter(message => !message.policyExchange).slice(-32).map((message) => ({
               role: message.sender,
-              text: message.text,
+              text: message.text.slice(0, 800),
             })),
           }),
         });
         const payload = await response.json().catch(() => null) as {
           data?: {
             reply?: string;
+            multiIssueDetected?: boolean;
+            manualOnly?: boolean;
             safetyFlagged?: boolean;
             protectedFiling?: boolean;
             requiresHumanReview?: boolean;
@@ -868,6 +931,7 @@ export default function IntakePage() {
         });
 
         const assistantReply = payload.data.reply.trim();
+        setPausedPolicyCategory(payload.data.multiIssueDetected || payload.data.manualOnly ? categoryId : null);
         replyText = assistantReply.startsWith('{') || assistantReply.startsWith('[')
           || /(?:^|\s)\{\s*"(?:type|message|error)"\s*:/i.test(assistantReply)
           ? {
@@ -2450,7 +2514,25 @@ export default function IntakePage() {
                     </AnimatePresence>
 
                     {/* Quick-reply chips for missing locality / urgency / jump to draft */}
-                    {!chatThinking && (
+                    {!chatThinking && pendingQuestion && (
+                      <div aria-live="polite" className="space-y-2 rounded-xl border border-slate-300 bg-white p-4 text-sm">
+                        <p className="font-semibold">{pendingQuestion.prompt}
+                          {pendingQuestion.type === 'integer' && ' (' + pendingQuestion.constraint + ')'}</p>
+                        <div className="flex flex-wrap gap-2">
+                          {policyChoices.map(choice => <button type="button" key={choice}
+                            className="rounded-full border border-slate-300 px-3 py-2"
+                            onClick={() => sendChatTurn(choice)}>{choice}</button>)}
+                          <button type="button" className="px-2 underline"
+                            onClick={() => {
+                              if (pendingQuestion.field_id === 'landmark') setDeferredLandmark(true);
+                              else setPausedPolicyCategory(state.categoryId);
+                              setPolicyError('');
+                            }}>Answer later</button>
+                        </div>
+                        {policyError && <p role="alert">{policyError}</p>}
+                      </div>
+                    )}
+                    {!chatThinking && !pendingQuestion && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         {!state.locality &&
                           quickChatLocalities.map((loc) => (
@@ -2537,7 +2619,7 @@ export default function IntakePage() {
                         type="text"
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
-                        placeholder={p2.chatPlaceholder}
+                        placeholder={pendingQuestion?.prompt ?? p2.chatPlaceholder}
                         className="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 sm:px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
                       />
                       <button
