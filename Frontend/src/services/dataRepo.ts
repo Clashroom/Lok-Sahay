@@ -144,7 +144,12 @@ export function isReviewerDesk() {
   return ENABLE_BACKEND_API && workspace.reviewer === true;
 }
 
-const DIRECTORY_CACHE_KEY = 'loksahay_directory_cache_v1';
+const DIRECTORY_CACHE_KEY = 'loksahay_directory_cache_v2';
+
+export type PolicyDirectory = {
+  categories: CategoryMasterRow[];
+  departments: DepartmentDirectoryRow[];
+};
 
 function applyDirectory(
   categories: CategoryMasterRow[],
@@ -160,22 +165,22 @@ function applyDirectory(
   departments.forEach((d) => DEPARTMENT_BY_ID.set(d.department_id, d));
 }
 
+export function applyPolicyDirectory(directory: PolicyDirectory, locations = SEED_LOCATIONS) {
+  applyDirectory(directory.categories, directory.departments, locations);
+  try {
+    localStorage.setItem(DIRECTORY_CACHE_KEY, JSON.stringify({ ...directory, locations }));
+  } catch {
+    // Ignore storage quota failures.
+  }
+}
+
 export async function loadDirectory() {
   try {
-    const [categories, departments, locations] = await Promise.all([
-      api<CategoryMasterRow[]>('categories'),
-      api<DepartmentDirectoryRow[]>('departments'),
+    const [directory, locations] = await Promise.all([
+      api<PolicyDirectory>('categories?include=departments'),
       api<typeof SEED_LOCATIONS>('locations'),
     ]);
-    applyDirectory(categories, departments, locations);
-    try {
-      localStorage.setItem(
-        DIRECTORY_CACHE_KEY,
-        JSON.stringify({ categories, departments, locations }),
-      );
-    } catch {
-      // Ignore storage quota failures
-    }
+    applyPolicyDirectory(directory, locations);
   } catch (error) {
     try {
       const raw = localStorage.getItem(DIRECTORY_CACHE_KEY);
@@ -1846,7 +1851,7 @@ export async function submitCitizenClosure(
   if (!current) return null;
 
   const level = current.escalation_level ?? (current.assigned_officer?.startsWith('SR-') ? 2 : current.assigned_officer?.startsWith('SUP-') ? 1 : 0);
-  const hold = level === 2 ? 'SENIOR_REVIEW' : ['HIGH', 'CRITICAL'].includes(current.priority) ? 'PRIORITY_REVIEW' : null;
+  const hold = level === 2 ? 'SENIOR_REVIEW' : null;
   const nextOwner = hold ? 'Admin review' : level === 1 ? 'Senior officer' : 'Supervisor';
   updateGrievanceClosure(current.grievance_id, resolved, comment, nextOwner);
 

@@ -220,11 +220,11 @@ function labelForCandidate(
 
 export async function retrieveCategoriesHybrid(
   description: string,
-  options?: { disableEmbeddings?: boolean; topK?: number },
+  options?: { disableEmbeddings?: boolean; topK?: number; snapshot?: Snapshot },
 ): Promise<HybridRetrievalResult> {
   const start = Date.now();
   const topK = options?.topK ?? MAX_SELECTOR_CANDIDATES;
-  const snapshot = await activePolicy();
+  const snapshot = options?.snapshot ?? await activePolicy();
   if (!indexes.has(snapshot)) indexes.set(snapshot, indexGuide(snapshot));
   const documents = await indexes.get(snapshot)!;
 
@@ -527,12 +527,13 @@ export async function grievanceAgentDetailed(
   allowedIds: Set<string>,
   model: ChatOllama,
   signal: AbortSignal,
+  snapshot?: Snapshot,
 ): Promise<{ category: DatasetRow | undefined; retrieval: HybridRetrievalResult }> {
   return observe('grievance-rag-agent', async agent => {
     agent?.setAttributes({ 'agent.role': 'catalog-routing', 'rag.query_chars': description.length });
 
     const retrieval = await observe('category-retrieval', async span => {
-      const result = await retrieveCategoriesHybrid(description);
+      const result = await retrieveCategoriesHybrid(description, { snapshot });
       // Suppress even ambiguous restricted matches before client filtering or generation.
       if (result.protectedBlocked) suppressTrace();
       for (const doc of result.candidates) {

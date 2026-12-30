@@ -197,7 +197,8 @@ model Attachment {
   id          String @id @default(cuid())
   grievanceId String
   name        String
-  content     Bytes
+  content     Bytes?
+  storageKey  String?
   grievance   Grievance @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
 
   @@index([grievanceId])

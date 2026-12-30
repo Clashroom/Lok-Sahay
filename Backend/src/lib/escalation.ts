@@ -18,7 +18,7 @@ export async function escalate(tx: Prisma.TransactionClient, row: Grievance,
   const approval = trigger === 'approval';
   const level = approval ? row.escalationLevel : Math.min(2, from + 1);
   const reviewers = reviewerIds();
-  const adminReview = trigger === 'dispute' && !privateCase && (forceAdminReview || ['HIGH', 'CRITICAL'].includes(row.priority));
+  const adminReview = trigger === 'dispute' && forceAdminReview && !privateCase;
   const owner = await tx.user.findFirst({
     where: privateCase ? { id: { in: reviewers }, role: 'OFFICER' } : {
       departmentId: row.departmentId, role: 'OFFICER', staffLevel: level, id: { notIn: reviewers },
@@ -26,15 +26,14 @@ export async function escalate(tx: Prisma.TransactionClient, row: Grievance,
     orderBy: { id: 'asc' }, select: { id: true },
   });
   const hold = !approval && from === 2 ? 'SENIOR_REVIEW'
-    : forceAdminReview && !privateCase ? 'ADMIN_REPORT_REVIEW'
-    : adminReview ? 'PRIORITY_REVIEW' : !owner ? 'NO_OWNER' : null;
+    : adminReview ? 'ADMIN_REPORT_REVIEW' : !owner ? 'NO_OWNER' : null;
   const hours = Array.isArray(workflow.escalation_hours) ? workflow.escalation_hours : [24, 12];
   const dueAt = hold === 'SENIOR_REVIEW' ? row.dueAt
     : approval && row.slaStartedAt ? row.dueAt : new Date(+now + Number(hours[level - 1]) * 3600000);
   const cycle = row.slaCycle + 1;
   const reason = approval ? 'Review approved'
     : trigger === 'deadline' ? 'Service deadline missed'
-    : forceAdminReview ? 'Citizen reported unresolved grievance to Admin'
+    : adminReview ? 'Citizen reported unresolved grievance to Admin'
     : 'Citizen disputed resolution';
   const target = privateCase ? 'Restricted reviewer' : titles[level];
   const review = privateCase ? 'Restricted reviewer' : 'Admin';
@@ -43,12 +42,10 @@ export async function escalate(tx: Prisma.TransactionClient, row: Grievance,
   }) + ' IST';
   const result = hold === 'SENIOR_REVIEW' ? review + ' intervention required at the senior level'
     : hold === 'ADMIN_REPORT_REVIEW' ? 'Reported by citizen after reopen: admin review required before assignment to ' + target
-    : hold === 'PRIORITY_REVIEW' ? row.priority + ' priority: admin approval required before assignment to ' + target
     : hold ? review + ' intervention required: no eligible ' + target
     : target + ' assigned. Next deadline: ' + displayDate(dueAt);
   const detail = reason + '. Previous deadline: ' + displayDate(row.dueAt) + '. ' + result + '.';
   const action = hold === 'ADMIN_REPORT_REVIEW' ? 'ADMIN_REPORT_REVIEW'
-    : hold === 'PRIORITY_REVIEW' ? 'PRIORITY_REVIEW'
     : hold ? 'HUMAN_INTERVENTION' : trigger === 'deadline' ? 'SLA_BREACH' : 'ESCALATION_ASSIGNED';
   const assignee = hold ? null : owner!.id;
   const event = await recordEvent(tx, 'SYSTEM', 'system', action, row.id,

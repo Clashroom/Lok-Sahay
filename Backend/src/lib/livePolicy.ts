@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'csv-parse/sync';
+import type { Prisma } from '@prisma/client';
 import { prisma } from './db';
 import { calculateDueDate } from './policyAgent';
 
@@ -88,12 +89,12 @@ export async function loadSnapshot(version: string, bad?: string): Promise<Snaps
 let initial: Promise<Snapshot> | undefined;
 export const originalPolicy = () => initial ??= loadSnapshot('V1');
 let cached: { id: number; snapshot: Snapshot } | undefined;
-export async function activePolicy(): Promise<Snapshot> {
+export async function activePolicy(db: Pick<Prisma.TransactionClient, 'policyLog'> = prisma): Promise<Snapshot> {
   if (!process.env.DATABASE_URL) return originalPolicy();
-  const head = await prisma.policyLog.findFirst({ orderBy: { id: 'desc' }, select: { id: true } });
+  const head = await db.policyLog.findFirst({ orderBy: { id: 'desc' }, select: { id: true } });
   if (!head) return originalPolicy();
   if (cached?.id === head.id) return cached.snapshot;
-  const log = await prisma.policyLog.findUniqueOrThrow({ where: head });
+  const log = await db.policyLog.findUniqueOrThrow({ where: head });
   const snapshot = log.snapshot as unknown as Snapshot;
   cached = { id: head.id, snapshot };
   return snapshot;
@@ -104,10 +105,21 @@ export function allegationId(snapshot: Snapshot, id: string) {
   if (id === 'C033' && snapshot.version === 'V4') return 'C060';
   return snapshot.version === 'V1' ? id : 'P' + id.slice(1);
 }
+// Application safeguards, not rows from another replacement policy.
+const privateCategories: Row[] = [
+  { category_id: 'P031', subcategory: 'Corruption and bribery', sla_days: '2', default_priority: 'CRITICAL' },
+  { category_id: 'P032', subcategory: 'Misconduct by public officials', sla_days: '2', default_priority: 'HIGH' },
+  { category_id: 'P033', subcategory: 'Retaliation against complainants', sla_days: '1', default_priority: 'CRITICAL' },
+].map(row => ({
+  ...row, category: 'Integrity and Accountability', responsible_department_id: 'D020',
+  responsible_department: 'District Grievance Coordination Cell', default_assignee: 'Protected Case Reviewer (Demo)',
+  sensitive: 'True', identity_hiding: 'True', auto_resolution_allowed: 'False',
+  policy_note: 'Protected review only; mandatory human review; never auto-close; provisional routing pending formal authority approval.',
+}));
+
 export async function categoryRows(snapshot: Snapshot) {
   if (snapshot.version === 'V1') return snapshot.categories;
-  const extensions = (await originalPolicy()).categories.filter(r => /^C03[123]$/.test(r.category_id));
-  return [...snapshot.categories, ...extensions.map(r => ({ ...r, category_id: 'P' + r.category_id.slice(1) } as Row))];
+  return [...snapshot.categories, ...privateCategories];
 }
 
 export function isFieldAnswerValid(field: Row, value: unknown) {
@@ -145,7 +157,7 @@ export function evaluatePolicy(s: Snapshot, c: Row, taluka: string, submitted: D
 }
 
 export function policyDetails(p: ReturnType<typeof evaluatePolicy>) {
-  return { policy_version: p.version, policy_review: p.review, policy_owner: p.owner,
+  return { policy_version: p.version, policy_review: p.review, policy_category_unavailable: false, policy_owner: p.owner,
     policy_deadline: p.dueAt.toISOString(), mock_webhook: p.webhook, evidence_mode: p.evidence,
     escalation_hours: p.hours, missing_fields: p.missing, invalid_fields: p.invalid,
     follow_up: p.questions.filter(q => [...p.missing, ...p.invalid].includes(q.field_id)) };

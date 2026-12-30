@@ -4,7 +4,7 @@ import { prisma } from './db';
 import { citizenInbox } from './citizenInbox';
 import { activePolicy } from './livePolicy';
 import { encryptField, decryptField } from './dataProtection';
-import { localMode, localNumber, sendLocalOtp, sendLocalUpdate } from './baileysSender';
+import { localMode, localNumber, sendLocalOtp, sendLocalText, sendLocalUpdate } from './baileysSender';
 import { observeWhatsAppUpdate } from './telemetry/tracing';
 
 const validNumber = /^[1-9]\d{6,14}$/;
@@ -61,6 +61,21 @@ async function sendTemplate(link: Recipient, values: string[], otp = false) {
 
 export function sendWhatsAppOtp(link: Recipient, code: string) {
   return sendTemplate(link, [code], true);
+}
+
+export async function sendWhatsAppPairingConfirmation(to: string, updates: boolean) {
+  if (!whatsappEnabled() || !validNumber.test(to)) throw new Error('WhatsApp sender unavailable');
+  const text = 'Lok Sahay: WhatsApp notifications are now enabled. You will receive sign-in OTPs here' +
+    (updates ? ' and grievance updates' : '') + '. Never share an OTP.';
+  if (localMode()) return sendLocalText(to, text);
+
+  const env = process.env;
+  const response = await fetch('https://graph.facebook.com/v23.0/' + env.WHATSAPP_PHONE_NUMBER_ID + '/messages', {
+    method: 'POST', signal: AbortSignal.timeout(8000), redirect: 'error', cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + env.WHATSAPP_ACCESS_TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to, type: 'text', text: { body: text } }),
+  });
+  if (!response.ok || !(await response.json()).messages?.[0]?.id) throw new Error('WhatsApp rejected confirmation');
 }
 
 export async function createPairingLink(citizenId: string) {

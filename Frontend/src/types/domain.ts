@@ -275,6 +275,7 @@ export interface HistoryCaseRow {
   info_requests?: InfoRequestNote[];
   grievance_id: string;
   attachments?: { id: string; name: string }[];
+  resolution_photos?: { id: string; name: string }[];
   complaint_text: string;
   category_id: string;
   category: string;

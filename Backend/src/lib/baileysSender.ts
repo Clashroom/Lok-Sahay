@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { WASocket, WAMessage } from 'baileys';
 
 type Pair = (number: string, message: string) => Promise<boolean>;
+type Confirm = (number: string, updates: boolean) => Promise<void>;
 type LocalSender = { starting?: boolean; socket?: WASocket };
 // Instrumentation and route bundles must share one linked device across hot reloads.
 const host = globalThis as typeof globalThis & { lokWhatsApp?: LocalSender };
@@ -21,17 +22,28 @@ export function localNumber() {
   return localMode() && sender.socket?.status === 'open' ? phone(sender.socket.user?.id) : undefined;
 }
 
-export async function handlePairing(message: WAMessage, pair: Pair, resolveLid: (jid: string) => Promise<string | null>) {
+export async function handlePairing(
+  message: WAMessage,
+  pair: Pair,
+  confirm: Confirm,
+  resolveLid: (jid: string) => Promise<string | null>,
+) {
   const { key, message: content } = message;
   const body = content?.conversation ?? content?.extendedTextMessage?.text;
   const jid = key.remoteJid;
   if (!jid || key.fromMe || key.participant || !body?.startsWith('Link Lok Sahay for OTPs')) return;
   // Never interpret a group participant or a privacy-preserving LID as a phone number.
   const from = phone(jid) ?? (/^\d+@lid$/.test(jid) ? phone(key.remoteJidAlt) ?? phone(await resolveLid(jid)) : undefined);
-  if (from) await pair(from, body);
+  if (from && await pair(from, body)) {
+    try {
+      await confirm(from, body.includes(' and grievance updates:'));
+    } catch {
+      console.warn('[WhatsApp] Pairing succeeded, but its confirmation could not be sent.');
+    }
+  }
 }
 
-export async function startBaileys(pair: Pair) {
+export async function startBaileys(pair: Pair, confirm: Confirm) {
   if (!localMode() || sender.starting || sender.socket) return;
   sender.starting = true;
   try {
@@ -62,7 +74,7 @@ export async function startBaileys(pair: Pair) {
     socket.ev.on('messages.upsert', ({ type, messages }) => {
       if (type !== 'notify') return;
       for (const message of messages) {
-        void handlePairing(message, pair, jid => socket.signalRepository.lidMapping.getPNForLID(jid))
+        void handlePairing(message, pair, confirm, jid => socket.signalRepository.lidMapping.getPNForLID(jid))
           .catch(() => console.warn('[WhatsApp] Pairing failed. Send the link again.'));
       }
     });
@@ -74,16 +86,16 @@ export async function startBaileys(pair: Pair) {
 
 export function sendLocalOtp(to: string, code: string) {
   if (!/^\d{6}$/.test(code)) throw new Error('Invalid sign-in code');
-  return sendLocalMessage(to, 'Lok Sahay demo sign-in code: ' + code + '. Valid for 5 minutes. Never share this code.');
+  return sendLocalText(to, 'Lok Sahay demo sign-in code: ' + code + '. Valid for 5 minutes. Never share this code.');
 }
 
 export function sendLocalUpdate(to: string, [ticket, update, status, department]: string[]) {
-  return sendLocalMessage(to, [
+  return sendLocalText(to, [
     'Lok Sahay | Grievance ' + ticket, update, 'Status: ' + status, 'Department: ' + department,
   ].join('\n'));
 }
 
-async function sendLocalMessage(to: string, text: string) {
+export async function sendLocalText(to: string, text: string) {
   const socket = sender.socket;
   if (!socket || !localNumber() || !/^[1-9]\d{6,14}$/.test(to)) {
     throw new Error('Local WhatsApp sender unavailable');

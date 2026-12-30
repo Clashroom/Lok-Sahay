@@ -57,9 +57,9 @@ const chatRequestSchema = z.object({
     description: z.string().max(4000).optional(),
     priority: prioritySchema.optional(),
     priorityConfirmed: z.boolean().optional(),
-    answers: z.record(answerValueSchema).optional(),
+    answers: z.record(z.string(), answerValueSchema).optional(),
     skippedFields: z.array(z.string().max(64)).max(32).optional(),
-    askedCounts: z.record(z.number().int().min(0).max(20)).optional(),
+    askedCounts: z.record(z.string(), z.number().int().min(0).max(20)).optional(),
     lastAskedField: z.string().max(64).optional(),
   }).default({}),
   categoryOptions: z.array(z.object({
@@ -582,6 +582,7 @@ async function chat(request: Request, rawBody: unknown) {
               new Set(data.categoryOptions.map(option => option.id)),
               model,
               signal,
+              snapshot,
             );
       if (!effectiveCategory && !retrieval.multiIssueDetected) {
         const explicitPick = matchExplicitCategorySelection(

@@ -60,6 +60,10 @@ function makeRequestId(incidentId: string): string {
   return `cluster-resolve-${incidentId}-${rand}`;
 }
 
+function isImageEvidence(file: AttachedEvidence): boolean {
+  return /\.(jpe?g|png|webp|gif)$/i.test(file.name);
+}
+
 export default function IncidentClusterActions({
   incident,
   actorId,
@@ -152,7 +156,12 @@ export default function IncidentClusterActions({
     return primaryCase ? infoRequestsFor(primaryCase) : [];
   }, [primaryCase, extrasTick]);
 
-  const hasEvidence = attachments.length > 0;
+  const requiresBeforeAfter = incident.member_ids.some(
+    id => getCaseById(id)?.evidence_mode === 'before_after',
+  );
+  const hasEvidence = requiresBeforeAfter
+    ? attachments.filter(isImageEvidence).length >= 2
+    : attachments.length > 0;
   const isAlreadyResolved = incident.status === 'Resolved';
 
   const actionOptions: Array<{
@@ -362,7 +371,9 @@ export default function IncidentClusterActions({
     e.preventDefault();
     if (!hasEvidence) {
       onUpdated(
-        'Upload at least one evidence photo or document before resolving this incident cluster.',
+        requiresBeforeAfter
+          ? 'Upload two distinct before-and-after photos before resolving this incident cluster.'
+          : 'Upload at least one evidence photo or document before resolving this incident cluster.',
         'error',
       );
       return;
@@ -821,7 +832,10 @@ export default function IncidentClusterActions({
             className="space-y-4"
           >
             <p className="text-xs text-slate-700">
-              Upload at least one proof photo/document and enter a verified repair summary to resolve all {memberCount} member ticket(s).
+              {requiresBeforeAfter
+                ? 'Upload two distinct before-and-after photos and enter a verified repair summary to resolve'
+                : 'Upload at least one proof photo/document and enter a verified repair summary to resolve'}{' '}
+              all {memberCount} member ticket(s).
             </p>
             <div>
               <label
@@ -886,7 +900,9 @@ export default function IncidentClusterActions({
                 role="status"
                 className="text-xs font-semibold text-[#9A3412] bg-orange-50 border border-orange-200 rounded-xl px-3 py-2"
               >
-                Upload at least 1 evidence photo or document to enable resolving this cluster.
+                {requiresBeforeAfter
+                  ? 'Upload two distinct before-and-after photos to enable resolving this cluster.'
+                  : 'Upload at least 1 evidence photo or document to enable resolving this cluster.'}
               </p>
             )}
 

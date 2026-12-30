@@ -5,6 +5,9 @@ require('./register-ts.cjs');
 process.env.NODE_ENV = 'development';
 require('@next/env').loadEnvConfig(process.cwd(), true);
 const { prisma } = require('../src/lib/db.ts');
+const { deleteAttachmentBlob, readAttachmentBlob, writeAttachmentBlob } = require('../src/lib/attachmentStorage.ts');
+const { encryptField } = require('../src/lib/dataProtection.ts');
+const { AUTH_COOKIE_NAME, createAuthToken } = require('../src/lib/authJwt.ts');
 const { POST } = require('../src/app/api/citizen/otp/request/route.ts');
 // Vite may listen on ::1 (npm run dev) or 127.0.0.1 (PowerShell launcher).
 const origin = 'http://localhost:' + (process.env.PORTAL_TEST_PORT || '5173');
@@ -18,6 +21,87 @@ async function call(path, body, cookie = '', status = 200, method = body ? 'POST
   if (Array.isArray(json.data)) return json.data;
   return { ...json.data, cookie: response.headers.get('set-cookie')?.split(';')[0] };
 }
+
+test('resolved officer photos load inline only for the grievance owner', async t => {
+  const grievanceId = 'PHOTO-' + crypto.randomUUID().toUpperCase();
+  const phoneHash = 'photo-owner-' + crypto.randomUUID();
+  const photoBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQmHABAAI8AXknWQ+3AAAAAElFTkSuQmCC',
+    'base64',
+  );
+  const photoId = crypto.randomUUID();
+  const storageKey = photoId + '.blob';
+  const citizen = await prisma.citizen.create({
+    data: { phoneHash, phoneMasked: '**********' },
+  });
+  const token = await createAuthToken({
+    role: 'citizen',
+    id: citizen.id,
+    display_name: 'Photo owner',
+    department_id: '',
+    phone_hash: phoneHash,
+  });
+  t.after(async () => {
+    await deleteAttachmentBlob(storageKey);
+    await prisma.grievance.deleteMany({ where: { id: grievanceId } });
+    await prisma.citizen.deleteMany({ where: { id: citizen.id } });
+  });
+
+  await prisma.grievance.create({
+    data: {
+      id: grievanceId,
+      categoryId: 'C001',
+      departmentId: 'D001',
+      status: 'CLOSED',
+      priority: 'MEDIUM',
+      descriptionMasked: 'Photo visibility integration test',
+      descriptionEnc: encryptField('Photo visibility integration test', grievanceId + ':description'),
+      language: 'en',
+      taluka: 'Nanded',
+      locality: 'Test locality',
+      dueAt: new Date(Date.now() + 86400000),
+      sensitive: false,
+      identityHiding: false,
+      protectedFiling: false,
+      citizenId: citizen.id,
+      phoneHash,
+    },
+  });
+  await writeAttachmentBlob(storageKey, encryptField(photoBytes, grievanceId + ':file:' + photoId));
+  await prisma.attachment.create({
+    data: {
+      id: photoId,
+      grievanceId,
+      name: 'officer-resolution-test.png',
+      content: null,
+      storageKey,
+    },
+  });
+
+  const ownerCookie = AUTH_COOKIE_NAME + '=' + token;
+  const tracked = await call('track?id=' + grievanceId, null, ownerCookie);
+  assert.deepEqual(tracked.grievance.resolution_photos, [{ id: photoId, name: 'officer-resolution-test.png' }]);
+  const response = await fetch(origin + '/api/track/photo?id=' + encodeURIComponent(photoId), {
+    headers: { cookie: ownerCookie },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'image/png');
+  assert.match(response.headers.get('content-disposition'), /inline;.*officer-resolution-test\.png/);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), photoBytes);
+
+  const strangerToken = await createAuthToken({
+    role: 'citizen',
+    id: 'unrelated-citizen',
+    display_name: 'Not the owner',
+    department_id: '',
+    phone_hash: 'another-photo-owner',
+  });
+  const strangerResponse = await fetch(origin + '/api/track/photo?id=' + encodeURIComponent(photoId), {
+    headers: { cookie: AUTH_COOKIE_NAME + '=' + strangerToken },
+  });
+  assert.equal(strangerResponse.status, 404);
+  assert.equal((await fetch(origin + '/api/track/photo?id=' + encodeURIComponent(photoId))).status, 403);
+});
 
 test('frontend proxy serves health and linked intake directories', async () => {
   const [health, categories, departments, locations] = await Promise.all(
@@ -35,6 +119,13 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   const tickets = [];
   const incidents = [];
   t.after(async () => {
+    const storedAttachments = await prisma.attachment.findMany({
+      where: { grievanceId: { in: tickets } },
+      select: { storageKey: true },
+    });
+    await Promise.all(storedAttachments
+      .filter(row => row.storageKey)
+      .map(row => deleteAttachmentBlob(row.storageKey)));
     await prisma.callback.deleteMany({ where: { topic: marker } });
     await prisma.portalEvent.deleteMany({ where: { target: { in: [...tickets, ...incidents] } } });
     await prisma.grievance.deleteMany({ where: { id: { in: tickets } } });
@@ -129,12 +220,28 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   const evidenceResult = await call('officer/attachment', evidenceUpload, reviewer, 201);
   const protectedDownload = 'officer/attachment?id=' + evidenceResult.attachments[0].id;
   assert.equal(await (await fetch(origin + '/api/' + protectedDownload, { headers: { cookie: reviewer } })).text(), marker);
+  const secondEvidenceUpload = new FormData();
+  secondEvidenceUpload.set('grievanceId', protectedId);
+  secondEvidenceUpload.append('files', new Blob([marker + ' second']), 'restricted-second.txt');
+  await call('officer/attachment', secondEvidenceUpload, reviewer, 201);
   for (const denied of [staff, water, admin]) {
     await call('officer/attachment', evidenceUpload, denied, 404);
     await call(protectedDownload, null, denied, 404);
     await call('officer/memory?id=' + protectedId, null, denied, 404);
     await call('grievances/action', { id: protectedId, action: 'RESOLVE_CASE', resolutionText: 'Denied' }, denied, 404);
   }
+  const removedAttachment = await prisma.attachment.findUniqueOrThrow({
+    where: { id: evidenceResult.attachments[0].id },
+    select: { storageKey: true },
+  });
+  await call(protectedDownload, null, reviewer, 200, 'DELETE');
+  assert.equal(await prisma.attachment.findUnique({
+    where: { id: evidenceResult.attachments[0].id },
+  }), null);
+  assert.equal(await prisma.attachment.count({ where: { grievanceId: protectedId } }), 1);
+  await call(protectedDownload, null, reviewer, 404);
+  assert.ok(removedAttachment.storageKey);
+  await assert.rejects(readAttachmentBlob(removedAttachment.storageKey), { code: 'ENOENT' });
   await call('grievances/action', { id: protectedId, action: 'APPROVE_ROUTING', note: 'Reviewed' }, reviewer);
   assert.equal(await prisma.attachment.count({ where: { grievanceId: protectedId } }), 1);
   const evidence = await fetch(origin + '/api/' + download, { headers: { cookie: staff } });
@@ -330,9 +437,32 @@ test('local OTP, JWT, intake, tracking, staff resolution, closure and audit', as
   await act(staff, 'PARTIAL_CLOSURE', { note: 'Second lane in progress' });
   await act(citizen, 'CITIZEN_REOPEN_CASE', { id: latest.id, comment: 'Also needs repair' });
   assert.equal((await mine()).find(g => g.grievance_id === latest.id).partial_closure, undefined);
+  const resolutionPhotoBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQmHABAAI8AXknWQ+3AAAAAElFTkSuQmCC',
+    'base64',
+  );
+  const resolutionPhotoUpload = new FormData();
+  resolutionPhotoUpload.set('grievanceId', id);
+  resolutionPhotoUpload.append(
+    'files',
+    new Blob([resolutionPhotoBytes], { type: 'image/png' }),
+    'repair-after.png',
+  );
+  const [resolutionPhoto] = (await call('officer/attachment', resolutionPhotoUpload, staff, 201)).attachments;
   await act(staff, 'RESOLVE_CASE', { resolutionText: 'Fixed' });
   await act(citizen, 'CITIZEN_CONFIRM_CLOSURE');
-  assert.equal((await call('track?id=' + id, null, citizen)).grievance.status, 'Closed');
+  const trackedClosed = await call('track?id=' + id, null, citizen);
+  assert.equal(trackedClosed.grievance.status, 'Closed');
+  assert.deepEqual(trackedClosed.grievance.resolution_photos, [resolutionPhoto]);
+  const photoUrl = origin + '/api/track/photo?id=' + encodeURIComponent(resolutionPhoto.id);
+  const inlinePhoto = await fetch(photoUrl, { headers: { cookie: citizen } });
+  assert.equal(inlinePhoto.status, 200);
+  assert.equal(inlinePhoto.headers.get('content-type'), 'image/png');
+  assert.match(inlinePhoto.headers.get('content-disposition'), /inline;.*repair-after\.png/);
+  assert.deepEqual(Buffer.from(await inlinePhoto.arrayBuffer()), resolutionPhotoBytes);
+  const anonymousTracker = await call('track?id=' + id);
+  assert.equal(anonymousTracker.grievance.resolution_photos, undefined);
+  assert.equal((await fetch(photoUrl)).status, 403);
   assert.equal((await mine()).find(g => g.grievance_id === latest.id).status, 'Reopened');
   await act(citizen, 'CITIZEN_FEEDBACK', { score: 8 });
   const updates = (await notices(citizen)).items;
@@ -472,6 +602,13 @@ test('information requests persist, link both inboxes and accept only one owner 
   const { hash } = require('../src/lib/citizenAuth.ts').identitySchema.parse({ aadhaar });
   const tickets = [];
   t.after(async () => {
+    const storedAttachments = await prisma.attachment.findMany({
+      where: { grievanceId: { in: tickets } },
+      select: { storageKey: true },
+    });
+    await Promise.all(storedAttachments
+      .filter(row => row.storageKey)
+      .map(row => deleteAttachmentBlob(row.storageKey)));
     await prisma.portalEvent.deleteMany({ where: { target: { in: tickets } } });
     await prisma.grievance.deleteMany({ where: { id: { in: tickets } } });
     await prisma.citizen.deleteMany({ where: { phoneHash: hash } });
@@ -540,6 +677,13 @@ test('protected multipart filing, authenticated encryption and receipt-scoped cl
   const { decryptField } = require('../src/lib/dataProtection.ts');
   const tickets = [];
   t.after(async () => {
+    const storedAttachments = await prisma.attachment.findMany({
+      where: { grievanceId: { in: tickets } },
+      select: { storageKey: true },
+    });
+    await Promise.all(storedAttachments
+      .filter(row => row.storageKey)
+      .map(row => deleteAttachmentBlob(row.storageKey)));
     await prisma.portalEvent.deleteMany({ where: { target: { in: tickets } } });
     await prisma.grievance.deleteMany({ where: { id: { in: tickets } } });
     await prisma.$disconnect();
@@ -572,7 +716,11 @@ test('protected multipart filing, authenticated encryption and receipt-scoped cl
   corrupt[corrupt.length - 1] ^= 1;
   assert.throws(() => decryptField(corrupt, id + ':landmark'));
   const file = row.attachments[0];
-  assert.equal(decryptField(file.content, id + ':file:' + file.id).toString(), 'synthetic file bytes');
+  assert.ok(file.storageKey);
+  assert.equal(
+    decryptField(await readAttachmentBlob(file.storageKey), id + ':file:' + file.id).toString(),
+    'synthetic file bytes',
+  );
   assert.ok(!JSON.stringify(await call('officer/workspace', null, water)).includes(id));
   const track = 'track?id=' + id;
   await call(track, null, '', 404);

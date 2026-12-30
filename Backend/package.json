@@ -8,6 +8,7 @@
     "demo:policy": "node scripts/demo-policy.cjs",
     "test:phase1": "node --test scripts/phase1-security.test.cjs",
     "test:portal": "node --test scripts/portal.test.cjs",
+    "test:storage": "node --test scripts/attachment-storage.test.cjs",
     "test:agent": "node --test scripts/admin-agent.test.cjs",
     "demo:escalation": "node scripts/demo-escalation.cjs",
     "dev": "node scripts/ensure-ollama.mjs && next dev -p 3001",
@@ -19,6 +20,7 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
+    "db:migrate-attachments": "node scripts/migrate-attachment-storage.cjs",
     "db:seed": "prisma db seed",
     "db:seed-staff": "prisma db seed -- --staff-only"
   },
@@ -35,22 +37,22 @@
     "@prisma/client": "^6.16.3",
     "baileys": "^7.3.1",
     "bcryptjs": "^3.0.3",
-    "csv-parse": "^6.1.0",
+    "csv-parse": "^7.0.3",
     "ffmpeg-static": "^5.3.0",
     "jose": "^6.1.0",
-    "next": "^15.5.9",
+    "next": "^16.5.3",
     "onnxruntime-node": "^1.31.1",
     "qrcode-terminal": "^0.12.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/qrcode-terminal": "^0.12.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "prisma": "^6.16.3",
+    "prisma": "^8.0.1",
     "typescript": "~5.8.3"
   }
 }

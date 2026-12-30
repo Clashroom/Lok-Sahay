@@ -13,8 +13,9 @@ export async function register() {
     }
     if (process.env.NODE_ENV === 'development' && process.env.WHATSAPP_PROVIDER === 'baileys') {
       const { startBaileys } = await import('./lib/baileysSender');
-      const { pairChat } = await import('./lib/whatsapp');
-      void startBaileys(pairChat).catch(() => console.warn('[WhatsApp] Sender unavailable. Check local session storage.'));
+      const { pairChat, sendWhatsAppPairingConfirmation } = await import('./lib/whatsapp');
+      void startBaileys(pairChat, sendWhatsAppPairingConfirmation)
+        .catch(() => console.warn('[WhatsApp] Sender unavailable. Check local session storage.'));
     }
     if (process.env.NEXT_PHASE !== 'phase-production-build' && process.env.DATABASE_URL) {
       void import('./lib/presidio').then(m => m.checkPresidioHealth?.()).catch(() => {});

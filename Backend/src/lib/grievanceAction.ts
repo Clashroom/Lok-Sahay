@@ -23,7 +23,7 @@ import {
 } from '@/lib/policyAgent';
 
 const note = z.string().trim().min(1).max(5000);
-const policyAnswers = z.record(z.union([z.boolean(), z.number(), z.string().max(80)]));
+const policyAnswers = z.record(z.string(), z.union([z.boolean(), z.number(), z.string().max(80)]));
 const policyLandmark = z.string().trim().max(300).optional();
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('CITIZEN_POLICY_REPLY'), landmark: policyLandmark, answers: policyAnswers }),

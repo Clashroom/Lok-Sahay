@@ -21,7 +21,16 @@ export async function GET(request: NextRequest) {
     const owner = row.protectedFiling ? !staff && await receiptOwns(request, row)
       : !!row.phoneHash && user?.role === 'citizen' && user.phone_hash === row.phoneHash;
     if (row.protectedFiling && !staff && !owner) return failure('Grievance not found', 404);
-    return NextResponse.json({ data: { grievance: await caseView(row, owner || Boolean(staff), Boolean(staff)), owner } },
+    const view = await caseView(row, owner || Boolean(staff), Boolean(staff));
+    const resolutionPhotos = owner && ['RESOLVED', 'CLOSED'].includes(row.status)
+      ? (await prisma.attachment.findMany({
+          where: { grievanceId: row.id, name: { startsWith: 'officer-' } },
+          select: { id: true, name: true },
+          orderBy: { id: 'asc' },
+        })).filter(file => /\.(jpe?g|png|webp|gif)$/i.test(file.name))
+      : undefined;
+    const grievance = resolutionPhotos ? { ...view, resolution_photos: resolutionPhotos } : view;
+    return NextResponse.json({ data: { grievance, owner } },
       { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return failure('Tracker unavailable');
