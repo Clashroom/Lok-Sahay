@@ -12,6 +12,7 @@ import { screenIntake } from '@/lib/intakeSafety';
 import { encryptField } from '@/lib/dataProtection';
 import { issueReceipt } from '@/lib/privateReceipt';
 import { recordAgentResult, withTrace } from '@/lib/telemetry/tracing';
+import { summarizeCaseEvidence } from '@/lib/telemetry/caseEvidence';
 import { validateEvidenceContent } from '@/lib/evidenceValidation';
 import { enqueueIndexJob, grievanceContentRevision } from '@/lib/vectorStore';
 import {
@@ -241,6 +242,7 @@ export async function POST(request: NextRequest) {
 
       // P2-05: create pending IncidentProposal suggestions WITHOUT mutating any ticket's incidentId/status.
       let proposalId: string | null = null;
+      let proposalEvidence: { reportCount: number; score: number; reasonCodes: string[] } | null = null;
       if (!suppressAutomation) {
         const declinedRows = await tx.incidentProposal.findMany({
           where: { state: 'DECLINED', incidentKey: { startsWith: `${grievance.departmentId}::${grievance.categoryId}::` } },
@@ -291,6 +293,11 @@ export async function POST(request: NextRequest) {
             },
           });
           proposalId = proposal.id;
+          proposalEvidence = {
+            reportCount: suggestion.candidateIds.length,
+            score: suggestion.score,
+            reasonCodes: suggestion.reasonCodes,
+          };
         }
         // Enqueue narrative-free index job for eligible cases only (inference runs outside the tx).
         await enqueueIndexJob(tx, 'grievance', ticketId, grievanceContentRevision(grievance));
@@ -328,7 +335,7 @@ export async function POST(request: NextRequest) {
         policyVersion: decision.policyVersion,
         dueAt,
         proposalId,
-        linked: false,
+        proposalEvidence,
       };
     });
     return await withTrace('duplicate-agent', request, {
@@ -336,8 +343,11 @@ export async function POST(request: NextRequest) {
       sensitive: decision.sensitive,
       knownDetails: { categoryId: decision.categoryId },
     }, async () => {
-      const { linked, ...saved } = await save();
-      if (!decision.protectedFiling) recordAgentResult(Number(saved.proposalId ? 1 : linked), 'linked');
+      const { proposalEvidence, ...saved } = await save();
+      if (!suppressAutomation) {
+        recordAgentResult(Number(Boolean(saved.proposalId)), 'proposals');
+        await summarizeCaseEvidence({ kind: 'duplicate', proposal: proposalEvidence }, request.signal);
+      }
       return NextResponse.json({ data: {
         grievance: saved,
         privateReceipt: receipt?.receipt,

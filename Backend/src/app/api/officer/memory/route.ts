@@ -6,6 +6,7 @@ import { readLandmark } from '@/lib/dataProtection';
 import { describeRepairHistory } from '@/lib/recurrence';
 import { restricted, staffCaseScope } from '@/lib/caseAccess';
 import { recordAgentResult, withTrace } from '@/lib/telemetry/tracing';
+import { summarizeCaseEvidence } from '@/lib/telemetry/caseEvidence';
 
 export async function GET(request: NextRequest) {
   const user = await session(request);
@@ -37,6 +38,12 @@ export async function GET(request: NextRequest) {
         description: row.descriptionMasked,
       }, memory) : undefined;
       recordAgentResult(matches.length, 'matches');
+      await summarizeCaseEvidence({
+        kind: 'memory',
+        matchCount: matches.length,
+        verifiedFixCount: matches.filter(match => match.verified_fix).length,
+        topScore: matches.length ? Math.max(...matches.map(match => match.similarity_score)) : null,
+      }, request.signal);
       return NextResponse.json({
         data: {
           matches,

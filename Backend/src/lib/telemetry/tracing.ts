@@ -6,7 +6,7 @@ import { draftSummary, excluded, extractSessionIdFromRequest, resolveAuthenticat
 type Stage = 'request-validation' | 'queue-wait' | 'response-serialization' | 'speech-transcription'
   | 'location-extraction' | 'taluka-resolution' | 'locality-resolution' | 'locality-match-validation'
   | 'intake-agent' | 'description-generation' | 'grievance-rag-agent' | 'category-retrieval' | 'grounded-selection'
-  | 'qwen-generation'
+  | 'qwen-generation' | 'case-evidence-summary'
   | 'embedding-generation' | 'vector-search' | 'incident-proposal' | 'incident-resolve' | 'memory-ranking';
 type Failure = 'validation' | 'busy' | 'timeout' | 'cancelled' | 'model' | 'processing' | 'structured-output';
 
@@ -82,10 +82,10 @@ export function recordRagOutcome(agent: Span | undefined, outcome: RagOutcome) {
   agent?.setAttribute('rag.outcome', outcome);
 }
 
-export function recordAgentResult(count: number, kind: 'matches' | 'linked') {
+export function recordAgentResult(count: number, kind: 'matches' | 'proposals') {
   const state = current();
   if (!state || state.excluded) return;
-  state.draftStatus = kind === 'matches' ? count + ' similar cases' : count ? 'Linked to existing report' : 'Standalone report';
+  state.draftStatus = kind === 'matches' ? count + ' similar cases' : count ? 'Duplicate proposal pending review' : 'No duplicate proposal';
   state.root.setAttribute('agent.' + kind, count);
 }
 
