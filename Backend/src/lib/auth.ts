@@ -23,7 +23,7 @@ export async function authenticateDemoAccount(id: string, password: string): Pro
   return {
     id: account.id,
     display_name: account.displayName,
-    role: account.role === 'ADMIN' ? 'admin' : 'officer',
+    role: account.role === 'ADMIN' ? 'admin' : account.role === 'POSTAL_DESK' ? 'postal_desk' : 'officer',
     department_id: account.departmentId,
   };
 }

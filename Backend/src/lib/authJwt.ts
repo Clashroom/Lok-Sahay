@@ -6,7 +6,7 @@ export const AUTH_COOKIE_NAME = 'loksahay_session';
 export const AUTH_TOKEN_TTL_SECONDS = 60 * 60;
 export const CITIZEN_AUTH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
-export type AuthRole = 'citizen' | 'officer' | 'admin';
+export type AuthRole = 'citizen' | 'officer' | 'admin' | 'postal_desk';
 
 export interface AuthUser {
   id: string;
@@ -53,7 +53,7 @@ export async function verifyAuthToken(token: string): Promise<AuthUser> {
   const claims = payload as AuthTokenPayload;
   if (
     typeof claims.sub !== 'string'
-    || (claims.role !== 'citizen' && claims.role !== 'officer' && claims.role !== 'admin')
+    || (claims.role !== 'citizen' && claims.role !== 'officer' && claims.role !== 'admin' && claims.role !== 'postal_desk')
     || typeof claims.department_id !== 'string'
     || typeof claims.display_name !== 'string'
   ) {

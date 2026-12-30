@@ -16,6 +16,7 @@ const labels: Record<string, [string, string, string]> = {
   CITIZEN_REPLY_INFO: ['Complainant replied to the information request', 'शिकायतकर्ता ने जानकारी के अनुरोध का उत्तर दिया', 'तक्रारदाराने माहितीच्या विनंतीला उत्तर दिले'],
   NEW_GRIEVANCE: ['New grievance for review', 'समीक्षा के लिए नई शिकायत', 'पुनरावलोकनासाठी नवीन तक्रार'],
   YOUR_GRIEVANCE: ['Your grievance was received', 'आपकी शिकायत प्राप्त हुई', 'तुमची तक्रार प्राप्त झाली'],
+  POSTAL_INTAKE_SUBMIT: ['Your postal mail letter was received and filed', 'आपका डाक पत्र प्राप्त कर शिकायत दर्ज की गई है', 'तुमचे टपाल पत्र प्राप्त होऊन तक्रार नोंदवली आहे'],
   REVIEW_RESOLUTION: ['Please review the resolution', 'कृपया समाधान की समीक्षा करें', 'कृपया निराकरण तपासा'],
   INTAKE_SUBMIT: ['Received for review', 'समीक्षा के लिए प्राप्त', 'पुनरावलोकनासाठी प्राप्त'],
   PARTIAL_CLOSURE: ['Partial closure · work continues', 'आंशिक समाधान · काम जारी है', 'अंशतः निराकरण · काम सुरू आहे'],
@@ -54,7 +55,7 @@ const labels: Record<string, [string, string, string]> = {
   live: ['Connected endpoint', 'कॉन्फ़िगर किया गया', 'सेट केलेले'],
 };
 
-export function notificationText(language: string, key: string, role?: 'citizen' | 'officer' | 'admin') {
+export function notificationText(language: string, key: string, role?: 'citizen' | 'officer' | 'admin' | 'postal_desk') {
   if (key === 'INTAKE_SUBMIT') key = role === 'citizen' ? 'YOUR_GRIEVANCE' : 'NEW_GRIEVANCE';
   if (key === 'RESOLVE_CASE' && role === 'citizen') key = 'REVIEW_RESOLUTION';
   return labels[key]?.[language === 'mr' ? 2 : language === 'hi' ? 1 : 0] ?? key;

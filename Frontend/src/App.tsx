@@ -28,6 +28,7 @@ const AdminAgentPage = lazy(() => import('./pages/admin/AdminAgentPage'));
 const AdminPolicyPage = lazy(() => import('./pages/admin/AdminPolicyPage'));
 const AdminAuditPage = lazy(() => import('./pages/admin/AdminAuditPage'));
 const AdminTracesPage = lazy(() => import('./pages/admin/AdminTracesPage'));
+const PostalDeskPage = lazy(() => import('./pages/PostalDeskPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
 function RouteLoadingFallback() {
@@ -176,6 +177,8 @@ export default function App() {
                 <Route path="/admin/traces" element={<AdminTracesPage />} />
                 <Route path="/admin/profile" element={<ProfileDetailsPage />} />
                 <Route path="/admin/change-password" element={<ChangePasswordPage />} />
+
+                <Route path="/postal" element={<PostalDeskPage />} />
 
                 <Route path="*" element={<NotFoundPage />} />
                 </Routes>

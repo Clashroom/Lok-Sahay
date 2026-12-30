@@ -466,7 +466,7 @@ export interface RecurrenceItem {
   latest_date: string;
 }
 
-export type UserRole = 'citizen' | 'officer' | 'admin';
+export type UserRole = 'citizen' | 'officer' | 'admin' | 'postal_desk';
 
 export interface UserSession {
   authenticated: boolean;

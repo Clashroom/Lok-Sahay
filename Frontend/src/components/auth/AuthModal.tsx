@@ -308,9 +308,9 @@ export default function AuthModal() {
     navigate(LANDING_ROUTES.citizenDashboard);
   };
 
-  const handleAuthoritySuccess = (role: 'officer' | 'admin') => {
+  const handleAuthoritySuccess = (role: 'officer' | 'admin' | 'postal_desk') => {
     closeModal();
-    navigate(role === 'admin' ? '/admin' : '/officer');
+    navigate(role === 'admin' ? '/admin' : role === 'postal_desk' ? '/postal' : '/officer');
   };
 
   return (

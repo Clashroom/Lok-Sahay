@@ -1,0 +1,9 @@
+# Local IndicOCR FastAPI server dependencies (CPU-only; keeps GPU VRAM free for Ollama).
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9
+gguf>=0.10
+numpy>=1.26
+pillow>=10.0
+torch>=2.4
+transformers>=5.7

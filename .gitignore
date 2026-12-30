@@ -69,6 +69,14 @@ current_render*.png
 kf_heading_ref.png
 card_crop_ref.png
 
+# Local AI / OCR / Voice Model Weights
+Backend/models/
+**/models/**/*.gguf
+**/models/**/*.safetensors
+**/models/**/*.onnx
+**/models/**/*.onnx.data
+**/models/**/llama/
+
 # Graphify local machine paths & cache
 **/graphify-out/.graphify_*
 **/graphify-out/cache/

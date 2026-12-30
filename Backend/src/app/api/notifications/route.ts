@@ -9,6 +9,7 @@ import { failure, session } from '@/lib/portal';
 import { initialDelivery, webhookConfig } from '@/lib/webhooks';
 
 async function accessibleEvents(user: AuthUser): Promise<Prisma.NotificationWhereInput | null> {
+  if (user.role === 'postal_desk') return { OR: [] };
   if (user.role !== 'citizen') {
     const scope = await staffCaseScope(prisma, user);
     if (!scope) return null;

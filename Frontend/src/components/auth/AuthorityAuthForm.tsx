@@ -29,7 +29,7 @@ interface AuthorityAuthFormProps {
   portalId: string;
   onPortalIdChange: (value: string) => void;
   copy: AuthorityAuthCopy;
-  onSuccess: (role: 'officer' | 'admin') => void;
+  onSuccess: (role: 'officer' | 'admin' | 'postal_desk') => void;
   onBusyChange: (busy: boolean) => void;
   onStatusChange: (msg: AuthStatusMessageData | null) => void;
   statusMessage: AuthStatusMessageData | null;
@@ -96,7 +96,7 @@ export default function AuthorityAuthForm({
         return;
       }
       const session = loginAsOfficer(matched.id, matched.role, matched.department_id);
-      onSuccess(session.role === 'admin' ? 'admin' : 'officer');
+      onSuccess(session.role === 'admin' ? 'admin' : session.role === 'postal_desk' ? 'postal_desk' : 'officer');
       return;
     }
 
@@ -107,7 +107,7 @@ export default function AuthorityAuthForm({
       if (!session || session.role === 'citizen') {
         throw new Error('Could not verify staff session. Please try again.');
       }
-      onSuccess(session.role === 'admin' ? 'admin' : 'officer');
+      onSuccess(session.role === 'admin' ? 'admin' : session.role === 'postal_desk' ? 'postal_desk' : 'officer');
     } catch (error) {
       if (!mountedRef.current || reqId !== requestIdRef.current) return;
       const text =

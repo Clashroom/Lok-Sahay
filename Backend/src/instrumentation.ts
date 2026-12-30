@@ -7,6 +7,10 @@ export async function register() {
     initialize();
     const { startNotificationWorker } = await import('./lib/notificationWorker');
     startNotificationWorker();
+    if (process.env.NEXT_PHASE !== 'phase-production-build' && process.env.DATABASE_URL) {
+      const { startPostalWorker } = await import('./lib/postalWorker');
+      startPostalWorker();
+    }
     if (process.env.NODE_ENV === 'development') {
       const { startWhatsAppWorker } = await import('./lib/whatsappWorker');
       startWhatsAppWorker();

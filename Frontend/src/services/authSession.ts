@@ -9,7 +9,7 @@ export interface PreviewAccount {
   id: string;
   passwordHint: string;
   display_name: string;
-  role: Extract<UserRole, 'officer' | 'admin'>;
+  role: Extract<UserRole, 'officer' | 'admin' | 'postal_desk'>;
   department_id: string;
 }
 
@@ -78,6 +78,13 @@ export const LOCAL_PREVIEW_ACCOUNTS: PreviewAccount[] = [
     role: 'admin',
     department_id: 'D020',
   },
+  {
+    id: 'DAK-NANDED-01',
+    passwordHint: 'demo',
+    display_name: 'Nanded Inward Mail Desk',
+    role: 'postal_desk',
+    department_id: 'D020',
+  },
 ];
 
 let memorySession: UserSession | null = null;
@@ -98,7 +105,7 @@ function readStoredSession(): UserSession | null {
       typeof parsed === 'object' &&
       parsed.authenticated &&
       typeof parsed.user_id === 'string' &&
-      (parsed.role === 'citizen' || parsed.role === 'officer' || parsed.role === 'admin')
+      (parsed.role === 'citizen' || parsed.role === 'officer' || parsed.role === 'admin' || parsed.role === 'postal_desk')
     ) {
       memorySession = parsed;
       return parsed;
@@ -174,7 +181,7 @@ export function loginAsCitizen(
 
 export function loginAsOfficer(
   id: string,
-  role: Extract<UserRole, 'officer' | 'admin'> = 'officer',
+  role: Extract<UserRole, 'officer' | 'admin' | 'postal_desk'> = 'officer',
   departmentId?: string
 ): UserSession {
   if (ENABLE_BACKEND_API) throw new Error('Preview sign-in disabled');

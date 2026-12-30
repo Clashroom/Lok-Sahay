@@ -44,6 +44,7 @@ async function main() {
     ['PMC-JE-1042', 'Er. A. Kulkarni (Duty Officer - PWD)', 'OFFICER', 'D001'],
     ['REV-NANDED-01', 'Protected Case Reviewer', 'OFFICER', 'D020'],
     ['ADM-NANDED-01', 'District Grievance Nodal Admin', 'ADMIN', 'D020'],
+    ['DAK-NANDED-01', 'Nanded Inward Mail Desk', 'POSTAL_DESK', 'D020'],
   ];
   const departments = parse(await fs.readFile(path.join(DATASET_DIR, 'V2', 'department_directory.csv'), 'utf8'),
     { bom: true, columns: true, skip_empty_lines: true, trim: true });

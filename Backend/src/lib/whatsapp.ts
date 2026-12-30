@@ -99,6 +99,7 @@ export async function pairChat(from: string, body: string) {
 
 const messages: Record<string, string> = {
   INTAKE_SUBMIT: 'Your grievance was received.',
+  POSTAL_INTAKE_SUBMIT: 'Your postal mail letter was received and filed as a grievance.',
   CASE_REOPENED: 'Your grievance has been reopened for review.',
   CASE_OVERDUE: 'The service deadline was missed. Your case has been escalated.',
   ESCALATION_APPROVED: 'Escalation approved. A new service window has started.',

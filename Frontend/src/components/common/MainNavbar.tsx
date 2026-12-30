@@ -55,11 +55,14 @@ export default function MainNavbar() {
   }, [userMenuOpen]);
 
   const isStaffSession = Boolean(
-    session && session.authenticated && (session.role === 'officer' || session.role === 'admin'),
+    session &&
+      session.authenticated &&
+      (session.role === 'officer' || session.role === 'admin' || session.role === 'postal_desk'),
   );
   const isCitizenSession = Boolean(session && session.authenticated && session.role === 'citizen');
 
-  const deskPath = session?.role === 'admin' ? '/admin' : '/officer';
+  const deskPath =
+    session?.role === 'admin' ? '/admin' : session?.role === 'postal_desk' ? '/postal' : '/officer';
 
   const routeLinks = [
     { label: t.nav.home, to: '/', isActive: pathname === '/' },
@@ -91,6 +94,7 @@ export default function MainNavbar() {
     if (
       pathname.startsWith('/officer') ||
       pathname.startsWith('/admin') ||
+      pathname.startsWith('/postal') ||
       pathname.startsWith('/citizen')
     ) {
       navigate('/');

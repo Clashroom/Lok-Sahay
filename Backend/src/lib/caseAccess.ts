@@ -28,7 +28,7 @@ async function protectedCategoryIds(): Promise<string[]> {
 // Never authorize a case from a client-supplied department, assignee or a stale staff JWT.
 // Call inside the transaction for writes, after obtaining the grievance lock.
 export async function staffCaseScope(db: Prisma.TransactionClient, user: AuthUser) {
-  if (user.role === 'citizen') return null;
+  if (user.role === 'citizen' || user.role === 'postal_desk') return null;
   const staff = await db.user.findUnique({
     where: { id: user.id }, select: { role: true, departmentId: true },
   });
