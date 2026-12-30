@@ -4,6 +4,48 @@ if ($WhatsApp -and ($Frontend -or $Production)) { throw 'WhatsApp requires the d
 if (!$Frontend -and (Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAction SilentlyContinue)) {
     throw 'A backend is already listening on port 3001. Stop the old backend with Ctrl+C before starting another one. Use -Phoenix to enable tracing.'
 }
+
+function Ensure-IndicOcr {
+    $ocrPort = if ($env:OCR_PORT) { [int]$env:OCR_PORT } else { 8008 }
+    if (Get-NetTCPConnection -State Listen -LocalPort $ocrPort -ErrorAction SilentlyContinue) {
+        Write-Host "IndicOCR is already running on port $ocrPort."
+        return
+    }
+    $ocrScript = Join-Path $Backend 'scripts\ocr\indicocr_server.py'
+    $ocrModelDir = if ($env:INDICOCR_DIR) { $env:INDICOCR_DIR } else { Join-Path $Backend 'models\indicocr' }
+    $ocrPythonCandidates = @($env:OCR_PYTHON, (Join-Path $Repo '.venv\Scripts\python.exe'), (Join-Path $Backend '.venv\Scripts\python.exe')) |
+        Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+    $ocrPython = $ocrPythonCandidates | Select-Object -First 1
+    if (!(Test-Path -LiteralPath $ocrScript) -or !$ocrPython -or !(Test-Path -LiteralPath $ocrModelDir)) {
+        Write-Warning "Skipping IndicOCR auto-start (requires script, .venv Python, and models at $ocrModelDir)."
+        return
+    }
+    New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
+    $outLog = Join-Path $DataRoot 'indicocr.out.log'
+    $errLog = Join-Path $DataRoot 'indicocr.err.log'
+    Write-Host "Starting IndicOCR server on http://127.0.0.1:$ocrPort..."
+    $proc = Start-Process -FilePath $ocrPython -ArgumentList @($ocrScript) -WorkingDirectory $Repo -WindowStyle Hidden `
+        -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            Invoke-LocalProbe "http://127.0.0.1:$ocrPort/health"
+            Write-Host "IndicOCR is ready on http://127.0.0.1:$ocrPort."
+            return
+        } catch {
+            if ($proc.HasExited) {
+                Write-Warning "IndicOCR exited before becoming ready (code $($proc.ExitCode)). Check $errLog."
+                return
+            }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    Write-Warning "IndicOCR did not respond on port $ocrPort within 30s; backend will continue starting. Check $errLog."
+}
+
+if (!$Frontend) {
+    Ensure-IndicOcr
+}
 if ($Phoenix) {
     if ($Frontend) { throw 'Use -Phoenix with the backend, not -Frontend.' }
     # Reuse a managed instance; new combined local demos need no LAN listener.
