@@ -94,6 +94,7 @@ export function addParallelBranch(
   departmentName: string,
   note: string,
   assignedBy: string,
+  forcedId?: string,
 ): ParallelDepartmentBranch[] {
   const key = normKey(grievanceId);
   const existing = listParallelBranches(key);
@@ -101,7 +102,7 @@ export function addParallelBranch(
     return existing;
   }
   const branch: ParallelDepartmentBranch = {
-    id: `br-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    id: forcedId || `br-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     grievanceId: key,
     departmentId,
     departmentName,

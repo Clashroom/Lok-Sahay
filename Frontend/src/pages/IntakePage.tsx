@@ -1,6 +1,5 @@
 import { api, ApiError } from '../services/api';
 import { filingCopy } from '../config/filingCopy';
-import { ReceiptNotice } from '../components/tracker/PrivateAccess';
 import {
   useCallback,
   useEffect,
@@ -143,6 +142,42 @@ const MY_DRAFTS_BUTTON_LABEL: Record<Language, string> = {
   hi: 'मेरे ड्राफ्ट',
   mr: 'माझे मसुदे',
 };
+
+const ANON_COPY_LABELS: Record<Language, { copy: string; copied: string }> = {
+  en: { copy: 'Copy Tracking Key', copied: 'Tracking Key Copied' },
+  hi: { copy: 'ट्रैकिंग कुंजी कॉपी करें', copied: 'ट्रैकिंग कुंजी कॉपी हुई' },
+  mr: { copy: 'ट्रॅकिंग की कॉपी करा', copied: 'ट्रॅकिंग की कॉपी झाली' },
+};
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to execCommand fallback below.
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.left = '-9999px';
+    textarea.style.top = '-9999px';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 const ENABLE_THREE_STEP_FORM = false;
 const PRIVACY_UNAVAILABLE_MESSAGE =
@@ -303,13 +338,13 @@ export default function IntakePage() {
   // Submission Success Modal
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
   const [privateReceipt, setPrivateReceipt] = useState('');
-  const [receiptSaved, setReceiptSaved] = useState(false);
-  const needsReceipt = Boolean(privateReceipt && !receiptSaved);
+  const [copiedReceipt, setCopiedReceipt] = useState(false);
   const [submittedRecord, setSubmittedRecord] = useState<Pick<GrievanceRecord, 'id' | 'district' | 'urgency'> | null>(null);
   const [submittedCategoryRow, setSubmittedCategoryRow] = useState<CategoryMasterRow | undefined>(
     undefined
   );
   const [copiedTicket, setCopiedTicket] = useState(false);
+  const receiptCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Refs
   const [intakeSession, setIntakeSession] = useState(() => globalThis.crypto?.randomUUID?.());
@@ -396,6 +431,7 @@ export default function IntakePage() {
   useEffect(() => {
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (receiptCopyTimerRef.current) clearTimeout(receiptCopyTimerRef.current);
       if (chatThinkTimerRef.current) clearTimeout(chatThinkTimerRef.current);
       if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
       voiceRequestRef.current?.abort();
@@ -462,14 +498,13 @@ export default function IntakePage() {
   };
 
   const handleFileAnother = useCallback(() => {
-    if (needsReceipt) return;
     setPrivateReceipt('');
-    setReceiptSaved(false);
+    setCopiedReceipt(false);
     setSubmissionSuccess(false);
     setSubmittedRecord(null);
     setSubmittedCategoryRow(undefined);
     handleFullReset();
-  }, [handleFullReset, needsReceipt]);
+  }, [handleFullReset]);
 
   // Focus trap, Escape dismiss, and focus restoration for Submission Success Modal
   useEffect(() => {
@@ -611,12 +646,10 @@ export default function IntakePage() {
 
   const handleCopyTranscript = async () => {
     if (!voicePreviewText.trim()) return;
-    try {
-      await navigator.clipboard.writeText(voicePreviewText);
+    const copied = await copyToClipboard(voicePreviewText);
+    if (copied) {
       setCopiedTranscript(true);
       window.setTimeout(() => setCopiedTranscript(false), 2000);
-    } catch {
-      // Ignore clipboard permission errors
     }
   };
 
@@ -1273,16 +1306,21 @@ export default function IntakePage() {
   };
 
   const handleCopyTicket = async () => {
-    if (!submittedRecord) return;
-    try {
-      if (!navigator.clipboard?.writeText) return;
-      await navigator.clipboard.writeText(submittedRecord.id);
-      setCopiedTicket(true);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopiedTicket(false), 2500);
-    } catch {
-      // Do not display false "Copied" feedback if clipboard access is blocked.
-    }
+    if (!submittedRecord?.id) return;
+    const ok = await copyToClipboard(submittedRecord.id);
+    if (!ok) return;
+    setCopiedTicket(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedTicket(false), 2500);
+  };
+
+  const handleCopyReceipt = async () => {
+    if (!privateReceipt) return;
+    const ok = await copyToClipboard(privateReceipt);
+    if (!ok) return;
+    setCopiedReceipt(true);
+    if (receiptCopyTimerRef.current) clearTimeout(receiptCopyTimerRef.current);
+    receiptCopyTimerRef.current = setTimeout(() => setCopiedReceipt(false), 2500);
   };
 
   // Keyboard tablist navigation
@@ -3645,7 +3683,7 @@ export default function IntakePage() {
                 <span className="inline-block px-5 py-2 rounded-xl bg-emerald-50 border border-emerald-200/80 text-2xl font-mono font-black text-[#0B2545] tracking-wider tabular-nums select-all">
                   {submittedRecord.id}
                 </span>
-                <div className="flex items-center justify-center">
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <motion.button
                     type="button"
                     whileTap={prefersReduced ? undefined : { scale: 0.96 }}
@@ -3684,6 +3722,47 @@ export default function IntakePage() {
                       )}
                     </AnimatePresence>
                   </motion.button>
+
+                  {privateReceipt && (
+                    <motion.button
+                      type="button"
+                      whileTap={prefersReduced ? undefined : { scale: 0.96 }}
+                      onClick={() => void handleCopyReceipt()}
+                      className={`min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-bold transition-colors duration-200 cursor-pointer ${
+                        copiedReceipt
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                          : 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950'
+                      }`}
+                    >
+                      <AnimatePresence mode="wait" initial={false}>
+                        {copiedReceipt ? (
+                          <motion.span
+                            key="receipt-copied"
+                            initial={prefersReduced ? false : { opacity: 0, scale: 0.85 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={prefersReduced ? undefined : { opacity: 0, scale: 0.85 }}
+                            transition={{ duration: 0.14, ease: CIVIC_EASE }}
+                            className="inline-flex items-center gap-1.5"
+                          >
+                            <ClipboardDocumentCheckIcon className="w-4 h-4 text-emerald-700 shrink-0" />
+                            <span>{ANON_COPY_LABELS[language].copied}</span>
+                          </motion.span>
+                        ) : (
+                          <motion.span
+                            key="receipt-copy"
+                            initial={prefersReduced ? false : { opacity: 0, scale: 0.85 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={prefersReduced ? undefined : { opacity: 0, scale: 0.85 }}
+                            transition={{ duration: 0.14, ease: CIVIC_EASE }}
+                            className="inline-flex items-center gap-1.5"
+                          >
+                            <ClipboardDocumentIcon className="w-4 h-4 text-amber-800 shrink-0" />
+                            <span>{ANON_COPY_LABELS[language].copy}</span>
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+                    </motion.button>
+                  )}
                 </div>
                 <p className="text-xs text-emerald-800 font-semibold pt-0.5">
                   {t.intake.successModal.targetLabel}:{' '}
@@ -3693,11 +3772,8 @@ export default function IntakePage() {
                 </p>
               </div>
 
-              {privateReceipt && <ReceiptNotice secret={privateReceipt} saved={receiptSaved} onSaved={setReceiptSaved} />}
               <div className="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 <Link
-                  aria-disabled={needsReceipt}
-                  onClick={event => { if (needsReceipt) event.preventDefault(); }}
                   to={`/tracker?id=${submittedRecord.id}`}
                   className="min-h-[44px] w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-[#0B2545] hover:bg-[#102E54] text-white font-semibold text-sm shadow-xs transition-colors flex items-center justify-center gap-2"
                 >
@@ -3709,7 +3785,6 @@ export default function IntakePage() {
                 <button
                   type="button"
                   onClick={handleFileAnother}
-                  disabled={needsReceipt}
                   className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-[#0B2545] font-semibold text-sm transition-colors whitespace-nowrap cursor-pointer"
                 >
                   {t.intake.successModal.fileAnotherBtn}

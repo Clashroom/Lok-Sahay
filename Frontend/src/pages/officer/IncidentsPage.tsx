@@ -12,7 +12,9 @@ import {
   XCircleIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
+import { FileText } from 'lucide-react';
 import OfficerLayout from '../../components/layout/OfficerLayout';
+import IncidentClusterActions from '../../components/officer/IncidentClusterActions';
 import {
   AiSuggestionLabel,
   EmptyState,
@@ -763,6 +765,93 @@ export default function IncidentsPage() {
                       </div>
                     </div>
 
+                    {/* Incident Overview Section */}
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
+                      <div className="flex items-center gap-2 pb-2 border-b border-slate-200">
+                        <span
+                          className="size-7 rounded-lg bg-white border border-slate-200 text-[#0B2545] flex items-center justify-center shrink-0"
+                          aria-hidden="true"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                        </span>
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0B2545]">
+                          Incident Overview
+                        </h3>
+                      </div>
+
+                      <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3 text-xs">
+                        <div>
+                          <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Primary Ticket
+                          </dt>
+                          <dd className="mt-0.5 font-mono font-bold text-[#0B2545]">
+                            {(selectedIncident.primary_id ?? selectedIncident.member_ids[0]) ? (
+                              <Link
+                                to={`/officer/cases/${encodeURIComponent(
+                                  selectedIncident.primary_id ?? selectedIncident.member_ids[0],
+                                )}`}
+                                className="hover:text-[#C2410C] hover:underline"
+                              >
+                                {selectedIncident.primary_id ?? selectedIncident.member_ids[0]}
+                              </Link>
+                            ) : (
+                              '—'
+                            )}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Department
+                          </dt>
+                          <dd className="mt-0.5 font-semibold text-slate-900 truncate">
+                            {getDepartmentById(selectedIncident.department_id)?.department_name ??
+                              selectedIncident.department_id}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Priority
+                          </dt>
+                          <dd className="mt-0.5 font-bold text-[#C2410C]">
+                            {selectedIncident.priority}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Location
+                          </dt>
+                          <dd className="mt-0.5 font-semibold text-slate-900 truncate">
+                            {selectedIncident.locality}, {selectedIncident.taluka}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Earliest Due
+                          </dt>
+                          <dd className="mt-0.5 font-mono font-semibold text-slate-900">
+                            {selectedIncident.earliest_due_date
+                              ? selectedIncident.earliest_due_date.slice(0, 10)
+                              : '—'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            Revision Status
+                          </dt>
+                          <dd className="mt-0.5 font-mono font-semibold text-slate-900">
+                            rev {selectedIncident.membership_revision ?? 1}
+                            {selectedIncident.confirmed_revision != null
+                              ? ` (confirmed ${selectedIncident.confirmed_revision})`
+                              : ' (unconfirmed)'}
+                          </dd>
+                        </div>
+                      </dl>
+
+                      <p className="text-xs sm:text-sm text-slate-700 leading-relaxed pt-2 border-t border-slate-200/80">
+                        {selectedIncident.summary}
+                      </p>
+                    </div>
+
                     {/* Member Status Breakdown */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
                       <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
@@ -791,10 +880,6 @@ export default function IncidentsPage() {
                       </div>
                     </div>
 
-                    <p className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
-                      {selectedIncident.summary}
-                    </p>
-
                     {selectedIncident.conflicts && selectedIncident.conflicts.length > 0 && (
                       <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-900 space-y-1">
                         <p className="font-bold">Recorded Conflicts:</p>
@@ -814,6 +899,18 @@ export default function IncidentsPage() {
                         {selectedIncident.status === 'Resolved' ? 'View primary ticket' : 'Manage primary ticket'} ·{' '}
                         {selectedIncident.primary_id}
                       </Link>
+                    )}
+
+                    {/* Cluster Officer Actions (for Approved / Confirmed Incidents only) */}
+                    {selectedIncident.status === 'Confirmed Incident' && (
+                      <IncidentClusterActions
+                        incident={selectedIncident}
+                        actorId={actorId}
+                        onUpdated={(message, type = 'success') => {
+                          setRefreshTick((t) => t + 1);
+                          setFeedback({ type, text: message });
+                        }}
+                      />
                     )}
 
                     {/* Merge Control */}

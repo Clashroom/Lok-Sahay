@@ -32,7 +32,6 @@ import TrackerStatusPanel from '../components/tracker/TrackerStatusPanel';
 import TrackerFeedbackCard from '../components/tracker/TrackerFeedbackCard';
 import TrackerTimeline from '../components/tracker/TrackerTimeline';
 import ReadAloudButton from '../components/tracker/ReadAloudButton';
-import { PrivateAccess } from '../components/tracker/PrivateAccess';
 import {
   buildTrackerTimeline,
   computeTrackerCaseMetrics,
@@ -333,18 +332,6 @@ function TrackerContent({
               : 'lg:col-span-12 max-w-xl mx-auto w-full'
           } space-y-6`}
         >
-          {ENABLE_BACKEND_API && !isLoading && (!activeRecord || (ticket?.owner && isProtected)) && (
-            <PrivateAccess key={trimmedQueryParam || 'new'} ticketId={trimmedQueryParam ?? ''}
-              unlocked={Boolean(ticket?.owner && isProtected)}
-              onChange={id => {
-                setTicket(null);
-                setLookupError('');
-                setSearchInput(id);
-                setIsLoading(!!id);
-                if (id === trimmedQueryParam) setStoreVersion(v => v + 1);
-                else onNavigateTicket(id);
-              }} />
-          )}
           <TrackerStatusPanel
             searchInput={searchInput}
             onSearchInputChange={setSearchInput}
