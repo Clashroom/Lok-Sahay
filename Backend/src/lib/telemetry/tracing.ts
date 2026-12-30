@@ -4,7 +4,7 @@ import { current, initialize, type RagOutcome } from './provider';
 import { draftSummary, excluded, extractSessionIdFromRequest, resolveAuthenticatedUserId, restrictedCategory, sessionInput } from './privacy';
 
 type Stage = 'request-validation' | 'queue-wait' | 'response-serialization' | 'speech-transcription' | 'whatsapp-otp-send'
-  | 'location-extraction' | 'taluka-resolution' | 'locality-resolution' | 'locality-match-validation'
+  | 'scope-classification' | 'location-extraction' | 'taluka-resolution' | 'locality-resolution' | 'locality-match-validation'
   | 'intake-agent' | 'description-generation' | 'policy-field-extraction' | 'conversational-reply'
   | 'grievance-rag-agent' | 'category-retrieval' | 'grounded-selection'
   | 'qwen-generation' | 'case-evidence-summary'

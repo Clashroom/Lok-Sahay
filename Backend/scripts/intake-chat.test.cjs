@@ -1015,4 +1015,160 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     assert.equal(recovered.draftReadiness, 'ready_to_submit');
     assert.equal(recovered.fieldSlots.find((s) => s.id === 'locality').status, 'filled');
   });
+
+  await t.test('uses model-based scope-classification (no regex guardrails) to refuse off-topic queries, isolate portal questions, and fix can->canal substring matching', async () => {
+    activeSnapshot = v4;
+    const { findSuggestedCategories } = require('@/lib/intakeChat');
+    const cats = [
+      ...basePayload.categoryOptions,
+      { id: 'C023', category: 'Agriculture', subcategory: 'Irrigation support / canal maintenance', department: 'Agriculture Department', defaultPriority: 'HIGH' },
+      { id: 'C028', category: 'District Coordination', subcategory: 'Complaint routed to wrong department', department: 'District Grievance Coordination Cell', defaultPriority: 'LOW' },
+    ];
+    const locs = [
+      { id: '1', taluka: 'Nanded', locality: 'CIDCO' },
+      { id: '2', taluka: 'Nanded', locality: 'Shivaji Nagar' },
+    ];
+
+    // Token/prefix match prevents "can" from matching "canal" (C023), while "canal" still matches C023.
+    assert.deepEqual(findSuggestedCategories('how can i be the president of this country?', cats), []);
+    assert.deepEqual(findSuggestedCategories('irrigation canal is broken', cats).map((c) => c.id), ['C023']);
+
+    // Replay the reported 3-turn transcript using scope-classification from the LLM.
+    mockResponder = (props) => {
+      if ('scope' in props) return { scope: 'off_topic' };
+      if ('description' in props) return { action: 'update', description: 'Should never be written.' };
+      if ('reply' in props) return { reply: 'Should never be emitted.' };
+      return {};
+    };
+
+    const t1 = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: cats,
+      localityOptions: locs,
+      text: 'who is the president of india?',
+      knownDetails: { taluka: 'Nanded' },
+      history: [],
+    });
+    assert.ok(llmStages.some((keys) => keys.includes('scope')));
+    assert.ok(!llmStages.some((keys) => keys.includes('description')));
+    assert.ok(!llmStages.some((keys) => keys.includes('reply')));
+    assert.equal(t1.turnIntent, 'off_topic');
+    assert.equal(t1.description, '');
+    assert.equal(t1.categoryId, null);
+    assert.deepEqual(t1.suggestedCategories, []);
+    assert.equal(t1.lastAskedField, 'description');
+    assert.match(t1.reply, /only help with Nanded district civic grievances/i);
+
+    llmStages.length = 0;
+    const t2 = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: cats,
+      localityOptions: locs,
+      text: 'how can i be the president of this country?',
+      knownDetails: { taluka: 'Nanded', lastAskedField: t1.lastAskedField },
+      history: [
+        { role: 'citizen', text: 'who is the president of india?' },
+        { role: 'assistant', text: t1.reply },
+      ],
+    });
+    assert.ok(llmStages.some((keys) => keys.includes('scope')));
+    assert.ok(!llmStages.some((keys) => keys.includes('reply')));
+    assert.equal(t2.turnIntent, 'off_topic');
+    assert.equal(t2.description, '');
+    assert.equal(t2.categoryId, null);
+    assert.doesNotMatch(t2.reply, /C023|Irrigation|canal|eligibility/i);
+
+    llmStages.length = 0;
+    const t3 = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: cats,
+      localityOptions: locs,
+      text: 'Pick the closest category',
+      knownDetails: { taluka: 'Nanded', lastAskedField: t2.lastAskedField },
+      history: [
+        { role: 'citizen', text: 'how can i be the president of this country?' },
+        { role: 'assistant', text: t2.reply },
+      ],
+    });
+    assert.equal(llmStages.length, 0);
+    assert.equal(t3.description, '');
+    assert.equal(t3.categoryId, null);
+    assert.equal(t3.categoryAutoSelected, false);
+    assert.equal(t3.lastAskedField, 'description');
+    assert.doesNotMatch(t3.reply, /Irrigation|Agriculture|C023|C028|Which neighborhood/i);
+
+    // Mid-draft off-topic question preserves draft state and attempt count, then resumes pending question.
+    llmStages.length = 0;
+    const midOffTopic = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: cats,
+      localityOptions: locs,
+      text: 'who is the president of india?',
+      knownDetails: {
+        description: 'Deep pothole in Shivaji Nagar.',
+        categoryId: 'C001',
+        taluka: 'Nanded',
+        locality: 'Shivaji Nagar',
+        lastAskedField: 'landmark',
+        askedCounts: { landmark: 0 },
+      },
+      history: [{ role: 'citizen', text: 'Deep pothole in Shivaji Nagar.' }],
+    });
+    assert.equal(midOffTopic.turnIntent, 'off_topic');
+    assert.equal(midOffTopic.description, 'Deep pothole in Shivaji Nagar.');
+    assert.equal(midOffTopic.categoryId, 'C001');
+    assert.equal(midOffTopic.locality, 'Shivaji Nagar');
+    assert.equal(midOffTopic.lastAskedField, 'landmark');
+    assert.equal(midOffTopic.askedCounts.landmark, 0);
+    assert.match(midOffTopic.reply, /nearest public landmark/i);
+
+    // Portal question on empty draft answers without creating a draft.
+    llmStages.length = 0;
+    mockResponder = (props) => {
+      if ('scope' in props) return { scope: 'portal_question' };
+      if ('reply' in props) return { reply: 'Protected filing hides your identity from field departments.' };
+      if ('description' in props) return { action: 'update', description: 'Should not create draft.' };
+      return {};
+    };
+    const portalQ = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: cats,
+      localityOptions: locs,
+      text: 'How does protected filing work?',
+      knownDetails: { taluka: 'Nanded' },
+      history: [],
+    });
+    assert.equal(portalQ.description, '');
+    assert.equal(portalQ.categoryId, null);
+    assert.match(portalQ.reply, /Protected filing hides your identity/i);
+    assert.ok(!llmStages.some((keys) => keys.includes('description')));
+
+    // Civic complaint phrased as a question creates a draft normally and skips speculative conversational-reply.
+    llmStages.length = 0;
+    mockResponder = (props) => {
+      if ('scope' in props) return { scope: 'civic_grievance' };
+      if ('localityPhrase' in props) return { localityPhrase: 'Shivaji Nagar', talukaPhrase: null, landmark: null };
+      if ('localityId' in props) return { localityId: '2' };
+      if ('isPlausibleLocalityMatch' in props) return { isPlausibleLocalityMatch: true };
+      if ('description' in props) return { action: 'update', description: 'Irregular water supply in Shivaji Nagar for 3 days.' };
+      if ('categoryId' in props) return { categoryId: 'C004' };
+      if ('reply' in props) return { reply: 'Speculative answer should NOT run.' };
+      return {};
+    };
+    const civicQ = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: [
+        ...cats,
+        { id: 'C004', category: 'Water Supply', subcategory: 'Irregular water supply', department: 'Water Supply Department', defaultPriority: 'MEDIUM' },
+      ],
+      localityOptions: locs,
+      text: 'Why is there no water supply in Shivaji Nagar for 3 days?',
+      knownDetails: { taluka: 'Nanded' },
+      history: [],
+    });
+    assert.equal(civicQ.description, 'Irregular water supply in Shivaji Nagar for 3 days.');
+    assert.equal(civicQ.categoryId, 'C004');
+    assert.equal(civicQ.locality, 'Shivaji Nagar');
+    assert.ok(!llmStages.some((keys) => keys.includes('reply')));
+  });
 });
