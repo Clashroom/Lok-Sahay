@@ -1,3 +1,4 @@
+import { liveRead } from '../../services/liveRead';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck, ChevronRight, X } from 'lucide-react';
 import { api } from '../../services/api';
@@ -54,7 +55,7 @@ function InboxButton({ session }: { session: UserSession }) {
   const [busy, setBusy] = useState(false);
   const readPrefix = 'loksahay_notice_read:' + session.role + ':' + session.user_id + ':';
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (background = false) => {
     const request = ++generation.current;
     try {
       if (!ENABLE_BACKEND_API) {
@@ -77,20 +78,17 @@ function InboxButton({ session }: { session: UserSession }) {
       }
     } catch {
       if (request === generation.current) setError(true);
+      if (background) throw new Error("Inbox unavailable");
     }
   }, [cursor, failedOnly, readPrefix, session]);
 
   useEffect(() => {
-    const initial = window.setTimeout(refresh, 0);
-    const unsubscribe = subscribeCaseExtras(refresh);
-    const poll = () => { if (!document.hidden) void refresh(); };
-    const timer = window.setInterval(poll, 20000);
-    document.addEventListener('visibilitychange', poll);
+    const stop = liveRead(() => refresh(true), 20000);
+    const unsubscribe = subscribeCaseExtras(() => { void refresh(); });
     return () => {
-      window.clearTimeout(initial);
+      generation.current++;
       unsubscribe();
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', poll);
+      stop();
     };
   }, [refresh]);
 
@@ -152,7 +150,7 @@ function InboxButton({ session }: { session: UserSession }) {
               {failedOnly ? t('all') : t('failed') + ' (' + data.failed + ')'}
             </button>}
           </div>}
-          {error && <div role="alert" className="p-3 text-red-800">{t('error')} <button type="button" className={button} onClick={refresh}>{t('retry')}</button></div>}
+          {error && <div role="alert" className="p-3 text-red-800">{t('error')} <button type="button" className={button} onClick={() => void refresh()}>{t('retry')}</button></div>}
           <div key={cursor + failedOnly} className="overflow-y-auto overscroll-contain">
             {!error && !data?.items.length && <p className="p-8 text-center text-slate-500">{t(data ? 'empty' : 'loading')}</p>}
             {data?.items.map(item => (

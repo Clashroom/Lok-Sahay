@@ -25,8 +25,8 @@ export async function escalate(tx: Prisma.TransactionClient, row: Grievance,
     },
     orderBy: { id: 'asc' }, select: { id: true },
   });
-  const hold = !approval && from === 2 ? 'SENIOR_REVIEW'
-    : adminReview ? 'ADMIN_REPORT_REVIEW' : !owner ? 'NO_OWNER' : null;
+  const hold = adminReview ? 'ADMIN_REPORT_REVIEW'
+    : !approval && from === 2 ? 'SENIOR_REVIEW' : !owner ? 'NO_OWNER' : null;
   const hours = Array.isArray(workflow.escalation_hours) ? workflow.escalation_hours : [24, 12];
   const dueAt = hold === 'SENIOR_REVIEW' ? row.dueAt
     : approval && row.slaStartedAt ? row.dueAt : new Date(+now + Number(hours[level - 1]) * 3600000);

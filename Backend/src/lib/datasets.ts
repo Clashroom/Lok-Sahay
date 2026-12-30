@@ -72,3 +72,15 @@ export async function policyDirectory(snapshot: Snapshot, taluka?: string) {
     departments: policyDepartments(snapshot.departments),
   };
 }
+
+// A privacy worker can mistake a public locality for a person's name.
+// Restore only a verified pair, never arbitrary user-supplied location text.
+export async function screenedLocation(taluka: string, locality: string, fields: string[]) {
+  const [, maskedTaluka, maskedLocality] = fields;
+  if (taluka !== maskedTaluka || locality !== maskedLocality) {
+    const row = (await readDataset('history')).find(item =>
+      item.broad_location_taluka === taluka && item.broad_location_locality === locality);
+    if (row) return [row.broad_location_taluka, row.broad_location_locality];
+  }
+  return [maskedTaluka, maskedLocality];
+}

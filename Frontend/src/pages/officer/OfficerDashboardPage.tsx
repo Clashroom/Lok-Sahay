@@ -1,3 +1,4 @@
+import { useWorkspaceVersion } from '../../context/WorkspaceVersion';
 import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -68,6 +69,7 @@ const PRIORITY_STYLE_MAP: Record<
 };
 
 export default function OfficerDashboardPage() {
+  const workspaceVersion = useWorkspaceVersion();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const prefersReduced = useReducedMotion();
@@ -131,11 +133,11 @@ export default function OfficerDashboardPage() {
   const deskLabel = reviewer
     ? { en: 'Protected cases only', hi: 'केवल गोपनीय शिकायतें', mr: 'फक्त गोपनीय तक्रारी' }[language]
     : department ? getDepartmentById(department)?.department_name : undefined;
-  const metrics = useMemo(() => getEvalMetrics(), []);
-  const alerts = useMemo(() => getAlerts(), []);
-  const incidents = useMemo(() => getIncidentGroups(), []);
-  const scenarioIds = useMemo(() => getDemoScenarioIds(), []);
-  const allCases = useMemo(() => getHistoryCases(), []);
+  const metrics = useMemo(() => getEvalMetrics(), [workspaceVersion]);
+  const alerts = useMemo(() => getAlerts(), [workspaceVersion]);
+  const incidents = useMemo(() => getIncidentGroups(), [workspaceVersion]);
+  const scenarioIds = useMemo(() => getDemoScenarioIds(), [workspaceVersion]);
+  const allCases = useMemo(() => getHistoryCases(), [workspaceVersion]);
 
   useEffect(() => {
     if (!filtersOpen) return;

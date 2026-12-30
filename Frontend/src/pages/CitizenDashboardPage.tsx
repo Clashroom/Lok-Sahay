@@ -1,3 +1,4 @@
+import { useWorkspaceVersion } from '../context/WorkspaceVersion';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -236,6 +237,7 @@ function formatDraftDate(iso: string): string {
 }
 
 export default function CitizenDashboardPage() {
+  const workspaceVersion = useWorkspaceVersion();
   const { language, t } = useApp();
   const navigate = useNavigate();
   const cs = CITIZEN_DASHBOARD_STRINGS[language];
@@ -293,7 +295,7 @@ export default function CitizenDashboardPage() {
   const workspaceCases = useMemo<HistoryCaseRow[]>(() => {
     void storeVersion;
     return getCitizenCases(session?.ticket_ref);
-  }, [storeVersion, session]);
+  }, [storeVersion, session, workspaceVersion]);
 
   const kpis = useMemo(() => {
     let active = 0;

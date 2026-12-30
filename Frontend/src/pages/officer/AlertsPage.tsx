@@ -1,3 +1,4 @@
+import { useWorkspaceVersion } from '../../context/WorkspaceVersion';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -49,11 +50,12 @@ const DELIVERY_STATE_BADGE: Record<StaffAlertItem['deliveryState'], string> = {
 };
 
 export default function AlertsPage() {
+  const workspaceVersion = useWorkspaceVersion();
   const [activeTab, setActiveTab] = useState<AlertTab>(ENABLE_BACKEND_API ? 'staff' : 'sla');
   const [thresholdFilter, setThresholdFilter] = useState<ThresholdFilter>('ALL');
   const prefersReduced = useReducedMotion();
 
-  const { slaAlerts, hotspots, recurrences } = useMemo(() => getAlerts(), []);
+  const { slaAlerts, hotspots, recurrences } = useMemo(() => getAlerts(), [workspaceVersion]);
 
   // P3-05: Scoped Staff Alerts
   const [staffAlerts, setStaffAlerts] = useState<StaffAlertItem[]>([]);

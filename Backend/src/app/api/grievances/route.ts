@@ -6,7 +6,7 @@ import { initialDelivery } from '@/lib/webhooks';
 import { designatedOfficer } from '@/lib/assignment';
 import { activePolicy, allegationId, categoryRows, evaluatePolicy, policyDetails } from '@/lib/livePolicy';
 import { failure, recordEvent, session } from '@/lib/portal';
-import { parseCsvBoolean } from '@/lib/datasets';
+import { parseCsvBoolean, screenedLocation } from '@/lib/datasets';
 import { canonicalPairKey, duplicateWindowDays, findDuplicateProposal } from '@/lib/caseAgents';
 import { cosineSimilarity, embedText } from '@/lib/embeddings';
 import { screenIntake } from '@/lib/intakeSafety';
@@ -103,7 +103,8 @@ export async function POST(request: NextRequest) {
 
     const { protectedFiling: screenedProtected, reasonCodes: baseReasons, safetyFlagged } = screening;
     const protectedFiling = screenedProtected || categoryProtected || !!allegationCategoryId;
-    const [summary, safeTaluka, safeLocality, safeLandmark] = screening.fields;
+    const [summary, , , safeLandmark] = screening.fields;
+    const [safeTaluka, safeLocality] = await screenedLocation(taluka, locality, screening.fields);
     const user = await session(request);
     if (!protectedFiling && (user?.role !== 'citizen' || !user.phone_hash)) {
       return failure('Verify your Aadhaar OTP before filing', 401);

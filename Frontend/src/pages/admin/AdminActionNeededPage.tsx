@@ -1,3 +1,4 @@
+import { useWorkspaceVersion } from '../../context/WorkspaceVersion';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -59,6 +60,7 @@ const BADGE_CLASS: Record<ActionItem['badgeTone'], string> = {
 };
 
 export default function AdminActionNeededPage() {
+  const workspaceVersion = useWorkspaceVersion();
   const [tab, setTab] = useState<ActionTab>('all');
   const [search, setSearch] = useState('');
   const [callbacks, setCallbacks] = useState<CallbackRow[]>([]);
@@ -213,7 +215,7 @@ export default function AdminActionNeededPage() {
         callbacks: callbacks.length,
       },
     };
-  }, [callbacks]);
+  }, [callbacks, workspaceVersion]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();

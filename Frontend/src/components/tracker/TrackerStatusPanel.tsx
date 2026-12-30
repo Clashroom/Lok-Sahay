@@ -1,3 +1,4 @@
+import { PrivateAccess } from './PrivateAccess';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ExclamationTriangleIcon, XCircleIcon } from '@heroicons/react/24/outline';
@@ -23,6 +24,8 @@ import {
 } from './trackerI18n';
 
 export interface TrackerStatusPanelProps {
+  anonymousLabel?: string;
+  onAccessChange: () => void;
   searchInput: string;
   onSearchInputChange: (value: string) => void;
   onSearchSubmit: (e: FormEvent<HTMLFormElement>) => void;
@@ -70,7 +73,7 @@ export default function TrackerStatusPanel({
   metrics,
   language,
   extra,
-  owner, onConfirmClosure,
+  owner, onConfirmClosure, anonymousLabel, onAccessChange,
   onReopenTicket,
   onReportTicket,
   labels,
@@ -80,6 +83,9 @@ export default function TrackerStatusPanel({
 
   const canModifyClosure = owner && (activeRecord?.status === 'Resolved' || activeRecord?.status === 'Closed');
   const hasBeenReopened = hasCitizenReopened(activeRecord);
+  const canReportAfterReopen = owner && (activeRecord?.status === 'Resolved' || activeRecord?.status === 'Closed') &&
+    hasBeenReopened &&
+    activeRecord.escalation_hold !== 'ADMIN_REPORT_REVIEW';
 
   return (
     <motion.section
@@ -230,6 +236,11 @@ export default function TrackerStatusPanel({
                   {extra.yourGrievanceIsLabel}
                 </span>
                 <StatusBadge status={activeRecord.status} label={localizedStatus} size="md" />
+                {anonymousLabel && (
+                  <span className="rounded-full border border-slate-300 bg-slate-100 px-3 py-1 text-xs font-bold text-[#0B2545]">
+                    {anonymousLabel}
+                  </span>
+                )}
               </div>
 
               <h3 className="text-lg sm:text-xl font-bold text-[#0B2545] leading-snug">
@@ -307,7 +318,7 @@ export default function TrackerStatusPanel({
                     <span>{extra.confirmResolvedBtn}</span>
                   </button>}
 
-                  {hasBeenReopened ? (
+                  {canReportAfterReopen ? (
                     <button
                       type="button"
                       onClick={() => setActionModalMode('report')}
@@ -329,7 +340,10 @@ export default function TrackerStatusPanel({
                 </>
               )}
 
-              {!canModifyClosure && activeRecord.status !== 'Reopened' && (
+              {anonymousLabel && (
+                <PrivateAccess ticketId={activeRecord.grievance_id} unlocked={owner} onChange={onAccessChange} />
+              )}
+              {!canModifyClosure && (!anonymousLabel || owner) && activeRecord.status !== 'Reopened' && (
                 <p className="text-xs text-slate-500 leading-relaxed">
                   {!owner && (activeRecord.status === 'Resolved' || activeRecord.status === 'Closed') ? 'Sign in with the filing account to confirm or reopen this ticket.' : extra.reopenEligibilityHint}
                 </p>

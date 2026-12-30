@@ -1,3 +1,4 @@
+import { useWorkspaceVersion } from '../../context/WorkspaceVersion';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
@@ -49,6 +50,7 @@ import type { IncidentGroup, IncidentProposal } from '../../types/domain';
 type IncidentFilter = 'ALL' | 'PENDING_PROPOSALS' | IncidentGroup['status'];
 
 export default function IncidentsPage() {
+  const workspaceVersion = useWorkspaceVersion();
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const decodedId = id ? decodeURIComponent(id) : '';
@@ -77,12 +79,12 @@ export default function IncidentsPage() {
   const incidents = useMemo(() => {
     void refreshTick;
     return getIncidentGroups();
-  }, [refreshTick]);
+  }, [refreshTick, workspaceVersion]);
 
   const proposals = useMemo(() => {
     void refreshTick;
     return getIncidentProposals();
-  }, [refreshTick]);
+  }, [refreshTick, workspaceVersion]);
 
   const pendingProposals = useMemo(
     () => proposals.filter((p) => p.state === 'PENDING'),

@@ -1,3 +1,4 @@
+import { liveRead } from '../../services/liveRead';
 import { ENABLE_BACKEND_API } from '../../config/siteConfig';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -242,12 +243,10 @@ export default function CaseDetailPage() {
         setRefreshTick(t => t + 1);
       }
     };
-    const interval = window.setInterval(refresh, 20_000);
-    window.addEventListener('focus', refresh);
+    const stop = liveRead(refresh, 20000, false);
     return () => {
       controller.abort();
-      window.clearInterval(interval);
-      window.removeEventListener('focus', refresh);
+      stop();
     };
   }, [decodedId, saving, sendingInfo, evidenceUploading]);
   const resolveFileInputRef = useRef<HTMLInputElement>(null);

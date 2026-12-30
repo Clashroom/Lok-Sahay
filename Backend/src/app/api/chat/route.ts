@@ -163,10 +163,13 @@ async function chat(request: Request, rawBody: unknown) {
   const stringAnswerEntries = Object.entries(known.answers ?? {}).filter(
     (entry): entry is [string, string] => typeof entry[1] === 'string',
   );
+  // The anonymous button sends excludeTelemetry, not a sensitive-content verdict.
+  // withTrace sees the original body; keep all other restrictions for screening.
+  const screeningContext = { ...(rawBody as Record<string, unknown>), excludeTelemetry: false };
   const screening = await screenIntake([data.text, known.description ?? '', known.landmark ?? '',
     known.taluka ?? '', known.locality ?? '', ...data.history.map(turn => turn.text),
     ...stringAnswerEntries.map(([, val]) => val)],
-    await excluded(request, rawBody));
+    await excluded(request, screeningContext));
   const [text, description, landmark, taluka, locality, ...restScreened] = screening.fields;
   const turns = restScreened.slice(0, data.history.length);
   const maskedAnswerStrings = restScreened.slice(data.history.length);
@@ -286,7 +289,9 @@ async function chat(request: Request, rawBody: unknown) {
 
   const isPureGreetingTurn = !knownDetails.description && turnSignals.isGreetingOrChitchat;
   const directLocalityReply = Boolean(knownDetails.description) && (known.lastAskedField === 'locality' || !knownDetails.locality)
-    ? matchExactLocalityReply(text, prioritizedLocalities)
+    // NER can mask a bare place name. Return only a directory-validated option,
+    // never the unscreened message, to the rest of the pipeline.
+    ? matchExactLocalityReply(data.text, prioritizedLocalities)
     : undefined;
   const directPriorityReply = Boolean(knownDetails.description) && known.lastAskedField === 'priority'
     ? extractExplicitPriority(text)

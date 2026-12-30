@@ -135,6 +135,14 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
       return {};
     };
 
+    const anonymous = await callChat({ text: 'pothole in nanded', excludeTelemetry: true });
+    assert.equal(anonymous.categoryId, 'C001');
+    assert.ok(!anonymous.manualOnly);
+    const restricted = await callChat({
+      text: 'A public official demanded a bribe', excludeTelemetry: true,
+    });
+    assert.equal(restricted.manualOnly, true);
+    assert.equal(restricted.protectedFiling, true);
     const turn1 = await callChat({ text: 'There is a deep pothole in Vazirabad' });
     assert.equal(turn1.policyVersion, 'V4');
     assert.equal(turn1.categoryId, 'C001');
@@ -832,6 +840,16 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
       v === 'Shivaji Nagar' || v === 'Test Person' ? '[NAME]' : v,
     );
     try {
+      const barePlace = await callChat({
+        categoryOptions: cats, localityOptions: locs, text: 'Shivaji Nagar',
+        knownDetails: {
+          description: 'There is a power cut in my area.', categoryId: 'C009',
+          taluka: 'Nanded', lastAskedField: 'locality',
+        },
+        history: [],
+      });
+      assert.equal(barePlace.locality, 'Shivaji Nagar');
+      assert.notEqual(barePlace.lastAskedField, 'locality');
       const preserved = await callChat({
         collectOptionalDetails: true,
         categoryOptions: cats,

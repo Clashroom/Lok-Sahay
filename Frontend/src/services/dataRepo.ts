@@ -102,6 +102,7 @@ const DEPARTMENT_BY_ID = new Map<string, DepartmentDirectoryRow>(
 );
 
 interface Workspace {
+  revision?: string;
   officers?: { id: string; displayName: string; departmentId: string; staffLevel: number }[];
   reviewer?: boolean;
   duplicateWindowDays?: number;
@@ -207,8 +208,21 @@ export function clearWorkspace() {
 }
 
 export async function loadWorkspace(path: string, signal?: AbortSignal) {
+  const { revision } = await api<{ revision: string }>(path + '?revision=1');
+  if (signal?.aborted) return;
   const data = await api<Workspace>(path);
-  if (!signal?.aborted) workspace = data;
+  if (!signal?.aborted) workspace = { ...data, revision };
+}
+
+export async function refreshWorkspace(path: string, signal: AbortSignal) {
+  const current = workspace;
+  const previousRows = current.grievances;
+  const { revision } = await api<{ revision: string }>(path + '?revision=1');
+  if (signal.aborted || current !== workspace || revision === current.revision) return false;
+  const data = await api<Workspace>(path);
+  if (signal.aborted || current !== workspace || previousRows !== current.grievances) return false;
+  Object.assign(current, data, { revision });
+  return true;
 }
 
 export async function refreshOfficerCase(id: string, signal: AbortSignal) {
@@ -227,7 +241,7 @@ export async function refreshOfficerCase(id: string, signal: AbortSignal) {
       clearWorkspace();
       window.location.replace('/officer');
     }
-    return false;
+    throw error;
   }
 }
 

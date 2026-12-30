@@ -1,3 +1,4 @@
+import { grievanceRevision } from '@/lib/grievanceRevision';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
@@ -15,6 +16,7 @@ export async function GET(request: NextRequest) {
   try {
     const scope = await staffCaseScope(prisma, user);
     if (!scope) return failure('Staff session required', 403);
+    if (request.nextUrl.searchParams.has('revision')) return await grievanceRevision(scope.readWhere);
     const ticketId = request.nextUrl.searchParams.get('ticketId');
     if (ticketId) {
       // A case tab can outlive a handoff or a collaborator's access. Do not reload the whole desk.
