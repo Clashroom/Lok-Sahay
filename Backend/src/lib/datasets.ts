@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { activePolicy, categoryRows } from './livePolicy';
 import path from 'node:path';
 import { parse } from 'csv-parse/sync';
 
@@ -14,6 +15,8 @@ const files = {
 const dataCache = new Map<keyof typeof files, Promise<CsvRow[]>>();
 
 export function readDataset(name: keyof typeof files): Promise<CsvRow[]> {
+  if (name === 'categories') return activePolicy().then(categoryRows);
+  if (name === 'departments') return activePolicy().then(s => s.departments);
   let rows = dataCache.get(name);
   if (!rows) {
     rows = readFile(path.join(process.cwd(), 'datasets', files[name]), 'utf8').then(

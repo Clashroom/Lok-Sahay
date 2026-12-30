@@ -16,7 +16,16 @@ export type ResolutionActor =
   | 'CITIZEN_CONFIRMED'
   | string;
 
+export interface PolicyQuestion {
+  field_id: string;
+  prompt: string;
+  type: 'text' | 'integer' | 'boolean' | 'enum';
+  constraint: string;
+}
+
 export interface CategoryMasterRow {
+  policy_version?: string;
+  questions?: PolicyQuestion[];
   category_id: string;
   category: string;
   subcategory: string;
@@ -248,6 +257,10 @@ export interface InfoRequestNote {
 }
 
 export interface HistoryCaseRow {
+  follow_up?: PolicyQuestion[];
+  evidence_mode?: string;
+  policy_review?: boolean;
+  policy_deadline?: string;
   parallel_branches?: import('../services/caseWorkflowExtras').ParallelDepartmentBranch[];
   parallel_only?: boolean;
   escalation_level?: number;

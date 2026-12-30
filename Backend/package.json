@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "predev": "node scripts/ensure-local-postgres.mjs",
+    "test:policy": "node --test scripts/live-policy.test.cjs",
+    "demo:policy": "node scripts/demo-policy.cjs",
     "test:phase1": "node --test scripts/phase1-security.test.cjs",
     "test:portal": "node --test scripts/portal.test.cjs",
     "test:agent": "node --test scripts/admin-agent.test.cjs",

@@ -1,0 +1,7 @@
+CREATE TABLE "policy_log" (
+  "id" SERIAL PRIMARY KEY,
+  "version" TEXT NOT NULL,
+  "activatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "snapshot" JSONB NOT NULL,
+  "affected" INTEGER NOT NULL
+);

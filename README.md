@@ -14,6 +14,26 @@ Lok Sahay transforms a traditional submit-and-wait grievance portal into an insp
 
 ---
 
+## HackFusion 4.0: live policy demo
+
+The [organizer instructions](Backend/datasets/README.txt) specify independent policy checks, not model training. The 800 original mock reports remain archive evidence. The three sets of 8,000 examples never become search documents, tickets or work orders. The original guide plus [specialist phrases](Backend/src/lib/specialistPhrases.ts) support English, Hindi and Marathi retrieval; routing uses confirmed category and taluka, not generated text.
+
+On a fresh development setup, from `Backend` run `npx prisma migrate deploy`, `npm run db:generate`, then `npm run db:seed-staff` to add missing mock desks without reseeding cases. Use the normal development servers.
+
+1. On V1, keep a C001 pothole ticket open in Nanded. **Admin → Policy Viewer** shows the oldest routine open C001 in Nanded and two fixed-date previews. The live ticket uses its own submission timestamp, not the preview date.
+2. Activate V2. Repeat it to check idempotency. Try the four invalid V3 masters individually: duplicate key (row 52), unknown department (9), unknown field (8), unsafe closure (18). The importer substitutes one file in memory; V2 stays active.
+3. Activate V3, then V4. Watch the same reference, duty desk, deadlines, questions and log. Hadgaon adds local review in V2 even though C001 in Nanded stays routine. Existing privacy and staff gates may independently require review.
+4. Use the citizen tracker to complete outstanding fields. V3+ requires the specified resolution evidence; resolution is not citizen-confirmed closure. The 12/6-hour V4 windows below are for C001, not global defaults.
+
+| C001 Nanded, filed 29 Dec 2026 | Department | Due | Additional required answers | Escalation hours |
+|---|---|---|---|---|
+| V1 | D001 | 3 Jan 2027 | None | 24 / 12 |
+| V2 | D021 | 2 Jan 2027 | Landmark | 24 / 12 |
+| V3 | D021 | 31 Dec 2026 | Landmark, access blocked | 24 / 12 |
+| V4 | D021 | 1 Jan 2027 | Landmark, access blocked, days seen | 12 / 6 |
+
+Live changes persist and move forward. To rehearse without advancing a V1 development database, run `npm run demo:policy` in `Backend` (transaction rolled back, external screening/inference stubbed). `npm run test:policy` runs the offline CSV and retrieval checks. V1's private C031–C033 extensions use P031–P033 under replacement snapshots so their reports cannot be routed to the new specialist categories. V4's protected C060 handles new retaliation reports.
+
 ## Repository Structure
 
 ```text

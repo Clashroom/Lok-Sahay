@@ -1,3 +1,4 @@
+import { resolutionProblem } from '@/lib/policyEvidence';
 import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -152,6 +153,10 @@ export async function POST(request: NextRequest) {
       }
 
       const now = new Date().toISOString();
+      for (const member of members) {
+        const problem = await resolutionProblem(tx, member.id, workflowOf(member), maskedResolution);
+        if (problem) return failure(problem, 409);
+      }
       const resolvedIds: string[] = [];
       const delivery = initialDelivery();
 

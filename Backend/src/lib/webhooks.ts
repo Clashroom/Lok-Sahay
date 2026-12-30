@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Notification } from '@prisma/client';
+import { activePolicy } from './livePolicy';
 import { prisma } from './db';
 
 export function webhookConfig() {
@@ -71,7 +72,8 @@ export async function deliver(row: Notification, config: ReturnType<typeof webho
   const attempts = row.attempts + 1;
   const mock = config.mode === 'mock';
   // Never forward queued demo data to a newly configured external endpoint.
-  const stop = attempts > delays.length + 1 || row.delivery.startsWith('mock_') !== mock;
+  const policy = await activePolicy();
+  const stop = (policy.version !== 'V1' && !mock) || attempts > delays.length + 1 || row.delivery.startsWith('mock_') !== mock;
   // A bounded lease recovers interrupted requests and missing asynchronous callbacks.
   const claim = await prisma.notification.updateMany({
     where: { id: row.id, delivery: row.delivery, attempts: row.attempts, nextAttempt: { lte: new Date() } },
@@ -83,6 +85,7 @@ export async function deliver(row: Notification, config: ReturnType<typeof webho
   const body = JSON.stringify({
     notificationId: row.id, attemptId, event: row.action, occurredAt: row.createdAt,
     departmentId: row.departmentId,
+    ...(mock && { mockWebhookId: policy.departments.find(d => d.department_id === row.departmentId)?.mock_webhook_id }),
   });
   const timestamp = String(Math.floor(Date.now() / 1000));
   let success = false;

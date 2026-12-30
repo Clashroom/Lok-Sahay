@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { prisma } from '../../../lib/db';
 import { initialDelivery } from '@/lib/webhooks';
 import { designatedOfficer } from '@/lib/assignment';
-import { categoryFor, failure, recordEvent, session } from '@/lib/portal';
+import { activePolicy, allegationId, categoryRows, evaluatePolicy, policyDetails } from '@/lib/livePolicy';
+import { failure, recordEvent, session } from '@/lib/portal';
 import { parseCsvBoolean } from '@/lib/datasets';
 import { canonicalPairKey, duplicateWindowDays, findDuplicateProposal } from '@/lib/caseAgents';
 import { cosineSimilarity, embedText } from '@/lib/embeddings';
@@ -27,6 +28,8 @@ const TICKET_ID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const schema = z.object({
   description: z.string().trim().min(10).max(5000),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
+  policyVersion: z.string().optional(),
+  answers: z.record(z.union([z.boolean(), z.number(), z.string().max(300)])).optional(),
   categoryId: z.string().trim().min(1).max(64),
   taluka: z.string().trim().min(1).max(100),
   locality: z.string().trim().min(1).max(100),
@@ -64,12 +67,17 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const requestedCategory = await categoryFor(parsed.data.categoryId);
+    const snapshot = await activePolicy();
+    if (parsed.data.policyVersion && parsed.data.policyVersion !== snapshot.version)
+      return failure('Policy changed. Refresh the intake questions and retry.', 409);
+    const rows = await categoryRows(snapshot);
+    const requestedCategory = rows.find(c => c.category_id === parsed.data.categoryId);
     if (!requestedCategory) return failure('Unknown category', 400);
-    const { description, taluka, locality, landmark = '' } = parsed.data;
+    const { description, taluka, locality } = parsed.data;
+    const landmark = parsed.data.landmark || (typeof parsed.data.answers?.landmark === 'string' ? parsed.data.answers.landmark : '');
     const allegationCategoryId = classifyProtectedAllegation([description, taluka, locality, landmark].join('\n'));
     const category = allegationCategoryId
-      ? (await categoryFor(allegationCategoryId)) ?? requestedCategory
+      ? rows.find(c => c.category_id === allegationId(snapshot, allegationCategoryId)) ?? requestedCategory
       : requestedCategory;
     const categoryProtected = isProtectedCategoryRow(requestedCategory) || isProtectedCategoryRow(category);
     const reroutedFromRoutine = !!allegationCategoryId && requestedCategory.category_id !== category.category_id;
@@ -105,12 +113,23 @@ export async function POST(request: NextRequest) {
     const sensitive = parseCsvBoolean(category.sensitive) || parseCsvBoolean(requestedCategory.sensitive) || !!allegationCategoryId;
     const identityHiding = protectedFiling || parseCsvBoolean(category.identity_hiding) || parseCsvBoolean(requestedCategory.identity_hiding);
 
+    const answers = { ...parsed.data.answers };
+    // Never persist unscreened free text in the public workflow.
+    delete answers.landmark;
+    if (safeLandmark) answers.landmark = safeLandmark;
+    const policy = evaluatePolicy(snapshot, category, safeTaluka, new Date(), answers);
+    const structured = Object.fromEntries(policy.questions.flatMap(q => {
+      const value = answers[q.field_id];
+      return typeof value === 'boolean' || typeof value === 'number' ||
+        (q.type === 'enum' && q.constraint.split('|').includes(value)) ? [[q.field_id, value]] : [];
+    }));
+
     // P2-01 authoritative policy decision (browser priority/confidence/review flags are untrusted).
     const decision = evaluateRoutingDecision({
       categoryId: category.category_id,
-      departmentId: category.responsible_department_id,
+      departmentId: policy.departmentId,
       masterMinimum: category.default_priority,
-      slaDays: Number(category.sla_days),
+      slaDays: policy.slaDays,
       sensitive,
       identityHiding,
       protectedFiling,
@@ -124,9 +143,14 @@ export async function POST(request: NextRequest) {
       guardVerdict: screening.guardVerdict,
       screeningReasonCodes: baseReasons,
       missingDetails: !safeTaluka.trim() || !safeLocality.trim(),
-      categoryAutoResolutionAllowed: parseCsvBoolean(category.auto_resolution_allowed),
+      categoryAutoResolutionAllowed: !policy.review,
     });
 
+    decision.policyVersion = snapshot.version;
+    if (policy.review && !protectedFiling) {
+      decision.reasonCodes.push('POLICY_REVIEW');
+      decision.reviewReason = 'Human review required by ' + snapshot.version;
+    } else if (!decision.requiresHumanReview) decision.reviewReason = 'Approved by ' + snapshot.version;
     const suppressAutomation = screening.manualOnly || decision.protectedFiling;
 
     // P2-03: run embedding inference OUTSIDE the grievance transaction and table lock.
@@ -167,6 +191,8 @@ export async function POST(request: NextRequest) {
     const save = () => prisma.$transaction(async tx => {
       // Serialize ticket allocation while checking that the generated ID is unused.
       await tx.$executeRaw`LOCK TABLE "grievances" IN SHARE ROW EXCLUSIVE MODE`;
+      const head = await tx.policyLog.findFirst({ orderBy: { id: 'desc' }, select: { version: true } });
+      if ((head?.version ?? 'V1') !== snapshot.version) throw new Error('POLICY_CHANGED');
       const submittedAt = new Date();
       const dueAt = calculateDueDate(submittedAt, decision.slaDays);
 
@@ -190,7 +216,8 @@ export async function POST(request: NextRequest) {
       }
       const workflow = {
         screeningVersion: 1,
-        policy_version: decision.policyVersion,
+        ...policyDetails({ ...policy, dueAt }),
+        policy_answers: structured,
         safetyFlagged,
         manualOnly: screening.manualOnly,
         requiresHumanReview: decision.requiresHumanReview,
@@ -334,6 +361,7 @@ export async function POST(request: NextRequest) {
         reviewReason: decision.reviewReason,
         policyVersion: decision.policyVersion,
         dueAt,
+        ...policyDetails({ ...policy, dueAt }),
         proposalId,
         proposalEvidence,
       };
@@ -358,7 +386,8 @@ export async function POST(request: NextRequest) {
         reasonCodes: decision.reasonCodes,
       } }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
     }, Date.now());
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === 'POLICY_CHANGED') return failure('Policy changed. Review and retry.', 409);
     return NextResponse.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Could not save the grievance' } }, { status: 503 });
   }
 }

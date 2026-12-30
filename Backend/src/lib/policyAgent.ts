@@ -39,7 +39,7 @@ export interface RoutingDecision {
   confidence: null;
   reasonCodes: string[];
   reviewReason: string;
-  policyVersion: typeof POLICY_VERSION;
+  policyVersion: string;
   priorityAudit: PriorityAuditEntry;
   priorityDetail: string;
 }
@@ -125,7 +125,7 @@ function normalizePolicyText(value: string): string {
 }
 
 const retaliationPattern = /\b(?:retaliat(?:e[sd]?|ing|ion)|reprisals?|revenge|intimidat(?:e[sd]?|ing|ion).{0,32}(?:complaint|filing|report)|threat(?:s|en(?:ed|ing)?)?.{0,32}(?:after|for|because of)\s+(?:the\s+|my\s+|a\s+)?(?:complaint|filing|reporting|grievance))\b|शिकायत\s*(?:के\s*बाद|करने\s*पर).{0,24}धमकी|तक्रार(?:ी)?\s*(?:नंतर|केल्यानंतर|केल्यावर).{0,24}धमकी|बदला\s*(?:लेने|घेणे)|सूड\s*घे/iu;
-const corruptionPattern = /\b(?:brib(?:e[sd]?|ing|ery)|corrupt(?:ion)?|kickbacks?|extortion|rishwat|laach|demanded\s+(?:a\s+)?(?:bribe|money|cash)|asked\s+for\s+(?:a\s+)?(?:bribe|money|cash)|under\s+the\s+table)\b|लाच(?:\s*मागित\S*)?|घूस(?:\s*मांग\S*)?|रिश्वत(?:\s*मांग\S*)?|भ्रष्टाचार|(?:पैसे|रुपये)\s*(?:मागित|मांगे|माँगे)/iu;
+const corruptionPattern = /\b(?:brib(?:e[sd]?|ing|ery)|corrupt(?:ion)?|kickbacks?|extortion|rishwat|laach|demanded\s+(?:a\s+)?(?:bribe|money|cash)|asked\s+for\s+(?:a\s+)?(?:bribe|money|cash)|under\s+the\s+table)\b|(?<![\p{L}\p{M}])लाच(?:\s*मागित\S*)?|घूस(?:\s*मांग\S*)?|रिश्वत(?:\s*मांग\S*)?|भ्रष्टाचार|(?:पैसे|रुपये)\s*(?:मागित|मांगे|माँगे)/iu;
 const misconductPattern = /\b(?:(?:officer|official|staff|employee|inspector|clerk|public\s+official)(?:'s)?\s+misconduct|misconduct\s+(?:by|of)\s+(?:an?\s+|the\s+)?(?:officer|official|staff|employee|public\s+official)|abuse\s+of\s+(?:power|authority|office)|(?:officer|official|staff|employee)\s+(?:misbehaved|abused|harassed|intoxicated|drunk)|public\s+officials?\s+misconduct)\b|(?:अधिकारी|अधिकाऱ्याचे|कर्मचारी|कर्मचाऱ्याचे)\s*(?:का\s*)?(?:दुर्व्यवहार|गैरवर्तन|गैरवर्तणूक|बदसलूकी)|सत्ता\s*(?:का\s*दुरुपयोग|गैरवापर)|सत्तेचा\s*गैरवापर/iu;
 
 /**
@@ -147,7 +147,7 @@ export function isProtectedAllegationCategoryId(id: string | null | undefined): 
 export function isProtectedCategoryRow(row: { sensitive?: string | boolean; identity_hiding?: string | boolean; category_id?: string }): boolean {
   const truthy = (v: string | boolean | undefined) =>
     v === true || (typeof v === 'string' && ['true', 'yes', '1'].includes(v.trim().toLowerCase()));
-  return truthy(row.sensitive) || truthy(row.identity_hiding) || isProtectedAllegationCategoryId(row.category_id);
+  return truthy(row.sensitive) || truthy(row.identity_hiding) || /^P03[123]$/.test(row.category_id ?? '');
 }
 
 export function calculateDueDate(submittedAt: Date, slaDays: number): Date {

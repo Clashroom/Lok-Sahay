@@ -1,3 +1,4 @@
+import PolicyQuestions, { type PolicyAnswers } from '../components/shared/PolicyQuestions';
 import { ENABLE_BACKEND_API } from '../config/siteConfig';
 import { api, ApiError } from '../services/api';
 import { subscribeSession } from '../services/authSession';
@@ -61,6 +62,9 @@ function TrackerContent({
   const [storeVersion, setStoreVersion] = useState<number>(0);
 
   const [ticket, setTicket] = useState<{ grievance: HistoryCaseRow; owner: boolean } | null>(null);
+  const [policyAnswers, setPolicyAnswers] = useState<PolicyAnswers>({});
+  const [policyError, setPolicyError] = useState('');
+  useEffect(() => { setPolicyAnswers({}); setPolicyError(''); }, [trimmedQueryParam]);
   const [lookupError, setLookupError] = useState('');
   useEffect(() => {
     if (!ENABLE_BACKEND_API || !trimmedQueryParam) return;
@@ -268,6 +272,23 @@ function TrackerContent({
       className="w-full max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-10 xl:px-12 py-5 sm:py-8 space-y-5 sm:space-y-6 flex-1"
     >
       {lookupError && <p role="alert">{lookupError}</p>}
+      {ticket?.owner && activeRecord && !!activeRecord.follow_up?.length && (
+        <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
+          <p className="text-sm">{activeRecord.policy_version} · Your report is filed. Please complete these details.</p>
+          <PolicyQuestions questions={activeRecord.follow_up} answers={policyAnswers} onChange={setPolicyAnswers} />
+          {policyError && <p role="alert">{policyError}</p>}
+          <button className="rounded-lg bg-slate-900 px-4 py-2 text-sm text-white" onClick={async () => {
+            try {
+              const { landmark, ...answers } = policyAnswers;
+              const result = await api<{ grievance: HistoryCaseRow }>('grievances/action', {
+                id: activeRecord.grievance_id, action: 'CITIZEN_POLICY_REPLY', answers, landmark,
+              });
+              setTicket({ owner: true, grievance: result.grievance });
+              setPolicyAnswers({});
+            } catch (error) { setPolicyError(error instanceof Error ? error.message : 'Please retry.'); }
+          }}>Save answers</button>
+        </section>
+      )}
       {pendingRequest && (
         <div role="status" className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm font-semibold text-orange-900">
           <a href={'#info-' + pendingRequest.id} className="underline underline-offset-4">

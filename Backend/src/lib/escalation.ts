@@ -1,14 +1,13 @@
 ﻿import type { Grievance, Prisma } from '@prisma/client';
 import { restricted, reviewerIds } from './caseAccess';
-import { categoryFor, recordEvent } from './portal';
-import { calculateDueDate } from './policyAgent';
+import { recordEvent } from './portal';
+
 import { initialDelivery } from './webhooks';
 
 type Trigger = 'dispute' | 'deadline' | 'approval';
 const titles = ['Duty officer', 'Supervisor', 'Senior officer'];
 
-// Called with the grievance locked. The pending level is recorded on a hold;
-// approval starts its service window without incrementing the level again.
+// Called with the grievance locked. Approval must not reset a running service window.
 export async function escalate(tx: Prisma.TransactionClient, row: Grievance,
   workflow: Prisma.JsonObject, trigger: Trigger, now: Date) {
   const privateCase = restricted(row);
@@ -28,8 +27,9 @@ export async function escalate(tx: Prisma.TransactionClient, row: Grievance,
   });
   const hold = !approval && from === 2 ? 'SENIOR_REVIEW'
     : adminReview ? 'PRIORITY_REVIEW' : !owner ? 'NO_OWNER' : null;
-  const category = await categoryFor(row.categoryId);
-  const dueAt = hold ? row.dueAt : calculateDueDate(now, Number(category?.sla_days));
+  const hours = Array.isArray(workflow.escalation_hours) ? workflow.escalation_hours : [24, 12];
+  const dueAt = hold === 'SENIOR_REVIEW' ? row.dueAt
+    : approval && row.slaStartedAt ? row.dueAt : new Date(+now + Number(hours[level - 1]) * 3600000);
   const cycle = row.slaCycle + 1;
   const reason = approval ? 'Review approved' : trigger === 'deadline' ? 'Service deadline missed' : 'Citizen disputed resolution';
   const target = privateCase ? 'Restricted reviewer' : titles[level];
@@ -50,7 +50,7 @@ export async function escalate(tx: Prisma.TransactionClient, row: Grievance,
   workflow.timeline_events = [...(Array.isArray(workflow.timeline_events) ? workflow.timeline_events : []), {
     id: event.id, timestamp: now.toISOString(), actor: 'system', status: 'completed',
     title: hold ? 'Escalation awaiting review' : 'Escalated to ' + target,
-    detail, previous_deadline: row.dueAt.toISOString(), next_deadline: hold ? null : dueAt.toISOString(),
+    detail, previous_deadline: row.dueAt.toISOString(), next_deadline: hold === 'SENIOR_REVIEW' ? null : dueAt.toISOString(),
     previous_level: from, level, trigger, previous_owner: row.assignee, next_owner: assignee,
   }];
   await tx.notification.create({ data: {
@@ -67,5 +67,5 @@ export async function escalate(tx: Prisma.TransactionClient, row: Grievance,
     } });
   }
   return { escalationLevel: level, escalationHold: hold, assignee, slaCycle: cycle,
-    slaStartedAt: hold ? row.slaStartedAt : now, dueAt };
+    slaStartedAt: approval || hold === 'SENIOR_REVIEW' ? row.slaStartedAt : now, dueAt };
 }

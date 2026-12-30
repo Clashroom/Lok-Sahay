@@ -1,3 +1,4 @@
+import { activePolicy } from './livePolicy';
 import { request } from 'node:https';
 import { randomBytes } from 'node:crypto';
 import { digest } from './citizenAuth';
@@ -140,5 +141,6 @@ export async function dispatchTelegram(link: { phoneHash: string; chatId: string
 
 export async function runTelegram() {
   if (process.env.NODE_ENV !== 'development' || !process.env.TELEGRAM_BOT_TOKEN) return;
+  if ((await activePolicy()).version !== 'V1') return;
   await Promise.all([pairPendingChats(), dispatchLinkedChats()]);
 }

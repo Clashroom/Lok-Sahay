@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { structured } from '@/lib/telemetry/langchain';
 import { grievanceAgentDetailed } from '@/lib/grievanceRag';
+import { activePolicy, categoryRows, evaluatePolicy } from '@/lib/livePolicy';
 import { readDataset } from '@/lib/datasets';
 import { maskSensitiveText, PRIVACY_SERVICE_UNAVAILABLE_ERROR, screenIntake } from '@/lib/intakeSafety';
 import { excluded, restrictedCategory } from '@/lib/telemetry/privacy';
@@ -423,11 +424,18 @@ async function chat(request: Request, rawBody: unknown) {
       };
     });
 
+    const snapshot = await activePolicy();
+    const matched = (await categoryRows(snapshot)).find(c => c.category_id === result.categoryId);
+    const policy = matched && evaluatePolicy(snapshot, matched, result.taluka ?? '', new Date());
     return respond({
       data: {
         ...result,
+        policyVersion: snapshot.version,
+        departmentId: policy?.departmentId,
+        slaDays: policy?.slaDays,
+        questions: policy?.questions,
         safetyFlagged: screening.safetyFlagged,
-        requiresHumanReview: screening.requiresHumanReview || !result.categoryId || await restrictedCategory(result.categoryId),
+        requiresHumanReview: screening.requiresHumanReview || !policy || policy.review,
         protectedFiling: await restrictedCategory(result.categoryId),
         reasonCodes: screening.reasonCodes,
         model: modelName,

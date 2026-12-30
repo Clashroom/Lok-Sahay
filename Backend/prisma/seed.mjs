@@ -45,7 +45,7 @@ async function main() {
     ['REV-NANDED-01', 'Protected Case Reviewer', 'OFFICER', 'D020'],
     ['ADM-NANDED-01', 'District Grievance Nodal Admin', 'ADMIN', 'D020'],
   ];
-  const departments = parse(await fs.readFile(path.join(DATASET_DIR, 'department_directory-CyhHxWN9.csv'), 'utf8'),
+  const departments = parse(await fs.readFile(path.join(DATASET_DIR, 'V2', 'department_directory.csv'), 'utf8'),
     { bom: true, columns: true, skip_empty_lines: true, trim: true });
   for (const { department_id: id, department_name: name } of departments) {
     if (!accounts.some(account => account[3] === id && account[0].startsWith('OFF-'))) {

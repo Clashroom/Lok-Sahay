@@ -1,3 +1,6 @@
+import { activePolicy, evaluatePolicy, policyDetails, type Answers } from './livePolicy';
+import { readLandmark, encryptField } from './dataProtection';
+import { resolutionProblem } from './policyEvidence';
 import { escalate } from '@/lib/escalation';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
@@ -13,7 +16,6 @@ import { caseView, categoryFor, failure, recordEvent, session, workflowOf } from
 import { encryptWorkflow } from '@/lib/protectedWorkflow';
 import { enqueueIndexJob, grievanceContentRevision, removeSourceVectors } from '@/lib/vectorStore';
 import {
-  POLICY_VERSION,
   calculateDueDate,
   evaluatePriorityDecision,
   evaluateRoutingDecision,
@@ -22,6 +24,8 @@ import {
 
 const note = z.string().trim().min(1).max(5000);
 const schema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('CITIZEN_POLICY_REPLY'), landmark: z.string().trim().max(300).optional(),
+    answers: z.record(z.union([z.boolean(), z.number(), z.string().max(80)])) }),
   z.object({ action: z.literal('TRIGGER_WEBHOOK') }),
   z.object({ action: z.literal('STATUS_UPDATE') }),
   z.object({ action: z.literal('ASSIGN_PARALLEL'), department_id: note, note: z.string().trim().max(2000).default('') }),
@@ -62,7 +66,7 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
   const citizen = input.action.startsWith('CITIZEN_');
   if (citizen ? user && user.role !== 'citizen' : !user || user.role === 'citizen') return failure('Access denied', 403);
   try {
-    const fields = ['note', 'comment', 'reason', 'resolutionText'].filter(key => key in input);
+    const fields = ['note', 'comment', 'reason', 'resolutionText', 'landmark'].filter(key => key in input);
     if (fields.length) {
       const values = input as Record<string, string>;
       const safe = await maskFields(fields.map(key => values[key] ?? ''));
@@ -125,11 +129,11 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
         return failure('A routing loop requires administrative reassignment.', 409);
       }
       if (citizen && row.protectedFiling && !await receiptOwns(request, row)) return failure('Ticket not found', 404);
-      const actor = citizen && row.protectedFiling ? 'PROTECTED_CITIZEN' : user!.id;
+      const actor = citizen && restricted(row) ? 'PROTECTED_CITIZEN' : user!.id;
       const role = citizen ? 'citizen' : user!.role;
       const resolved = row.status === 'RESOLVED';
       const closed = row.status === 'CLOSED';
-      const requiresOpenCase = !citizen || input.action === 'CITIZEN_REPLY_INFO';
+      const requiresOpenCase = !citizen || input.action === 'CITIZEN_REPLY_INFO' || input.action === 'CITIZEN_POLICY_REPLY';
       if (requiresOpenCase ? resolved || closed : !(resolved || (closed && (input.action === 'CITIZEN_FEEDBACK' || input.action === 'CITIZEN_REOPEN_CASE')))) {
         return failure('Action not available for this ticket status', 409);
       }
@@ -229,6 +233,24 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
           }, ...requests];
           detail = 'The officer requested additional information.';
           break;
+        case 'CITIZEN_POLICY_REPLY': {
+          const category = await categoryFor(row.categoryId);
+          if (!category || !Array.isArray(workflow.follow_up) || !workflow.follow_up.length)
+            return failure('No outstanding policy questions.', 409);
+          const answers = { ...(workflow.policy_answers as Answers) };
+          for (const q of workflow.follow_up as Prisma.JsonObject[]) {
+            const id = String(q.field_id);
+            if (id !== 'landmark') answers[id] = input.answers[id];
+          }
+          const landmark = input.landmark || readLandmark(row);
+          const p = evaluatePolicy(await activePolicy(), category, row.taluka, row.submittedAt,
+            landmark ? { ...answers, landmark } : answers);
+          if (p.missing.length || p.invalid.length) return failure('Complete all required fields using the listed options and ranges.', 400);
+          if (input.landmark) patch.landmarkEnc = encryptField(input.landmark, row.id + ':landmark');
+          Object.assign(workflow, policyDetails(p), { policy_answers: answers });
+          detail = 'Required intake information provided.';
+          break;
+        }
         case 'CITIZEN_REPLY_INFO': {
           const question = requests.find((item): item is Prisma.JsonObject =>
             !!item && typeof item === 'object' && !Array.isArray(item) && item.id === input.requestId);
@@ -250,7 +272,7 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
           break;
         case 'APPROVE_ROUTING':
           patch.status = 'IN_PROGRESS';
-          workflow.policy_version = POLICY_VERSION;
+          workflow.policy_version ??= (await activePolicy()).version;
           detail = input.note;
           break;
         case 'REASSIGN_DEPT': {
@@ -276,13 +298,15 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
             });
             patch.priority = decision.priority;
             workflow.priority_audit = [...existingPriorityAudit, decision.audit];
-            workflow.policy_version = POLICY_VERSION;
+            workflow.policy_version ??= (await activePolicy()).version;
             eventDetail = detail + (input.assignee ? ' · ' + input.assignee : '') + ' · ' + decision.detail;
           }
           break;
         }
         case 'OVERRIDE_CLASSIFICATION': {
           if (!category) throw new Error('Missing category');
+          const policy = evaluatePolicy(await activePolicy(), category, row.taluka, row.submittedAt,
+            { ...(workflow.policy_answers as Answers), landmark: readLandmark(row) ?? '' });
           const categoryProtected = isProtectedCategoryRow(category);
           const sensitive = row.sensitive || parseCsvBoolean(category.sensitive) || categoryProtected;
           const identityHiding = row.identityHiding || parseCsvBoolean(category.identity_hiding) || categoryProtected;
@@ -290,9 +314,9 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
           becameProtected = protectedFiling && !(row.protectedFiling || row.sensitive || row.identityHiding);
           const decision = evaluateRoutingDecision({
             categoryId: category.category_id,
-            departmentId: input.department_id ?? category.responsible_department_id,
+            departmentId: input.department_id ?? policy.departmentId,
             masterMinimum: category.default_priority,
-            slaDays: Number(category.sla_days),
+            slaDays: policy.slaDays,
             sensitive,
             identityHiding,
             protectedFiling,
@@ -302,7 +326,7 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
             priorityRule: input.priority ? 'OVERRIDE_CLASSIFICATION_APPROVED' : 'OVERRIDE_CLASSIFICATION_MINIMUM',
             actor,
             screeningReasonCodes: ['OFFICER_CLASSIFICATION_OVERRIDE'],
-            categoryAutoResolutionAllowed: parseCsvBoolean(category.auto_resolution_allowed),
+            categoryAutoResolutionAllowed: !policy.review,
             timestamp: now,
           });
           patch.categoryId = decision.categoryId;
@@ -315,7 +339,8 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
           patch.confidence = null;
           patch.gateOutcome = decision.gateOutcome;
           patch.gateReason = decision.reasonCodes.join(', ');
-          workflow.policy_version = decision.policyVersion;
+          Object.assign(workflow, policyDetails(policy));
+          decision.policyVersion = policy.version;
           workflow.reasonCodes = decision.reasonCodes;
           workflow.review_reason = decision.reviewReason;
           workflow.requiresHumanReview = decision.requiresHumanReview;
@@ -330,6 +355,8 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
         }
         case 'RESOLVE_CASE':
           if (row.parallelDepartmentIds.length) return failure('Complete all parallel tasks before resolution.', 409);
+          const problem = await resolutionProblem(tx, row.id, workflow, input.resolutionText);
+          if (problem) return failure(problem, 409);
           // Strictly single-ticket resolution.
           patch.status = 'RESOLVED';
           workflow.resolution_date = now.slice(0, 10);

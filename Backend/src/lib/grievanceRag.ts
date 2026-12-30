@@ -1,6 +1,8 @@
 ﻿import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import type { ChatOllama } from '@langchain/ollama';
 import { z } from 'zod';
+import { activePolicy, allegationId as mapAllegation, categoryRows, type Snapshot } from './livePolicy';
+import { specialistPhrases } from './specialistPhrases';
 import { readDataset } from './datasets';
 
 type DatasetRow = Awaited<ReturnType<typeof readDataset>>[number];
@@ -52,6 +54,7 @@ interface GuideDocument {
 }
 
 interface CachedSemanticIndex {
+  documents: GuideDocument[];
   modelId: string;
   modelRevision: string;
   preprocessingVersion: string;
@@ -72,7 +75,7 @@ const NEGATED_HEALTHY_EN_RE = /\b(?:the\s+)?(?:bus\s+(?:stop|stand|shelter)|stre
 const NEGATED_HEALTHY_INDIC_RE = /(?:बस\s*(?:स्टॉप|थांबा|स्थानक)|स्ट्रीट\s*लाइट|पथदिवा|रस्ता|सड़क|नाला|नाली|गटार|पाईप|पाइप)\s*(?:ठीक|चांगला|चांगले|सही|चालू|बरोबर)\s*(?:आहे|आहेत|है|हैं)(?:\s*[,;]?\s*(?:पण|परंतु|लेकिन|मगर))?/giu;
 const CORRECTION_RE = /\b(?:rather than|instead of|corrected from|not (?:a|an|the))\b|के बजाय|ऐवजी/i;
 
-function tokens(text: string) {
+function tokens(text: string): string[] {
   return text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 }
 
@@ -123,10 +126,11 @@ function findCausalRouting(
 }
 
 // One guide document per master row. Search terms are evidence, never routing metadata.
-async function indexGuide(): Promise<GuideDocument[]> {
-  const [master, guide] = await Promise.all([readDataset('categories'), readDataset('retrievalGuide')]);
+async function indexGuide(snapshot: Snapshot): Promise<GuideDocument[]> {
+  const [master, guide] = await Promise.all([categoryRows(snapshot), readDataset('retrievalGuide')]);
   const byId = new Map(master.map(row => [row.category_id, row]));
   const documents = guide.map(({ category_id, issue, search_phrases }) => {
+    if (snapshot.version !== 'V1' && /^C03[123]$/.test(category_id)) category_id = 'P' + category_id.slice(1);
     const row = byId.get(category_id);
     if (!row || row.subcategory !== issue || !search_phrases) throw Error('Invalid grievance document');
     byId.delete(category_id);
@@ -137,11 +141,14 @@ async function indexGuide(): Promise<GuideDocument[]> {
       rawText: [row.category, issue, phraseList.slice(0, 12).join(', ')].join(' — '),
     };
   });
-  if (byId.size || documents.length !== master.length) throw Error('Incomplete grievance guide');
+  for (const row of byId.values()) {
+    const phrases = [row.subcategory, ...(specialistPhrases[row.category_id] ?? [])];
+    documents.push({ row, phrases: phrases.map(tokens), rawText: row.category + ': ' + phrases.join(', ') });
+  }
   return documents;
 }
 
-let index: Promise<GuideDocument[]> | undefined;
+const indexes = new WeakMap<Snapshot, Promise<GuideDocument[]>>();
 let semanticIndex: CachedSemanticIndex | undefined;
 
 async function getRoutineSemanticIndex(documents: GuideDocument[], sampleModel: {
@@ -153,6 +160,7 @@ async function getRoutineSemanticIndex(documents: GuideDocument[], sampleModel: 
 }): Promise<CachedSemanticIndex | null> {
   if (
     semanticIndex
+    && semanticIndex.documents === documents
     && semanticIndex.modelId === sampleModel.modelId
     && semanticIndex.modelRevision === sampleModel.modelRevision
     && semanticIndex.preprocessingVersion === sampleModel.preprocessingVersion
@@ -178,7 +186,7 @@ async function getRoutineSemanticIndex(documents: GuideDocument[], sampleModel: 
   }
 
   semanticIndex = {
-    modelId: sampleModel.modelId,
+    documents, modelId: sampleModel.modelId,
     modelRevision: sampleModel.modelRevision,
     preprocessingVersion: sampleModel.preprocessingVersion,
     dimension: sampleModel.dimension,
@@ -211,10 +219,13 @@ export async function retrieveCategoriesHybrid(
 ): Promise<HybridRetrievalResult> {
   const start = Date.now();
   const topK = options?.topK ?? MAX_SELECTOR_CANDIDATES;
-  const documents = await (index ??= indexGuide());
+  const snapshot = await activePolicy();
+  if (!indexes.has(snapshot)) indexes.set(snapshot, indexGuide(snapshot));
+  const documents = await indexes.get(snapshot)!;
 
   // 1. Run protected allegation checks FIRST, before any ordinary semantic retrieval.
-  const allegationId = classifyProtectedAllegation(description);
+  const allegation = classifyProtectedAllegation(description);
+  const allegationId = allegation && mapAllegation(snapshot, allegation);
   if (allegationId) {
     const row = documents.find(doc => doc.row.category_id === allegationId)?.row;
     const candidate: RankedCategoryCandidate[] = row ? [{
@@ -269,7 +280,7 @@ export async function retrieveCategoriesHybrid(
   }
 
   // 2. Phrase guide retrieval (exact term-set matches, longest phrase wins).
-  const phraseMatches = documents
+  const matches = documents
     .map(({ row, phrases }) => {
       const hits = phrases.filter(phrase => phrase.length > 0 && phrase.every(word => words.has(word)));
       const score = Math.max(0, ...hits.map(phrase => phrase.length));
@@ -277,6 +288,15 @@ export async function retrieveCategoriesHybrid(
     })
     .filter(doc => doc.score > 0)
     .sort((a, b) => b.score - a.score);
+
+  // A specialist phrase such as "water meter leak" subsumes "water leak".
+  // Keep independent issues, and never suppress a protected match.
+  // A verbatim specialist title is not a mixed issue (e.g. C049 vs
+  // the older, broader "ration card" alias). Extra context keeps all protections.
+  const exact = matches.find(hit => tokens(hit.row.subcategory).join(' ') === tokens(query).join(' '));
+  const phraseMatches = exact ? [exact] : matches.filter(hit => isProtectedCategoryRow(hit.row) ||
+    !matches.some(other => other.score > hit.score && other.evidence.some(phrase =>
+      hit.evidence.every(short => tokens(short).every(word => tokens(phrase).includes(word))))));
 
   // Immediately block mixed protected + routine phrase hits from ordinary semantic retrieval.
   const protectedPhraseHits = phraseMatches.filter(hit => isProtectedCategoryRow(hit.row));

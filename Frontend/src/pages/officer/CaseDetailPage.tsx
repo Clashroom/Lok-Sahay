@@ -406,8 +406,11 @@ export default function CaseDetailPage() {
   };
 
   const activeAttachments = uploadedAttachments ?? caseRow.attachments ?? [];
-  const hasResolutionEvidence = activeAttachments.length > 0;
-  const canResolve = canManage && hasResolutionEvidence && !activeTasks.length && !evidenceUploading && !saving;
+  const hasResolutionEvidence = caseRow.evidence_mode === 'officer_note' ||
+    (caseRow.evidence_mode === 'before_after'
+      ? activeAttachments.filter(file => /^officer-.*\.(jpe?g|png|webp|gif)$/i.test(file.name)).length >= 2
+      : activeAttachments.length > 0);
+  const canResolve = canManage && !caseRow.follow_up?.length && hasResolutionEvidence && !activeTasks.length && !evidenceUploading && !saving;
 
   const handleResolve = async (e: FormEvent) => {
     e.preventDefault();
@@ -1200,6 +1203,9 @@ export default function CaseDetailPage() {
                       </div>
 
                       <div>
+                        {!!caseRow.follow_up?.length && <p className="text-sm text-amber-800">Awaiting: {caseRow.follow_up.map(q => q.prompt).join(' · ')}</p>}
+                        {caseRow.evidence_mode === 'before_after' && <p className="text-sm font-semibold">Upload before and after photos below, in that order.</p>}
+                        {caseRow.evidence_mode === 'officer_note' && <p className="text-sm font-semibold">Officer work note required.</p>}
                         <label htmlFor="resolution-notes" className="block text-xs font-bold text-slate-700 mb-1">
                           Action Taken / Resolution Summary
                         </label>
@@ -1318,7 +1324,8 @@ export default function CaseDetailPage() {
                           role="status"
                           className="text-xs font-semibold text-[#9A3412] bg-orange-50 border border-orange-200 rounded-xl px-3 py-2"
                         >
-                          Upload at least 1 evidence photo or document to enable resolving this grievance.
+                          {caseRow.evidence_mode === 'before_after' ? 'Upload two distinct officer photos: before and after.'
+                            : 'Upload at least 1 evidence photo or document to enable resolving this grievance.'}
                         </p>
                       )}
 

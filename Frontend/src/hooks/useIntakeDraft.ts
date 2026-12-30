@@ -300,7 +300,7 @@ function readInitialDraft(initialLang: Language, userId?: string | null): { stat
 }
 
 export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
-  const categories = useMemo(() => getCategories(), []);
+  const [categories, setCategories] = useState(() => [...getCategories()]);
   const talukas = useMemo(() => getTalukas(), []);
 
   const [{ state: initialState, restored: initialRestored }] = useState(() =>
@@ -308,12 +308,30 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
   );
 
   const [state, setState] = useState<IntakeDraftState>(initialState);
+  useEffect(() => {
+    if (!ENABLE_BACKEND_API) return;
+    let active = true;
+    const refresh = () => api<CategoryMasterRow[]>('categories?taluka=' +
+      encodeURIComponent(state.taluka || INTAKE_FEATURE_FLAGS.DEFAULT_TALUKA)).then(rows => {
+        if (!active) return;
+        if (categories[0]?.policy_version === 'V1' && rows[0]?.policy_version !== 'V1') {
+          setState(prev => /^C03[123]$/.test(prev.categoryId)
+            ? { ...prev, categoryId: 'P' + prev.categoryId.slice(1) } : prev);
+        }
+        setCategories(current => current[0]?.policy_version === rows[0]?.policy_version &&
+          JSON.stringify(current) === JSON.stringify(rows) ? current : rows);
+      }).catch(() => { /* Stale submissions are rejected on the server. */ });
+    void refresh();
+    const timer = window.setInterval(refresh, 10000);
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [state.taluka, categories[0]?.policy_version]);
   const [draftRestored, setDraftRestored] = useState(initialRestored);
   const [showDraftSavedToast, setShowDraftSavedToast] = useState(false);
   const [draftSaveFailed, setDraftSaveFailed] = useState(false);
   // Switching categories or turning protection off must not persist earlier private messages.
   const [privateDraft, setPrivateDraft] = useState(false);
-  if (!privateDraft && isPrivate(state.anonymous, state.categoryId)) {
+  if (!privateDraft && (state.anonymous || categories.some(c => c.category_id === state.categoryId && (c.sensitive || c.identity_hiding)))) {
     setPrivateDraft(true);
     setDraftRestored(false);
     setShowDraftSavedToast(false);
@@ -338,8 +356,8 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
   );
 
   const selectedCategory: CategoryMasterRow | undefined = useMemo(
-    () => (state.categoryId ? getCategoryById(state.categoryId) : undefined),
-    [state.categoryId]
+    () => categories.find(c => c.category_id === state.categoryId),
+    [categories, state.categoryId]
   );
 
   const setMode = useCallback((mode: IntakeMode) => {
@@ -368,13 +386,13 @@ export function useIntakeDraft(appLanguage: Language, userId?: string | null) {
   }, []);
 
   const selectCategory = useCallback((categoryId: string) => {
-    const cat = categoryId ? getCategoryById(categoryId) : undefined;
+    const cat = categories.find(c => c.category_id === categoryId);
     setState((prev) => ({
       ...prev,
       categoryId,
       priority: cat ? cat.default_priority : prev.priority,
     }));
-  }, []);
+  }, [categories]);
 
   const setPriority = useCallback((priority: PriorityLevel) => {
     setState((prev) => ({ ...prev, priority }));

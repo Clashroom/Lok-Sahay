@@ -1,3 +1,4 @@
+import PolicyQuestions, { type PolicyAnswers } from '../components/shared/PolicyQuestions';
 import { api, ApiError } from '../services/api';
 import { filingCopy } from '../config/filingCopy';
 import {
@@ -70,7 +71,6 @@ import {
 } from '../hooks/useIntakeDraft';
 import { appendAuditLog, getLocalitiesByTaluka } from '../services/dataRepo';
 import {
-  getLocalizedDept,
   submitGrievance,
   type GrievanceRecord,
   type UrgencyLevel,
@@ -227,6 +227,8 @@ export default function IntakePage() {
     resetAll,
     applySampleScenario,
   } = useIntakeDraft(language, session?.user_id);
+  const [answers, setAnswers] = useState<PolicyAnswers>({});
+  useEffect(() => { setAnswers({}); }, [state.categoryId]);
   const chatLocalityOptions = useMemo(() => {
     return talukas
       .flatMap((taluka) =>
@@ -1243,6 +1245,7 @@ export default function IntakePage() {
         }
         form.append('details', JSON.stringify({
           description: state.description, categoryId: state.categoryId, taluka: district,
+          answers, policyVersion: selectedCategory?.policy_version,
           locality: state.locality, landmark: state.landmark, priority: state.priority,
           language: state.detectedLanguage || language, protectedFiling: isProtected,
         }));
@@ -1800,7 +1803,8 @@ export default function IntakePage() {
           htmlFor={`${idPrefix}-landmark`}
           className="block text-xs sm:text-sm font-bold text-slate-800"
         >
-          {t.intake.section2.landmarkLabel}
+          {selectedCategory?.questions?.some(q => q.field_id === 'landmark')
+            ? 'Nearest public landmark (required)' : t.intake.section2.landmarkLabel}
         </label>
         <input
           id={`${idPrefix}-landmark`}
@@ -1817,7 +1821,7 @@ export default function IntakePage() {
   // Shared 2-level Searchable Category Master Selector (30 rows)
   const renderCategoryMasterFields = (idPrefix: string) => {
     const selectedDeptDisplay = selectedCategory
-      ? getLocalizedDept(selectedCategory.responsible_department_id, language)
+      ? selectedCategory.responsible_department
       : '';
 
     return (
@@ -1981,7 +1985,12 @@ export default function IntakePage() {
               needsReview={!selectedCategory.auto_resolution_allowed}
             />
 
-            <p className="text-xs text-slate-600">{selectedCategory.policy_note}</p>
+            <p className="text-xs text-slate-600">{selectedCategory.policy_version} · {selectedCategory.policy_note} · {selectedCategory.sla_days} days</p>
+            <PolicyQuestions questions={selectedCategory.questions?.filter(q => q.field_id !== 'landmark') ?? []}
+              answers={answers} onChange={setAnswers} />
+            {!!selectedCategory.questions?.length && <p className="text-xs text-slate-600">
+              You can file now and provide missing details in the tracker. Review starts immediately.
+            </p>}
           </div>
         )}
 
@@ -3189,10 +3198,7 @@ export default function IntakePage() {
                                 </span>
                                 <span className="font-semibold text-slate-900">
                                   {selectedCategory
-                                    ? getLocalizedDept(
-                                        selectedCategory.responsible_department_id,
-                                        language
-                                      )
+                                    ? selectedCategory.responsible_department
                                     : t.intake.reviewModal.notSpecified}
                                 </span>
                               </div>
@@ -3668,7 +3674,7 @@ export default function IntakePage() {
                     <>
                       {t.intake.successModal.subtitlePrefix}{' '}
                       {submittedCategoryRow
-                        ? getLocalizedDept(submittedCategoryRow.responsible_department_id, language)
+                        ? submittedCategoryRow.responsible_department
                         : submittedRecord.district}
                       {t.intake.successModal.subtitleSuffix}
                     </>

@@ -377,3 +377,13 @@ model IncidentAction {
   @@index([incidentId, createdAt])
   @@map("incident_actions")
 }
+
+model PolicyLog {
+  id          Int      @id @default(autoincrement())
+  version     String
+  activatedAt DateTime @default(now())
+  snapshot    Json
+  affected    Int
+
+  @@map("policy_log")
+}

@@ -4,7 +4,7 @@ import { AUTH_COOKIE_NAME, verifyAuthToken } from './authJwt';
 import { readDataset } from './datasets';
 import { readLandmark } from './dataProtection';
 import { decryptWorkflow } from './protectedWorkflow';
-import { POLICY_VERSION } from './policyAgent';
+import { originalPolicy } from './livePolicy';
 export { recordEvent } from './audit';
 
 export function failure(message: string, status = 503) {
@@ -34,9 +34,21 @@ const statuses = {
 };
 
 export async function caseView(row: Grievance, full = true, staff = false) {
-  const category = await categoryFor(row.categoryId);
+  const legacy = (row.workflow as Prisma.JsonObject)?.policy_version;
+  const category = /^C03[123]$/.test(row.categoryId) && (!legacy || legacy === 'phase2-v1' || legacy === 'V1')
+    ? (await originalPolicy()).categories.find(c => c.category_id === row.categoryId)
+    : await categoryFor(row.categoryId);
   const hideLocation = !full && (row.identityHiding || row.sensitive);
   const workflow = full ? protectedWorkflowOf(row) : {};
+  if (row.sensitive || row.identityHiding || row.protectedFiling) {
+    if (Array.isArray(workflow.priority_audit)) workflow.priority_audit = workflow.priority_audit.map(entry =>
+      entry && typeof entry === 'object' && !Array.isArray(entry) ? { ...entry, actor: 'Restricted' } : entry);
+  }
+  if (!staff) {
+    delete workflow.policy_history;
+    delete workflow.mock_webhook;
+    delete workflow.policy_answers;
+  }
   const reasonCodes = Array.isArray(workflow.reasonCodes)
     ? workflow.reasonCodes.filter((code): code is string => typeof code === 'string')
     : [];
@@ -78,7 +90,7 @@ export async function caseView(row: Grievance, full = true, staff = false) {
     requires_human_review: full
       ? (typeof workflow.requiresHumanReview === 'boolean' ? workflow.requiresHumanReview : row.gateOutcome !== 'AUTO_ROUTED')
       : undefined,
-    policy_version: full ? (typeof workflow.policy_version === 'string' ? workflow.policy_version : POLICY_VERSION) : undefined,
+    policy_version: full ? (typeof workflow.policy_version === 'string' ? workflow.policy_version : 'V1') : undefined,
     reason_codes: full ? reasonCodes : undefined,
     review_reason: full ? (typeof workflow.review_reason === 'string' ? workflow.review_reason : row.gateReason ?? '') : undefined,
     agreement_label: full && typeof workflow.agreement_label === 'string' ? workflow.agreement_label : undefined,

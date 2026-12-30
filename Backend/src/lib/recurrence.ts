@@ -2,7 +2,6 @@ import {
   extractAssetIdentifiers, extractCivicConcepts, extractSiteTokens, normalizeLocationAlias,
   type MemoryEvidenceCard,
 } from './caseAgents';
-import { isProtectedAllegationCategoryId } from './policyAgent';
 
 export const DEFAULT_RECURRENCE_WINDOW_DAYS = 90;
 export const RECURRENCE_RULE_VERSION = 'recurrence-v1';
@@ -89,7 +88,7 @@ function isProtectedTicket(item: {
     item.protectedFiling
     || item.sensitive
     || item.identityHiding
-    || isProtectedAllegationCategoryId(item.categoryId),
+    || /^P03[123]$/.test(item.categoryId),
   );
 }
 

@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
         const saved = await tx.attachment.create({
           data: {
             id, grievanceId,
-            name: 'evidence-' + id.slice(0, 8) + item.name.slice(item.name.lastIndexOf('.')),
+            name: 'officer-' + id.slice(0, 8) + item.name.slice(item.name.lastIndexOf('.')),
             content: encryptField(item.content, grievanceId + ':file:' + id),
           },
           select: { id: true, name: true },

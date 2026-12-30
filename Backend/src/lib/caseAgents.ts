@@ -1,4 +1,5 @@
 import type { Grievance, Prisma } from '@prisma/client';
+import { activePolicy, evaluatePolicy } from './livePolicy';
 import { parseCsvBoolean, readDataset } from './datasets';
 import { prisma } from './db';
 import { workflowOf } from './portal';
@@ -594,11 +595,15 @@ export async function memoryAgent(row: Grievance, options: { scope: Prisma.Griev
     if (!docVec || docVec.modelId !== queryEmbedding.modelId || docVec.dimension !== queryEmbedding.dimension) return 0;
     return Math.max(0, embeddingCosine(queryEmbedding.vector, docVec.vector));
   };
+  // The immutable synthetic archive uses V1 departments. Match its examples
+  // against today's authorized queue without modifying the archived decisions.
+  const snapshot = await activePolicy();
+  const category = snapshot.categories.find(c => c.category_id === row.categoryId);
   for (const item of examples) {
     if (!item.submission_date || item.submission_date >= filingDate) continue;
     if (
-      item.department_id !== row.departmentId ||
-      item.category_id !== row.categoryId ||
+      item.category_id !== row.categoryId || !category ||
+      evaluatePolicy(snapshot, category, item.broad_location_taluka, row.submittedAt).departmentId !== row.departmentId ||
       parseCsvBoolean(item.sensitive) ||
       parseCsvBoolean(item.identity_hiding)
     ) continue;
