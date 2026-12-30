@@ -432,7 +432,7 @@ export default function IntakePage() {
     }
   }, [state.mode, state.chatMessages.length, chatThinking]);
 
-  // Smoothly scroll the AI-Suggested Draft Card into view once when initial triage completes
+  // Smoothly scroll the AI-Suggested Draft Card into view once when all intake slots are resolved
   useEffect(() => {
     if (chatThinking) {
       sawThinkingRef.current = true;
@@ -442,12 +442,13 @@ export default function IntakePage() {
       sawThinkingRef.current &&
       state.mode === 'chat' &&
       !hasAutoScrolledDraftRef.current &&
+      chatDraftReadiness !== 'collecting' &&
       state.chatMessages.some((m) => m.sender === 'assistant')
     ) {
       hasAutoScrolledDraftRef.current = true;
       draftCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-  }, [chatThinking, state.mode, state.chatMessages]);
+  }, [chatThinking, state.mode, state.chatMessages, chatDraftReadiness]);
 
   // Live recording timer (only runs when MediaRecorder is genuinely active)
   useEffect(() => {
@@ -2833,7 +2834,11 @@ export default function IntakePage() {
                             </button>
                           ))}
 
-                        {state.description.trim().length >= 10 && Boolean(state.categoryId) && (
+                        {chatDraftReadiness !== 'collecting' &&
+                          !chatActiveSlot &&
+                          !chatNextQuestion &&
+                          state.description.trim().length >= 10 &&
+                          Boolean(state.categoryId) && (
                           <button
                             type="button"
                             onClick={() => {
