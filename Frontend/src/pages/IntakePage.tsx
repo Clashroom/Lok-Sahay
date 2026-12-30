@@ -810,6 +810,7 @@ export default function IntakePage() {
             excludeTelemetry: privateDraft,
             language: detectedLang,
             context: maskPiiInText(state.description).maskedText,
+            collectOptionalDetails: true,
             categoryOptions: categories.map((category) => ({
               id: category.category_id,
               category: category.category,
@@ -826,6 +827,7 @@ export default function IntakePage() {
               landmark: state.landmark || undefined,
               description: maskPiiInText(state.description).maskedText,
               priority: state.priority,
+              priorityConfirmed: state.priorityConfirmed,
               answers: state.answers,
               skippedFields: state.skippedFields,
               askedCounts: state.askedCounts,
@@ -851,6 +853,8 @@ export default function IntakePage() {
             locality?: string | null;
             landmark?: string | null;
             priority?: PriorityLevel;
+            priorityConfirmed?: boolean;
+            categoryAutoSelected?: boolean;
             answers?: Record<string, string | number | boolean>;
             skippedFields?: string[];
             askedCounts?: Record<string, number>;
@@ -895,6 +899,7 @@ export default function IntakePage() {
               ? aiCategory.default_priority
               : state.priority
           ),
+          priorityConfirmed: payload.data.priorityConfirmed ?? state.priorityConfirmed,
           taluka: payload.data.taluka ?? nextTaluka,
           locality: payload.data.locality ?? '',
           landmark: payload.data.landmark ?? '',
@@ -2515,21 +2520,56 @@ export default function IntakePage() {
                           ))
                         )}
 
-                        {!chatNextQuestion && !state.categoryId && chatSuggestedCategories.length > 0 &&
-                          chatSuggestedCategories.map((cat) => (
+                        {!chatNextQuestion && !state.categoryId && chatSuggestedCategories.length > 0 && (
+                          <>
+                            {chatSuggestedCategories.map((cat) => (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                onClick={() => {
+                                  selectCategory(cat.id);
+                                  setStepErrors((errs) => ({ ...errs, category: undefined }));
+                                  sendChatTurn(`${cat.subcategory} (${cat.id})`);
+                                }}
+                                className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
+                              >
+                                {cat.subcategory} ({cat.id})
+                              </button>
+                            ))}
                             <button
-                              key={cat.id}
                               type="button"
-                              onClick={() => {
-                                selectCategory(cat.id);
-                                setStepErrors((errs) => ({ ...errs, category: undefined }));
-                                sendChatTurn(`${cat.subcategory} (${cat.id})`);
-                              }}
-                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#0B2545] text-xs font-semibold text-[#0B2545] transition-colors cursor-pointer"
+                              onClick={() =>
+                                sendChatTurn(
+                                  language === 'hi'
+                                    ? 'निकटतम श्रेणी चुनें'
+                                    : language === 'mr'
+                                      ? 'जवळची श्रेणी निवडा'
+                                      : 'Pick the closest category',
+                                )
+                              }
+                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-amber-50 border border-amber-300 hover:border-amber-500 text-xs font-semibold text-amber-950 transition-colors cursor-pointer"
                             >
-                              {cat.subcategory} ({cat.id})
+                              {language === 'hi'
+                                ? 'निकटतम श्रेणी चुनें'
+                                : language === 'mr'
+                                  ? 'जवळची श्रेणी निवडा'
+                                  : 'Use closest category'}
                             </button>
-                          ))}
+                          </>
+                        )}
+
+                        {state.lastAskedField === 'priority' && (
+                          (['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const).map((lvl) => (
+                            <button
+                              key={lvl}
+                              type="button"
+                              onClick={() => sendChatTurn(lvl[0] + lvl.slice(1).toLowerCase())}
+                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#C2410C] text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
+                            >
+                              {lvl[0] + lvl.slice(1).toLowerCase()}
+                            </button>
+                          ))
+                        )}
 
                         {!chatNextQuestion && !state.locality && !state.skippedFields.includes('locality') && state.lastAskedField !== 'category' &&
                           quickChatLocalities.map((loc) => (
