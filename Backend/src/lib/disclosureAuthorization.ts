@@ -79,7 +79,7 @@ export async function requireSeniorOfficer(
   });
   if (!staff || staff.role !== 'OFFICER' || staff.staffLevel !== 2) return null;
   if (staff.departmentId !== user.department_id) return null;
-  return staff;
+  return { ...staff, role: 'OFFICER' };
 }
 
 export async function requireAdminStaff(
@@ -92,7 +92,7 @@ export async function requireAdminStaff(
     select: { id: true, displayName: true, role: true, departmentId: true, staffLevel: true },
   });
   if (!staff || staff.role !== 'ADMIN') return null;
-  return staff;
+  return { ...staff, role: 'ADMIN' };
 }
 
 export function isGrievanceProtectedForCCID(row: Pick<Grievance, 'sensitive' | 'identityHiding' | 'protectedFiling' | 'categoryId'>): boolean {

@@ -10,6 +10,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { LANDING_ROUTES } from '../../config/landingConfig';
 import { CIVIC_EASE } from '../../lib/motion';
+import CivicPulse from '../civicPulse/CivicPulse';
 import heroBgFull from '../../assets/hero.webp';
 
 export default function HeroSection() {
@@ -145,6 +146,9 @@ export default function HeroSection() {
           <div className="hidden lg:block lg:col-span-5 xl:col-span-6 pointer-events-none" aria-hidden="true" />
         </div>
       </div>
+
+      {/* Collapsible right-aligned Civic Alerts & Hotspots panel (homepage hero only) */}
+      <CivicPulse />
     </section>
   );
 }

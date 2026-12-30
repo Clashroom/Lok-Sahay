@@ -198,12 +198,13 @@ model PortalEvent {
 }
 
 model Attachment {
-  id          String @id @default(cuid())
-  grievanceId String
-  name        String
-  content     Bytes?
-  storageKey  String?
-  grievance   Grievance @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+  id           String    @id @default(cuid())
+  grievanceId  String
+  name         String
+  content      Bytes?
+  storageKey   String?
+  isPostalScan Boolean   @default(false)
+  grievance    Grievance @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
 
   @@index([grievanceId])
   @@index([isPostalScan, grievanceId])
@@ -516,4 +517,71 @@ model DisclosureMisuseReport {
   @@index([citizenId, createdAt])
   @@index([status, createdAt])
   @@map("disclosure_misuse_reports")
+}
+
+model PublicAdvisory {
+  id                    String    @id
+  title                 String
+  description           String
+  locality              String
+  department            String
+  severity              String    @default("MEDIUM")
+  status                String    @default("DRAFT")
+  approvedBy            String?
+  expectedRestorationAt DateTime?
+  publishedAt           DateTime?
+  expiresAt             DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([status, severity, publishedAt])
+  @@index([expiresAt])
+  @@map("public_advisories")
+}
+
+model PostalMailItem {
+  id                   String           @id @default(cuid())
+  slipCode             String           @unique
+  uploadedById         String
+  departmentId         String
+  status               String           @default("QUEUED_OCR")
+  isComplaint          Boolean?
+  classificationReason String?
+  ocrProvider          String?
+  ocrModel             String?
+  ocrTextEnc           Bytes?
+  ocrConfidence        Float?
+  extractedDraft       Json?
+  grievanceId          String?          @unique
+  grievance            Grievance?       @relation(fields: [grievanceId], references: [id], onDelete: SetNull)
+  errorCode            String?
+  errorMessage         String?
+  retryCount           Int              @default(0)
+  nextAttemptAt        DateTime         @default(now())
+  handledAt            DateTime?
+  handledById          String?
+  imagesPurgedAt       DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  pages                PostalMailPage[]
+
+  @@index([status, nextAttemptAt])
+  @@index([uploadedById, createdAt])
+  @@index([departmentId, status])
+  @@map("postal_mail_items")
+}
+
+model PostalMailPage {
+  id         String         @id @default(cuid())
+  mailItemId String
+  mailItem   PostalMailItem @relation(fields: [mailItemId], references: [id], onDelete: Cascade)
+  pageNumber Int
+  mimeType   String
+  contentEnc Bytes
+  sizeBytes  Int
+  createdAt  DateTime       @default(now())
+
+  @@unique([mailItemId, pageNumber])
+  @@index([mailItemId])
+  @@map("postal_mail_pages")
 }
