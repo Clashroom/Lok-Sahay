@@ -132,7 +132,12 @@ export default function App() {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!ENABLE_BACKEND_API) return;
-    startup ??= Promise.all([loadDirectory(), syncBackendSession()]);
+    startup ??= Promise.allSettled([loadDirectory(), syncBackendSession()]).then((results) => {
+      const [dirResult, sessionResult] = results;
+      if (dirResult.status === 'rejected' && sessionResult.status === 'rejected') {
+        throw dirResult.reason;
+      }
+    });
     startup.then(() => setReady(true)).catch(() => setFailed(true));
   }, []);
   if (failed) return <BackendError />;

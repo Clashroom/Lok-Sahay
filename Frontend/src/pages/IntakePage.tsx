@@ -37,7 +37,6 @@ import LanguageChoiceModal from '../components/common/LanguageChoiceModal';
 import AnonymousFilingButton from '../components/intake/AnonymousFilingButton';
 import IntakeReviewModal from '../components/intake/IntakeReviewModal';
 import SavedDraftsModal from '../components/intake/SavedDraftsModal';
-import PolicyBadge from '../components/shared/PolicyBadge';
 import {
   ArrowLeftGovIcon,
   ArrowRightGovIcon,
@@ -1023,27 +1022,57 @@ export default function IntakePage() {
       window.removeEventListener('offline', updateOnline);
     };
   }, []);
+  const lastAutosavedSnapshotRef = useRef<string | null>(null);
   useEffect(() => {
     const userId = session?.role === 'citizen' ? session.user_id : undefined;
     const hasDraftContent = Boolean(
-      state.description.trim() || state.categoryId || state.locality.trim() || state.landmark.trim()
+      state.description.trim() ||
+      state.categoryId ||
+      state.locality.trim() ||
+      state.landmark.trim() ||
+      Object.keys(state.answers).length > 0
     );
-    if (!userId || isOnline || privateDraft || !hasDraftContent) return;
+    if (privateDraft || !hasDraftContent) {
+      lastAutosavedSnapshotRef.current = null;
+      return;
+    }
+
+    const snapshot = JSON.stringify({
+      userId: userId ?? '',
+      mode: state.mode,
+      categoryId: state.categoryId,
+      priority: state.priority,
+      detectedLanguage: state.detectedLanguage,
+      taluka: state.taluka,
+      locality: state.locality,
+      landmark: state.landmark,
+      description: state.description,
+      answers: state.answers,
+    });
+    // Do not auto-dismiss a freshly restored draft banner before the user makes an edit.
+    if (lastAutosavedSnapshotRef.current === null && draftRestored) {
+      lastAutosavedSnapshotRef.current = snapshot;
+      return;
+    }
+    if (snapshot === lastAutosavedSnapshotRef.current) return;
 
     const timer = window.setTimeout(() => {
+      lastAutosavedSnapshotRef.current = snapshot;
       void persistDraftNow(false, userId).then(() => {
-        if (getSession()?.user_id === userId) {
+        if (userId && getSession()?.user_id === userId) {
           setSavedUserDrafts(listSavedUserDrafts(userId));
         }
       });
-    }, 700);
+    }, isOnline ? 1000 : 500);
     return () => window.clearTimeout(timer);
   }, [
+    draftRestored,
     isOnline,
     privateDraft,
     persistDraftNow,
     session?.role,
     session?.user_id,
+    state.answers,
     state.categoryId,
     state.description,
     state.detectedLanguage,
@@ -1184,13 +1213,6 @@ export default function IntakePage() {
         }
         setPrivacyError(null);
         setReviewText(safe);
-        if (safe.protectedFiling && !state.anonymous) {
-          setAnonymous(true);
-          setStepErrors({});
-          setSaveError(null);
-          setReviewDialogOpen(true);
-          return;
-        }
       } catch (error) {
         setReviewText(null);
         setSaveError(null);
@@ -1208,7 +1230,6 @@ export default function IntakePage() {
     if (
       (ENABLE_BACKEND_API || INTAKE_FEATURE_FLAGS.REQUIRE_OTP) &&
       !state.anonymous &&
-      !selectedCategory?.identity_hiding &&
       !verified
     ) {
       errs.otp = p2.otpRequiredError;
@@ -1239,13 +1260,7 @@ export default function IntakePage() {
       setReviewText(safe);
       setPrivacyError(null);
       setSaveError(null);
-      if (safe.protectedFiling && !state.anonymous) {
-        setAnonymous(true);
-        setStepErrors({});
-        return;
-      }
-      const isProtected = Boolean(safe.protectedFiling || state.anonymous || selectedCategory?.identity_hiding);
-      if (!isProtected && !verified) {
+      if (!state.anonymous && !verified) {
         setReviewDialogOpen(false);
         setStepErrors((errs) => ({ ...errs, otp: p2.otpRequiredError }));
       }
@@ -1437,16 +1452,15 @@ export default function IntakePage() {
   const urgencyInfo = t.intake.urgencyOptions[priorityToUrgency(state.priority)];
   const draftControl = privateDraft ? (
     <p className="max-w-xs text-xs leading-relaxed text-slate-700">{filing.privateDraft}</p>
-  ) : !isLoggedIn ? (
-    <p className="max-w-xs text-xs leading-relaxed text-slate-700">{filing.loginToSaveDraft}</p>
   ) : (
     <div>
       <button
         type="button"
         onClick={() => {
-          void persistDraftNow(true, session?.user_id).then(() => {
-            if (isLoggedIn && getSession()?.user_id === session?.user_id) {
-              refreshUserDrafts(session?.user_id);
+          const citizenId = isLoggedIn ? session?.user_id : undefined;
+          void persistDraftNow(true, citizenId).then(() => {
+            if (citizenId && getSession()?.user_id === citizenId) {
+              refreshUserDrafts(citizenId);
             }
           });
         }}
@@ -1455,6 +1469,11 @@ export default function IntakePage() {
         <DocumentGovIcon className="w-4 h-4 text-slate-600 shrink-0" />
         {t.intake.declaration.saveDraftBtn}
       </button>
+      {!isLoggedIn && (
+        <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+          {filing.loginToSaveDraft}
+        </p>
+      )}
       {draftSaveFailed && <p role="alert" className="mt-1 text-xs text-red-800">{filing.draftFailed}</p>}
     </div>
   );
@@ -1839,13 +1858,18 @@ export default function IntakePage() {
         )}
       </div>
 
-      <div className="space-y-2">
+      <div className="sm:col-span-2 space-y-2">
         <label
           htmlFor={`${idPrefix}-landmark`}
           className="block text-xs sm:text-sm font-bold text-slate-800"
         >
           {selectedCategory?.questions?.some(q => q.field_id === 'landmark')
-            ? 'Nearest public landmark (required)' : t.intake.section2.landmarkLabel}
+            ? (
+              <>
+                Nearest public landmark <span className="text-red-700" aria-hidden="true">*</span>
+              </>
+            )
+            : t.intake.section2.landmarkLabel}
         </label>
         <input
           id={`${idPrefix}-landmark`}
@@ -1861,10 +1885,6 @@ export default function IntakePage() {
 
   // Shared 2-level Searchable Category Master Selector (30 rows)
   const renderCategoryMasterFields = (idPrefix: string) => {
-    const selectedDeptDisplay = selectedCategory
-      ? selectedCategory.responsible_department
-      : '';
-
     return (
       <div className="space-y-4">
         {/* Search across 30 categories */}
@@ -2008,32 +2028,22 @@ export default function IntakePage() {
 
         </div>
 
-        {/* Handled By + Policy Metadata Card */}
-        {selectedCategory && (
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-300 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs sm:text-sm">
-                <span className="font-semibold text-slate-600">{p2.handledByLabel}: </span>
-                <span className="font-bold text-[#0B2545]">
-                  {selectedDeptDisplay} ({selectedCategory.responsible_department_id})
-                </span>
-              </div>
+        {/* Additional Information (Category Policy Fields) */}
+        {selectedCategory && (() => {
+          const additionalQuestions =
+            selectedCategory.questions?.filter((q) => q.field_id !== 'landmark') ?? [];
+          if (!additionalQuestions.length) return null;
+          return (
+            <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200">
+              <PolicyQuestions
+                heading="Additional Information"
+                questions={additionalQuestions}
+                answers={state.answers}
+                onChange={setAnswers}
+              />
             </div>
-
-            <PolicyBadge
-              sensitive={selectedCategory.sensitive}
-              identityHiding={selectedCategory.identity_hiding || state.anonymous}
-              needsReview={!selectedCategory.auto_resolution_allowed}
-            />
-
-            <p className="text-xs text-slate-600">{selectedCategory.policy_version} · {selectedCategory.policy_note} · {selectedCategory.sla_days} days</p>
-            <PolicyQuestions questions={selectedCategory.questions?.filter(q => q.field_id !== 'landmark') ?? []}
-              answers={state.answers} onChange={setAnswers} />
-            {!!selectedCategory.questions?.length && <p className="text-xs text-slate-600">
-              You can file now and provide missing details in the tracker. Review starts immediately.
-            </p>}
-          </div>
-        )}
+          );
+        })()}
 
         {/* Protected Filing prompt driven strictly by Category Master identity_hiding flag */}
         {selectedCategory?.identity_hiding && !state.anonymous && (
@@ -2060,9 +2070,9 @@ export default function IntakePage() {
     );
   };
 
-  // Standard filings use the verified session. Protected filings are unlinked.
+  // Standard filings use the verified session. Skip OTP only when anonymous filing is selected.
   const renderOtpSection = (idPrefix: string) => {
-    const isProtected = Boolean(state.anonymous || selectedCategory?.identity_hiding);
+    const isProtected = Boolean(state.anonymous);
 
     if (isProtected) {
       return (
@@ -3929,6 +3939,7 @@ export default function IntakePage() {
               locality: draft.locality,
               landmark: draft.landmark,
               description: draft.description,
+              answers: draft.answers ?? {},
               isConfirmed: false,
             });
             setStepErrors({});

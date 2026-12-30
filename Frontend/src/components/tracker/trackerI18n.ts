@@ -83,6 +83,14 @@ export interface TrackerExtendedStrings {
   stepAwaitingCitizenDetail: string;
   stepClosedTitle: string;
   stepReopenedTitle: string;
+  reportBtn: string;
+  reportModalTitle: string;
+  reportModalBody: string;
+  reportReasonLabel: string;
+  reportReasonPlaceholder: string;
+  reportCancelBtn: string;
+  reportConfirmBtn: string;
+  reportTimerHint: (seconds: number) => string;
 }
 
 export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
@@ -172,6 +180,15 @@ export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
       'Review field resolution and confirm closure or reopen the ticket if work is incomplete.',
     stepClosedTitle: 'Closed by Citizen Confirmation',
     stepReopenedTitle: 'Reopened for further review',
+    reportBtn: 'Report',
+    reportModalTitle: 'Report to Admin & Reopen Grievance?',
+    reportModalBody:
+      'This grievance was already reopened earlier and still does not meet your expectations. Do you want to report this grievance to the District Admin for review and reopen it?',
+    reportReasonLabel: 'Reason for reporting',
+    reportReasonPlaceholder: 'Explain why the resolution is still unsatisfactory...',
+    reportCancelBtn: 'Cancel',
+    reportConfirmBtn: 'Report',
+    reportTimerHint: (s) => `Please wait ${s}s before confirming to report this grievance to Admin.`,
   },
   hi: {
     trackerHeading: 'शिकायत ट्रैकर',
@@ -254,6 +271,15 @@ export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
     stepAwaitingCitizenDetail: 'कृपया समाधान की पुष्टि करें या अपूर्ण कार्य पर टिकट पुनः खोलें।',
     stepClosedTitle: 'नागरिक पुष्टि द्वारा बंद',
     stepReopenedTitle: 'पुनः खोली गई एवं संबंधित अधिकारी को अग्रेषित',
+    reportBtn: 'रिपोर्ट करें',
+    reportModalTitle: 'क्या आप व्यवस्थापक (Admin) को रिपोर्ट करके शिकायत फिर से खोलना चाहते हैं?',
+    reportModalBody:
+      'यह शिकायत पहले ही पुनः खोली जा चुकी है और समाधान अभी भी संतोषजनक नहीं है। क्या आप समीक्षा के लिए इसे जिला व्यवस्थापक को रिपोर्ट कर पुनः खोलना चाहते हैं?',
+    reportReasonLabel: 'रिपोर्ट करने का कारण',
+    reportReasonPlaceholder: 'बताएँ कि समाधान अभी भी असंतोषजनक क्यों है...',
+    reportCancelBtn: 'रद्द करें',
+    reportConfirmBtn: 'रिपोर्ट करें',
+    reportTimerHint: (s) => `व्यवस्थापक को रिपोर्ट करने से पहले कृपया ${s} सेकंड प्रतीक्षा करें।`,
   },
   mr: {
     trackerHeading: 'तक्रार ट्रॅकर',
@@ -336,6 +362,15 @@ export const TRACKER_STRINGS: Record<Language, TrackerExtendedStrings> = {
     stepAwaitingCitizenDetail: 'कृपया निवारणाची पुष्टी करा किंवा अपूर्ण कामासाठी तिकीट पुन्हा उघडा.',
     stepClosedTitle: 'नागरिकांच्या संमतीने बंद',
     stepReopenedTitle: 'पुन्हा सुरू व संबंधित अधिकाऱ्यांकडे वर्ग',
+    reportBtn: 'तक्रार रिपोर्ट करा',
+    reportModalTitle: 'व्यवस्थापकाकडे (Admin) रिपोर्ट करून तक्रार पुन्हा सुरू करायची का?',
+    reportModalBody:
+      'ही तक्रार यापूर्वीच पुन्हा उघडण्यात आली होती आणि निवारण अजूनही समाधानकारक नाही. तपासणीसाठी ती जिल्हा व्यवस्थापकाकडे रिपोर्ट करून पुन्हा सुरू करायची का?',
+    reportReasonLabel: 'रिपोर्ट करण्याचे कारण',
+    reportReasonPlaceholder: 'निवारण अजूनही असमाधानकारक का आहे ते लिहा...',
+    reportCancelBtn: 'रद्द करा',
+    reportConfirmBtn: 'रिपोर्ट करा',
+    reportTimerHint: (s) => `व्यवस्थापकाकडे रिपोर्ट करण्यापूर्वी कृपया ${s} सेकंद थांबा.`,
   },
 };
 

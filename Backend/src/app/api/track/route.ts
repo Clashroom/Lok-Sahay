@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
     const owner = row.protectedFiling ? !staff && await receiptOwns(request, row)
       : !!row.phoneHash && user?.role === 'citizen' && user.phone_hash === row.phoneHash;
     if (row.protectedFiling && !staff && !owner) return failure('Grievance not found', 404);
-    return NextResponse.json({ data: { grievance: await caseView(row, owner), owner } },
+    return NextResponse.json({ data: { grievance: await caseView(row, owner || Boolean(staff), Boolean(staff)), owner } },
       { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return failure('Tracker unavailable');

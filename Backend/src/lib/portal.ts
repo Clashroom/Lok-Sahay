@@ -52,15 +52,55 @@ export async function caseView(row: Grievance, full = true, staff = false) {
   const reasonCodes = Array.isArray(workflow.reasonCodes)
     ? workflow.reasonCodes.filter((code): code is string => typeof code === 'string')
     : [];
+  const isRoutine = !row.sensitive && !row.identityHiding && !row.protectedFiling;
+  const rawWorkflow = (row.workflow ?? {}) as Prisma.JsonObject;
+  const publicTimelineEvents = !full && isRoutine && Array.isArray(rawWorkflow.timeline_events)
+    ? rawWorkflow.timeline_events.map((event, idx) => {
+        if (!event || typeof event !== 'object' || Array.isArray(event)) return null;
+        const ev = event as Prisma.JsonObject;
+        return {
+          id: typeof ev.id === 'string' ? ev.id : `evt-${idx + 1}`,
+          timestamp: typeof ev.timestamp === 'string' ? ev.timestamp : '',
+          actor: typeof ev.actor === 'string' ? ev.actor : 'Portal',
+          title: typeof ev.title === 'string' ? ev.title : 'Status update',
+          detail: '',
+          status: ev.status === 'active' || ev.status === 'pending' ? ev.status : 'completed',
+        };
+      }).filter((item): item is NonNullable<typeof item> => item !== null)
+    : undefined;
+  const publicParallelBranches = !full && isRoutine && Array.isArray(rawWorkflow.parallel_branches)
+    ? rawWorkflow.parallel_branches.map((branch, idx) => {
+        if (!branch || typeof branch !== 'object' || Array.isArray(branch)) return null;
+        const br = branch as Prisma.JsonObject;
+        return {
+          id: typeof br.id === 'string' ? br.id : `branch-${idx + 1}`,
+          grievanceId: row.id,
+          departmentId: typeof br.departmentId === 'string' ? br.departmentId : '',
+          departmentName: typeof br.departmentName === 'string' ? br.departmentName : 'Partner Department',
+          assignedAt: typeof br.assignedAt === 'string' ? br.assignedAt : '',
+          completedAt: typeof br.completedAt === 'string' ? br.completedAt : undefined,
+          status: br.status === 'merged' ? 'merged' : 'active',
+        };
+      }).filter((item): item is NonNullable<typeof item> => item !== null)
+    : undefined;
   return {
     ...workflow,
-    timeline_events: !staff && Array.isArray(workflow.timeline_events)
-      ? workflow.timeline_events.map(event => {
-          if (!event || typeof event !== 'object' || Array.isArray(event)) return event;
-          const { previous_owner, next_owner, ...visible } = event;
+    timeline_events: full
+      ? (!staff && Array.isArray(workflow.timeline_events)
+          ? workflow.timeline_events.map(event => {
+              if (!event || typeof event !== 'object' || Array.isArray(event)) return event;
+              const { previous_owner, next_owner, ...visible } = event;
+              return visible;
+            })
+          : workflow.timeline_events)
+      : publicTimelineEvents,
+    parallel_branches: full && Array.isArray(workflow.parallel_branches)
+      ? workflow.parallel_branches.map(branch => {
+          if (staff || !branch || typeof branch !== 'object' || Array.isArray(branch)) return branch;
+          const { assignedBy, completedBy, ...visible } = branch;
           return visible;
-        }) : workflow.timeline_events,
-    parallel_branches: staff ? workflow.parallel_branches ?? [] : undefined,
+        })
+      : full ? (staff ? [] : undefined) : publicParallelBranches,
     escalation_level: full ? row.escalationLevel : undefined,
     escalation_hold: full ? row.escalationHold : undefined,
     sla_cycle: full ? row.slaCycle : undefined,

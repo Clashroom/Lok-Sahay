@@ -265,7 +265,7 @@ export interface HistoryCaseRow {
   parallel_only?: boolean;
   escalation_level?: number;
   submitted_at?: string;
-  escalation_hold?: 'PRIORITY_REVIEW' | 'SENIOR_REVIEW' | 'NO_OWNER' | null;
+  escalation_hold?: 'PRIORITY_REVIEW' | 'SENIOR_REVIEW' | 'NO_OWNER' | 'ADMIN_REPORT_REVIEW' | null;
   sla_cycle?: number;
   sla_started_at?: string;
   due_at?: string;

@@ -178,7 +178,9 @@ export default function ParallelBranchTimeline({
                     <p className="text-xs text-slate-700 leading-snug [overflow-wrap:anywhere]">{branch.note}</p>
                   )}
                   {branch.completionNote && (
-                    <p className="text-xs text-emerald-800 [overflow-wrap:anywhere]">{branch.completedBy}: {branch.completionNote}</p>
+                    <p className="text-xs text-emerald-800 [overflow-wrap:anywhere]">
+                      {branch.completedBy ? `${branch.completedBy}: ` : ''}{branch.completionNote}
+                    </p>
                   )}
                   <p className="text-[11px] text-slate-500 font-mono">
                     {branch.departmentId} • Assigned {formatShortTime(branch.assignedAt)}

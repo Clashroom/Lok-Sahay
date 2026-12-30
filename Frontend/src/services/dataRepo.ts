@@ -144,19 +144,57 @@ export function isReviewerDesk() {
   return ENABLE_BACKEND_API && workspace.reviewer === true;
 }
 
-export async function loadDirectory() {
-  const [categories, departments, locations] = await Promise.all([
-    api<CategoryMasterRow[]>('categories'),
-    api<DepartmentDirectoryRow[]>('departments'),
-    api<typeof SEED_LOCATIONS>('locations'),
-  ]);
+const DIRECTORY_CACHE_KEY = 'loksahay_directory_cache_v1';
+
+function applyDirectory(
+  categories: CategoryMasterRow[],
+  departments: DepartmentDirectoryRow[],
+  locations: typeof SEED_LOCATIONS,
+) {
   CATEGORIES.splice(0, CATEGORIES.length, ...categories);
   DEPARTMENTS.splice(0, DEPARTMENTS.length, ...departments);
   SEED_LOCATIONS = locations;
   CATEGORY_BY_ID.clear();
   DEPARTMENT_BY_ID.clear();
-  categories.forEach(c => CATEGORY_BY_ID.set(c.category_id, c));
-  departments.forEach(d => DEPARTMENT_BY_ID.set(d.department_id, d));
+  categories.forEach((c) => CATEGORY_BY_ID.set(c.category_id, c));
+  departments.forEach((d) => DEPARTMENT_BY_ID.set(d.department_id, d));
+}
+
+export async function loadDirectory() {
+  try {
+    const [categories, departments, locations] = await Promise.all([
+      api<CategoryMasterRow[]>('categories'),
+      api<DepartmentDirectoryRow[]>('departments'),
+      api<typeof SEED_LOCATIONS>('locations'),
+    ]);
+    applyDirectory(categories, departments, locations);
+    try {
+      localStorage.setItem(
+        DIRECTORY_CACHE_KEY,
+        JSON.stringify({ categories, departments, locations }),
+      );
+    } catch {
+      // Ignore storage quota failures
+    }
+  } catch (error) {
+    try {
+      const raw = localStorage.getItem(DIRECTORY_CACHE_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw) as {
+          categories?: CategoryMasterRow[];
+          departments?: DepartmentDirectoryRow[];
+          locations?: typeof SEED_LOCATIONS;
+        };
+        if (cached.categories?.length && cached.departments?.length && cached.locations?.talukas?.length) {
+          applyDirectory(cached.categories, cached.departments, cached.locations);
+          return;
+        }
+      }
+    } catch {
+      // Fall back to bundled seed directory
+    }
+    throw error;
+  }
 }
 
 export function clearWorkspace() {
@@ -1794,9 +1832,16 @@ export async function submitCitizenClosure(
   id: string,
   resolved: boolean,
   comment?: string,
-  cycle?: number
+  cycle?: number,
+  reportToAdmin?: boolean
 ): Promise<HistoryCaseRow | null> {
-  if (ENABLE_BACKEND_API) return caseAction(id, resolved ? 'CITIZEN_CONFIRM_CLOSURE' : 'CITIZEN_REOPEN_CASE', { comment, cycle });
+  if (ENABLE_BACKEND_API) {
+    return caseAction(id, resolved ? 'CITIZEN_CONFIRM_CLOSURE' : 'CITIZEN_REOPEN_CASE', {
+      comment,
+      cycle,
+      ...(reportToAdmin ? { reportToAdmin: true } : {}),
+    });
+  }
   const current = getCaseById(id);
   if (!current) return null;
 

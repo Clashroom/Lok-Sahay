@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, ApiError, isTransientNetworkError } from './api';
 import demoDepartments from '../data/seed/departments.json';
 import type { UserRole, UserSession } from '../types/domain';
 import { ENABLE_BACKEND_API } from '../config/siteConfig';
@@ -84,7 +84,6 @@ let memorySession: UserSession | null = null;
 const listeners = new Set<(session: UserSession | null) => void>();
 
 function readStoredSession(): UserSession | null {
-  if (ENABLE_BACKEND_API) return memorySession;
   if (memorySession) {
     return memorySession;
   }
@@ -94,7 +93,13 @@ function readStoredSession(): UserSession | null {
       return null;
     }
     const parsed = JSON.parse(raw) as UserSession;
-    if (parsed && typeof parsed === 'object' && parsed.authenticated) {
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      parsed.authenticated &&
+      typeof parsed.user_id === 'string' &&
+      (parsed.role === 'citizen' || parsed.role === 'officer' || parsed.role === 'admin')
+    ) {
       memorySession = parsed;
       return parsed;
     }
@@ -107,8 +112,23 @@ function readStoredSession(): UserSession | null {
 function writeSession(next: UserSession | null): void {
   memorySession = next;
   try {
-    if (next && !ENABLE_BACKEND_API) {
-      localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(next));
+    if (next) {
+      // Cache only non-sensitive display metadata so poor/offline networks keep the UI session.
+      // Authorization is still enforced server-side via the HttpOnly JWT cookie.
+      const snapshot: UserSession = {
+        authenticated: next.authenticated,
+        role: next.role,
+        user_id: next.user_id,
+        display_name: next.display_name,
+        department_id: next.department_id,
+        ticket_ref: next.ticket_ref,
+        mobile_masked: next.mobile_masked,
+        aadhaar_masked: next.aadhaar_masked,
+        address_line: next.address_line,
+        login_at: next.login_at,
+        is_demo_session: next.is_demo_session,
+      };
+      localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(snapshot));
     } else {
       localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
     }
@@ -182,12 +202,13 @@ export function loginAsOfficer(
 
 export async function syncBackendSession(): Promise<UserSession | null> {
   if (!ENABLE_BACKEND_API) return readStoredSession();
+  const cached = readStoredSession();
   type BackendUser = { id: string; role: UserRole; department_id: string; display_name: string };
   try {
     const { user } = await api<{ user: BackendUser | null }>('auth/me');
     const session = user && {
       authenticated: true, role: user.role, user_id: user.id, display_name: user.display_name,
-      department_id: user.department_id, login_at: new Date().toISOString(), is_demo_session: false,
+      department_id: user.department_id, login_at: cached?.login_at ?? new Date().toISOString(), is_demo_session: false,
       aadhaar_masked: user.display_name.startsWith('XXXX-XXXX-') ? user.display_name : undefined,
     };
     if (memorySession?.user_id === session?.user_id && memorySession?.role === session?.role &&
@@ -197,6 +218,17 @@ export async function syncBackendSession(): Promise<UserSession | null> {
     writeSession(session);
     return session;
   } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      writeSession(null);
+      return null;
+    }
+    // Keep the cached display session across offline drops, timeouts, and 5xx blips.
+    if (isTransientNetworkError(error) && cached) {
+      return cached;
+    }
+    if (isTransientNetworkError(error)) {
+      return null;
+    }
     writeSession(null);
     throw error;
   }
@@ -218,7 +250,10 @@ export async function verifyOtp(aadhaar: string, otp: string) {
 if (ENABLE_BACKEND_API) {
   window.addEventListener('session-expired', () => writeSession(null));
   window.addEventListener('focus', () => {
-    void syncBackendSession().catch(() => { /* The failed check already cleared the session. */ });
+    void syncBackendSession().catch(() => { /* Clear only on explicit 401 or unauthenticated response. */ });
+  });
+  window.addEventListener('online', () => {
+    void syncBackendSession().catch(() => { /* Will retry on next focus or request. */ });
   });
 }
 

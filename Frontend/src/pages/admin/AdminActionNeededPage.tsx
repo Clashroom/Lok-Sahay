@@ -126,7 +126,9 @@ export default function AdminActionNeededPage() {
           kind: 'reopened',
           title: row.grievance_id,
           subtitle: `${row.category} — ${row.subcategory}`,
-          meta: row.escalation_hold ? deptName + ' · ' + (row.escalation_hold === 'PRIORITY_REVIEW'
+          meta: row.escalation_hold ? deptName + ' · ' + (row.escalation_hold === 'ADMIN_REPORT_REVIEW'
+            ? 'Reported by citizen after reopen · Admin review'
+            : row.escalation_hold === 'PRIORITY_REVIEW'
             ? 'Review dispute before assignment' : 'Human intervention required') : deptName + ' · Citizen requested follow-up',
           badgeLabel: row.escalation_hold ? 'Admin approval required' : 'Reopened Escalation',
           badgeTone: row.escalation_hold ? 'red' : 'amber',
