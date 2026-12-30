@@ -243,6 +243,7 @@ export function sanitizeAssistantReply(
 
 export interface TurnSignals {
   asksQuestion: boolean;
+  isCompletionQuery: boolean;
   expressesInability: boolean;
   delegatesChoice: boolean;
   isSimpleAffirmative: boolean;
@@ -256,13 +257,90 @@ export interface InvalidFieldAttempt {
 }
 
 const QUESTION_RE =
-  /[?？]|^(?:who|what|when|where|why|how|which|can|could|would|should|do|does|is|are|will|tell me|explain|help)\b|\b(?:how many|how long|what happens|why do you|do i need|can i|will my|what if)\b|(?:क्या|क्यों|कैसे|कितने|कितना|कौन|कहाँ|कब|बताइए|समझाइए|मदद|काय|का|कसे|किती|कोण|कुठे|केव्हा|सांगा|मदत)/iu;
+  /[?？]|^(?:who|what|when|where|why|how|which|can|could|would|should|do|does|is|are|will|tell me|explain|help)\b|\b(?:how many|how long|what happens|why do you|do i need|can i|will my|what if|what is|what are|is there)\b|(?:क्या|क्यों|कैसे|कितने|कितना|कौन|कहाँ|कब|बताइए|समझाइए|मदद|काय|का|कसे|किती|कोण|कुठे|केव्हा|सांगा|मदत)/iu;
+
+const PURE_INABILITY_RE =
+  /^(?:(?:i\s+)?don'?t\s+know|dont\s+know|not\s+sure|no\s+idea|skip(?:\s+this|\s+it)?|pass|leave\s+it|none\s+of\s+these|prefer\s+not|i\s+don'?t\s+know\s+(?:the\s+)?(?:locality|area|landmark|answer|category)|मुझे\s*नहीं\s*पता|नहीं\s*पता|पता\s*नहीं|मालूम\s*नहीं|छोड़ें|छोड़ो|स्किप|मला\s*माहित\s*नाही|माहित\s*नाही|माहीत\s*नाही|सोडा)(?:[,.\s]+(?:please|pls|skip(?:\s+this|\s+it)?|कृपया|छोड़ें|सोडा))*[!.\s]*$/iu;
+
+const REQUIRED_CORE_FIELDS = new Set(['description', 'category', 'locality']);
+
+export function isRequiredCoreField(fieldId: string | null | undefined): boolean {
+  return Boolean(fieldId && REQUIRED_CORE_FIELDS.has(fieldId));
+}
+
+export function isPureInabilityMessage(text: string): boolean {
+  return PURE_INABILITY_RE.test(text.trim());
+}
+
+export function matchExactLocalityReply<T extends LocalityOptionLite>(
+  text: string,
+  candidates: T[],
+): T | undefined {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 100) return undefined;
+  const exact = findNormalizedLocalityMatch(trimmed, candidates);
+  if (exact) return exact;
+  // Support quick-reply chips shaped like "Nanded — Itwara" or "Itwara, Nanded".
+  const parts = trimmed.split(/\s*(?:—|–|,|-)\s*/).filter(Boolean);
+  if (parts.length === 2) {
+    const [first, second] = parts;
+    const bySecond = candidates.find(
+      (opt) => normalizePlaceKey(opt.taluka) === normalizePlaceKey(first)
+        && normalizePlaceKey(opt.locality) === normalizePlaceKey(second),
+    );
+    if (bySecond) return bySecond;
+    const byFirst = candidates.find(
+      (opt) => normalizePlaceKey(opt.locality) === normalizePlaceKey(first)
+        && normalizePlaceKey(opt.taluka) === normalizePlaceKey(second),
+    );
+    if (byFirst) return byFirst;
+  }
+  return undefined;
+}
+
+export function matchDirectPolicyFieldAnswer(
+  text: string,
+  question: Row | undefined,
+): { valid: boolean; value: Answers[string] } | undefined {
+  if (!question) return undefined;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 80) return undefined;
+
+  if (question.type === 'boolean') {
+    if (/^(?:yes|yeah|yep|true|हाँ|हां|होय)[!.\s]*$/iu.test(trimmed)) {
+      return { valid: true, value: true };
+    }
+    if (/^(?:no|nope|false|नहीं|नाही)[!.\s]*$/iu.test(trimmed)) {
+      return { valid: true, value: false };
+    }
+    return undefined;
+  }
+
+  if (question.type === 'integer') {
+    if (/^-?\d+$/.test(trimmed)) {
+      const parsed = Number.parseInt(trimmed, 10);
+      return { valid: isFieldAnswerValid(question, parsed), value: parsed };
+    }
+    return undefined;
+  }
+
+  if (question.type === 'enum') {
+    const choices = (question.constraint ?? '').split('|').map((c) => c.trim()).filter(Boolean);
+    const match = choices.find((c) => normalizePlaceKey(c) === normalizePlaceKey(trimmed));
+    if (match) return { valid: true, value: match };
+  }
+
+  return undefined;
+}
 
 const INABILITY_RE =
   /\b(?:i\s+don'?t\s+know|don'?t\s+know|dont\s+know|not\s+sure|no\s+idea|can'?t\s+(?:say|tell|check|remember|provide)|unable\s+to|cannot\s+(?:say|tell|provide)|skip(?:\s+this|\s+it)?|pass|leave\s+it|none\s+of\s+these|prefer\s+not)\b|(?:नहीं\s*पता|पता\s*नहीं|मालूम\s*नहीं|याद\s*नहीं|बता\s*नहीं\s*सकता|छोड़ें|छोड़ो|स्किप|माहित\s*नाही|माहीत\s*नाही|सांगता\s*येत\s*नाही|पुढे\s*जा|सोडा)/iu;
 
+const COMPLETION_QUERY_RE =
+  /\b(?:all\s+done|are\s+we\s+done|anything\s+else|any\s+(?:more|other)\s+q(?:u)?e?stions?|more\s+q(?:u)?e?stions?|q(?:u)?e?stions?\s+left|is\s+that\s+all|that\s+all|ready\s+to\s+submit|done\s+asking)\b|(?:और\s*कोई\s*सवाल|सब\s*हो\s*गया|अजून\s*काही\s*प्रश्न|सर्व\s*झाले\s*का)/iu;
+
 const DELEGATES_CHOICE_RE =
-  /\b(?:you\s+(?:choose|pick|decide|select)|pick\s+(?:the\s+)?(?:closest|best|nearest|one|any|generic)|choose\s+(?:the\s+)?(?:closest|best|nearest|one|any|generic)|closest\s+(?:one|category|match)|best\s+fit|generic\s+(?:one|category)|auto[- ]?(?:select|pick)|whatever\s+fits|any\s+category|up\s+to\s+you)\b|(?:तुम\s*चुनो|आप\s*चुनें|निकटतम|सबसे\s*करीबी|कोई\s*भी|तुम्ही\s*निवडा|जवळचा|कोणताही)/iu;
+  /\b(?:you\s+(?:choose|pick|decide|select)|pick\s+(?:the\s+)?(?:closest|best|nearest|one|any|generic|it)|choose\s+(?:the\s+)?(?:closest|best|nearest|one|any|generic|automatically)|select\s+(?:it|one|automatically)|by\s+yourself|on\s+your\s+own|closest\s+(?:one|category|match)|best\s+fit|generic\s+(?:one|category)|auto[- ]?(?:select|pick)|whatever\s+fits|any\s+category|up\s+to\s+you)\b|(?:तुम\s*चुनो|आप\s*चुनें|निकटतम|सबसे\s*करीबी|कोई\s*भी|तुम्ही\s*निवडा|जवळचा|कोणताही)/iu;
 
 const SIMPLE_AFFIRMATIVE_RE =
   /^(?:yes|yeah|yep|ok|okay|sure|fine|go\s+ahead|proceed|हाँ|हां|ठीक\s*है|होय|चालेल)[!.\s]*$/iu;
@@ -271,7 +349,7 @@ const URGENCY_RE =
   /\b(?:urgent(?:ly)?|emergency|immediately|critical|life[- ]?threatening|danger(?:ous)?|hazard|sparking|flooding|severe|high\s+priority|low\s+priority|minor|routine)\b|(?:तुरंत|अत्यावश्यक|आपात|खतरा|गंभीर|सामान्य|तात्काळ|तातडीचे|धोकादायक)/iu;
 
 const GREETING_RE =
-  /^(?:hi|hello|hey|namaskar|namaste|good\s+(?:morning|afternoon|evening)|thanks|thank\s+you|ok|okay|नमस्कार|नमस्ते|धन्यवाद|हाय|हॅलो)[!.\s]*$/iu;
+  /^(?:hi|hello|hey|namaskar|namah?a?ste|good\s+(?:morning|afternoon|evening)|thanks|thank\s+you|ok|okay|नमस्कार|नमस्ते|धन्यवाद|हाय|हॅलो)[!.\s]*$/iu;
 
 const MAX_NON_QUESTION_ATTEMPTS = 2;
 const MAX_TOTAL_ATTEMPTS = 3;
@@ -280,6 +358,7 @@ export function analyzeTurnSignals(text: string): TurnSignals {
   const trimmed = text.trim();
   return {
     asksQuestion: QUESTION_RE.test(trimmed),
+    isCompletionQuery: COMPLETION_QUERY_RE.test(trimmed),
     expressesInability: INABILITY_RE.test(trimmed),
     delegatesChoice: DELEGATES_CHOICE_RE.test(trimmed),
     isSimpleAffirmative: SIMPLE_AFFIRMATIVE_RE.test(trimmed),
@@ -566,14 +645,83 @@ export function formatConstraintHint(q: PolicyQuestionItem, lang: ChatLanguage):
   return '';
 }
 
+export function describeFieldLabel(
+  fieldId: string,
+  policyQuestions: PolicyQuestionItem[],
+  lang: ChatLanguage,
+): string {
+  const q = policyQuestions.find((item) => item.field_id === fieldId);
+  if (q) return q.prompt.toLowerCase();
+  const labels: Record<string, Record<ChatLanguage, string>> = {
+    description: { en: 'issue description', hi: 'समस्या का विवरण', mr: 'समस्येचे वर्णन' },
+    category: { en: 'category', hi: 'श्रेणी', mr: 'श्रेणी' },
+    taluka: { en: 'taluka', hi: 'तालुका', mr: 'तालुका' },
+    locality: { en: 'locality', hi: 'क्षेत्र / मोहल्ला', mr: 'परिसर / वस्ती' },
+    landmark: { en: 'nearest public landmark', hi: 'निकटतम सार्वजनिक स्थल', mr: 'जवळचे सार्वजनिक ठिकाण' },
+    priority: { en: 'urgency level', hi: 'प्राथमिकता स्तर', mr: 'तातडीचा स्तर' },
+  };
+  return labels[fieldId]?.[lang] ?? fieldId.replace(/_/g, ' ');
+}
+
+export function countRemainingFields(params: {
+  hasDescription: boolean;
+  hasCategory: boolean;
+  hasLocality: boolean;
+  hasLandmark: boolean;
+  priorityConfirmed: boolean;
+  collectOptionalDetails: boolean;
+  policyQuestions: PolicyQuestionItem[];
+  missingPolicyIds: string[];
+  invalidPolicyIds: string[];
+  skippedFields: Set<string>;
+}): number {
+  const {
+    hasDescription,
+    hasCategory,
+    hasLocality,
+    hasLandmark,
+    priorityConfirmed,
+    collectOptionalDetails,
+    policyQuestions,
+    missingPolicyIds,
+    invalidPolicyIds,
+    skippedFields,
+  } = params;
+  const remaining = new Set<string>();
+  if (!hasDescription && !skippedFields.has('description')) remaining.add('description');
+  if (!hasCategory && !skippedFields.has('category')) remaining.add('category');
+  if (!hasLocality && !skippedFields.has('locality')) remaining.add('locality');
+  if (hasCategory) {
+    for (const id of [...missingPolicyIds, ...invalidPolicyIds]) {
+      if (!skippedFields.has(id)) remaining.add(id);
+    }
+    if (collectOptionalDetails) {
+      if (!hasLandmark && !skippedFields.has('landmark')) remaining.add('landmark');
+      if (!priorityConfirmed && !skippedFields.has('priority')) remaining.add('priority');
+    }
+  }
+  return remaining.size;
+}
+
 export function buildDeterministicReply(params: {
   lang: ChatLanguage;
   multiIssueDetected: boolean;
   effectiveDescription: string;
   subcategory?: string;
+  department?: string;
+  defaultPriority?: PriorityLevel;
   suggestedCategories?: CategoryOptionLite[];
+  sampleLocalities?: string[];
   currentTaluka?: string;
   currentLocality?: string;
+  currentLandmark?: string;
+  policyQuestions?: PolicyQuestionItem[];
+  categoryAutoSelected?: boolean;
+  isFirstTurn?: boolean;
+  isGreeting?: boolean;
+  isCompletionQuery?: boolean;
+  remainingCount?: number;
+  newlySkippedFields?: Set<string>;
   nextTargetField: string | null;
   nextQuestionItem: PolicyQuestionItem | null;
   invalidAttempt?: InvalidFieldAttempt;
@@ -585,9 +733,20 @@ export function buildDeterministicReply(params: {
     multiIssueDetected,
     effectiveDescription,
     subcategory,
+    department,
+    defaultPriority,
     suggestedCategories = [],
+    sampleLocalities = [],
     currentTaluka,
     currentLocality,
+    currentLandmark,
+    policyQuestions = [],
+    categoryAutoSelected = false,
+    isFirstTurn = false,
+    isGreeting = false,
+    isCompletionQuery = false,
+    remainingCount = 0,
+    newlySkippedFields = new Set<string>(),
     nextTargetField,
     nextQuestionItem,
     invalidAttempt,
@@ -595,100 +754,193 @@ export function buildDeterministicReply(params: {
     gaveUpCoreFields,
   } = params;
 
+  const prefixes: string[] = [];
+
+  if (isFirstTurn && isGreeting && !effectiveDescription) {
+    prefixes.push({
+      en: 'Namaste! I am Lok Sahay, your Nanded district grievance intake assistant.',
+      hi: 'नमस्ते! मैं लोक सहाय हूँ, नांदेड़ जिले की शिकायत दर्ज करने में आपकी सहायता करता हूँ।',
+      mr: 'नमस्कार! मी लोक सहाय आहे, नांदेड जिल्ह्यातील तक्रार नोंदवण्यासाठी तुमचा सहाय्यक.',
+    }[lang]);
+  }
+
+  if (isCompletionQuery) {
+    if (remainingCount > 0 || nextTargetField) {
+      const count = Math.max(1, remainingCount);
+      const nextIsRequired = isRequiredCoreField(nextTargetField);
+      prefixes.push(
+        nextIsRequired
+          ? {
+              en: `Yes — I still have ${count} question${count === 1 ? '' : 's'} left (the next one is required to submit).`,
+              hi: `हाँ — अभी ${count} प्रश्न शेष ${count === 1 ? 'है' : 'हैं'} (अगला विवरण सबमिट करने के लिए आवश्यक है)।`,
+              mr: `होय — अजून ${count} प्रश्न बाकी ${count === 1 ? 'आहे' : 'आहेत'} (पुढील तपशील सबमिट करण्यासाठी आवश्यक आहे).`,
+            }[lang]
+          : {
+              en: `Yes — I still have ${count} question${count === 1 ? '' : 's'} left (you can answer or say "skip").`,
+              hi: `हाँ — अभी ${count} प्रश्न शेष ${count === 1 ? 'है' : 'हैं'} (आप उत्तर दे सकते हैं या "छोड़ें" कह सकते हैं)।`,
+              mr: `होय — अजून ${count} प्रश्न बाकी ${count === 1 ? 'आहे' : 'आहेत'} (तुम्ही उत्तर देऊ शकता किंवा "सोडा" म्हणू शकता).`,
+            }[lang],
+      );
+    } else if (gaveUpCoreFields) {
+      const missingCore = ['description', 'category', 'locality']
+        .filter((f) => skippedFields.has(f))
+        .map((f) => describeFieldLabel(f, policyQuestions, lang))
+        .join(', ');
+      prefixes.push({
+        en: `No more questions in chat — please still complete ${missingCore} in the Grievance Draft Details panel before submitting.`,
+        hi: `चैट में अब कोई प्रश्न शेष नहीं है — कृपया सबमिट करने से पहले ड्राफ्ट विवरण में ${missingCore} चुनें।`,
+        mr: `चॅटमध्ये आता कोणतेही प्रश्न बाकी नाहीत — कृपया सबमिट करण्यापूर्वी मसुदा तपशीलात ${missingCore} निवडा.`,
+      }[lang]);
+    } else {
+      prefixes.push({
+        en: 'No — all details are collected and ready to review below.',
+        hi: 'नहीं — सभी विवरण पूरे हो चुके हैं और नीचे समीक्षा के लिए तैयार हैं।',
+        mr: 'नाही — सर्व तपशील पूर्ण झाले आहेत आणि खाली तपासण्यासाठी तयार आहेत.',
+      }[lang]);
+    }
+  }
+
+  if (newlySkippedFields.size > 0) {
+    const skippedList = Array.from(newlySkippedFields);
+    const skippedRequired = skippedList.filter((id) => isRequiredCoreField(id));
+    const skippedOptional = skippedList.filter((id) => !isRequiredCoreField(id));
+    if (skippedRequired.length > 0) {
+      const labels = skippedRequired.map((id) => describeFieldLabel(id, policyQuestions, lang)).join(', ');
+      prefixes.push({
+        en: `Okay, I skipped ${labels} for now — I won't keep asking here, but please complete it in the Draft Details panel before submitting since it is required.`,
+        hi: `ठीक है, मैंने अभी के लिए ${labels} छोड़ दिया है — मैं दोबारा नहीं पूछूँगा, लेकिन यह आवश्यक है इसलिए सबमिट करने से पहले कृपया ड्राफ्ट विवरण में इसे चुनें।`,
+        mr: `ठीक आहे, मी सध्या ${labels} वगळले आहे — मी पुन्हा विचारणार नाही, पण हे आवश्यक असल्यामुळे सबमिट करण्यापूर्वी कृपया मसुदा तपशीलात ते निवडा.`,
+      }[lang]);
+    }
+    if (skippedOptional.length > 0) {
+      const labels = skippedOptional.map((id) => describeFieldLabel(id, policyQuestions, lang)).join(', ');
+      prefixes.push({
+        en: `Okay, I skipped ${labels} and won't ask for it again.`,
+        hi: `ठीक है, मैंने ${labels} छोड़ दिया है और दोबारा नहीं पूछूँगा।`,
+        mr: `ठीक आहे, मी ${labels} वगळले आहे आणि पुन्हा विचारणार नाही.`,
+      }[lang]);
+    }
+  }
+
+  if (categoryAutoSelected && subcategory) {
+    const deptNote = department ? ` (${department})` : '';
+    prefixes.push({
+      en: `I selected the closest available category: ${subcategory}${deptNote}, and flagged it for staff review — you can change it anytime in the Draft Details card.`,
+      hi: `मैंने निकटतम उपलब्ध श्रेणी चुन ली है: ${subcategory}${deptNote}, और इसे अधिकारी समीक्षा के लिए चिह्नित किया है — आप इसे ड्राफ्ट कार्ड में कभी भी बदल सकते हैं।`,
+      mr: `मी जवळची उपलब्ध श्रेणी निवडली आहे: ${subcategory}${deptNote}, आणि अधिकारी तपासणीसाठी चिन्हांकित केले आहे — तुम्ही मसुदा कार्डमध्ये ती कधीही बदलू शकता.`,
+    }[lang]);
+  }
+
+  let body: string;
+
   if (multiIssueDetected) {
-    return {
+    body = {
       en: 'This new draft mentions more than one unrelated issue. Which issue should this draft focus on?',
       hi: 'इस नए मसौदे में एक से अधिक अलग-अलग समस्याएँ हैं। यह मसौदा किस समस्या पर केंद्रित होना चाहिए?',
       mr: 'या नवीन मसुद्यात एकापेक्षा जास्त वेगवेगळ्या समस्या आहेत. हा मसुदा कोणत्या समस्येवर केंद्रित असावा?',
     }[lang];
-  }
-
-  if (invalidAttempt && nextQuestionItem && invalidAttempt.field.field_id === nextQuestionItem.field_id) {
+  } else if (invalidAttempt && nextQuestionItem && invalidAttempt.field.field_id === nextQuestionItem.field_id) {
     const hint = formatConstraintHint(nextQuestionItem, lang);
-    return {
+    body = {
       en: `For "${nextQuestionItem.prompt}", please provide a valid answer (${hint}), or say "skip" if you are unsure.`,
       hi: `"${nextQuestionItem.prompt}" के लिए कृपया सही उत्तर दें (${hint}), या यदि पता न हो तो "छोड़ें" कहें।`,
       mr: `"${nextQuestionItem.prompt}" साठी कृपया वैध उत्तर द्या (${hint}), किंवा माहित नसल्यास "सोडा" म्हणा.`,
     }[lang];
-  }
-
-  if (nextTargetField === 'description' || (!effectiveDescription && !skippedFields.has('description'))) {
-    return {
-      en: 'I can help start a new grievance draft. Please describe the civic issue and the affected area.',
-      hi: 'मैं नई शिकायत का मसौदा शुरू करने में मदद कर सकता हूँ। कृपया नागरिक समस्या और प्रभावित क्षेत्र बताएँ।',
-      mr: 'मी नवीन तक्रारीचा मसुदा सुरू करण्यात मदत करू शकतो. कृपया नागरी समस्या आणि प्रभावित क्षेत्र सांगा.',
-    }[lang];
-  }
-
-  if (nextTargetField === 'category' || (!subcategory && !skippedFields.has('category'))) {
+  } else if (nextTargetField === 'description' || (!effectiveDescription && !skippedFields.has('description'))) {
+    body = isGreeting
+      ? {
+          en: 'Please describe the civic issue you are facing and where it is located so I can start your draft.',
+          hi: 'कृपया अपनी नागरिक समस्या और उसका स्थान बताएँ ताकि मैं आपका मसौदा शुरू कर सकूँ।',
+          mr: 'कृपया तुमची नागरी समस्या आणि ठिकाण सांगा जेणेकरून मी तुमचा मसुदा सुरू करू शकेन.',
+        }[lang]
+      : {
+          en: 'I can help start a new grievance draft. Please describe the civic issue and the affected area.',
+          hi: 'मैं नई शिकायत का मसौदा शुरू करने में मदद कर सकता हूँ। कृपया नागरिक समस्या और प्रभावित क्षेत्र बताएँ।',
+          mr: 'मी नवीन तक्रारीचा मसुदा सुरू करण्यात मदत करू शकतो. कृपया नागरी समस्या आणि प्रभावित क्षेत्र सांगा.',
+        }[lang];
+  } else if (nextTargetField === 'category' || (!subcategory && !skippedFields.has('category'))) {
     if (suggestedCategories.length > 0) {
       const options = suggestedCategories.slice(0, 3).map((c) => `${c.subcategory} (${c.id})`).join(', ');
-      return {
-        en: `I could not find an exact category for this wording. Closest options in the active policy are: ${options}. Which one fits best, or would you like to clarify the issue?`,
-        hi: `इस विवरण के लिए सटीक श्रेणी नहीं मिली। सक्रिय नीति में निकटतम विकल्प हैं: ${options}। इनमें से कौन-सा सबसे उपयुक्त है, या समस्या को थोड़ा और स्पष्ट करें।`,
-        mr: `या वर्णनासाठी अचूक श्रेणी सापडली नाही. सक्रिय धोरणातील जवळचे पर्याय आहेत: ${options}. यापैकी कोणता सर्वात योग्य आहे, किंवा समस्या अधिक स्पष्ट करा.`,
+      body = {
+        en: `I could not find an exact category for this wording. Closest options in the active policy are: ${options}. Reply with one of them, or say "skip" and I'll pick the closest routine category.`,
+        hi: `इस विवरण के लिए सटीक श्रेणी नहीं मिली। सक्रिय नीति में निकटतम विकल्प हैं: ${options}। इनमें से कोई एक चुनें, या "छोड़ें" कहें तो मैं निकटतम सामान्य श्रेणी चुन लूँगा।`,
+        mr: `या वर्णनासाठी अचूक श्रेणी सापडली नाही. सक्रिय धोरणातील जवळचे पर्याय आहेत: ${options}. यापैकी एक निवडा, किंवा "सोडा" म्हणा म्हणजे मी जवळची सामान्य श्रेणी निवडीन.`,
+      }[lang];
+    } else {
+      body = {
+        en: 'I have started a new draft, but could not identify the main service. Please clarify the main cause of the incident.',
+        hi: 'मैंने नया मसौदा शुरू किया है, लेकिन मुख्य सेवा की पहचान नहीं हो सकी। कृपया घटना का मुख्य कारण स्पष्ट करें।',
+        mr: 'मी नवीन मसुदा सुरू केला आहे, पण मुख्य सेवेची ओळख पटली नाही. कृपया घटनेचे मुख्य कारण स्पष्ट करा.',
       }[lang];
     }
-    return {
-      en: 'I have started a new draft, but could not identify the main service. Please clarify the main cause of the incident.',
-      hi: 'मैंने नया मसौदा शुरू किया है, लेकिन मुख्य सेवा की पहचान नहीं हो सकी। कृपया घटना का मुख्य कारण स्पष्ट करें।',
-      mr: 'मी नवीन मसुदा सुरू केला आहे, पण मुख्य सेवेची ओळख पटली नाही. कृपया घटनेचे मुख्य कारण स्पष्ट करा.',
-    }[lang];
-  }
-
-  if (nextTargetField === 'locality' || (!currentLocality && !skippedFields.has('locality'))) {
-    return {
-      en: 'I have started a new draft. Which neighborhood or locality is affected? Please do not include a house number or full address.',
-      hi: 'मैंने नया मसौदा शुरू किया है। कौन-सा मोहल्ला या क्षेत्र प्रभावित है? कृपया घर का नंबर या पूरा पता न दें।',
-      mr: 'मी नवीन मसुदा सुरू केला आहे. कोणता परिसर किंवा वस्ती प्रभावित आहे? कृपया घर क्रमांक किंवा पूर्ण पत्ता देऊ नका.',
-    }[lang];
-  }
-
-  if (nextTargetField === 'landmark') {
-    return {
+  } else if (nextTargetField === 'locality' || (!currentLocality && !skippedFields.has('locality'))) {
+    if (sampleLocalities.length > 0) {
+      const examples = sampleLocalities.slice(0, 5).join(', ');
+      const area = currentTaluka || 'Nanded';
+      body = {
+        en: `Which neighborhood or locality in ${area} is affected (for example: ${examples})? This is required to route your complaint — please share only the area name.`,
+        hi: `${area} में कौन-सा मोहल्ला या क्षेत्र प्रभावित है (उदाहरण: ${examples})? शिकायत भेजने के लिए यह आवश्यक है — कृपया केवल क्षेत्र का नाम बताएँ।`,
+        mr: `${area} मधील कोणता परिसर किंवा वस्ती प्रभावित आहे (उदाहरण: ${examples})? तक्रार पाठवण्यासाठी हे आवश्यक आहे — कृपया फक्त परिसराचे नाव सांगा.`,
+      }[lang];
+    } else {
+      body = {
+        en: 'I have started a new draft. Which neighborhood or locality is affected? This is required to route your complaint — please share only the area name.',
+        hi: 'मैंने नया मसौदा शुरू किया है। कौन-सा मोहल्ला या क्षेत्र प्रभावित है? शिकायत भेजने के लिए यह आवश्यक है — कृपया केवल क्षेत्र का नाम बताएँ।',
+        mr: 'मी नवीन मसुदा सुरू केला आहे. कोणता परिसर किंवा वस्ती प्रभावित आहे? तक्रार पाठवण्यासाठी हे आवश्यक आहे — कृपया फक्त परिसराचे नाव सांगा.',
+      }[lang];
+    }
+  } else if (nextTargetField === 'landmark') {
+    body = {
       en: 'To help the field team locate the spot, what is the nearest public landmark (such as a hospital, school, or bus stop)? You can say "skip" if you are unsure.',
       hi: 'टीम को स्थान ढूंढने में मदद के लिए सबसे पास का सार्वजनिक स्थल (जैसे अस्पताल, स्कूल या बस स्टॉप) बताएं। पता न हो तो "छोड़ें" कहें।',
       mr: 'अधिकाऱ्यांना ठिकाण शोधण्यासाठी जवळचे सार्वजनिक ठिकाण (जसे रुग्णालय, शाळा किंवा बस थांबा) सांगा. माहित नसल्यास "सोडा" म्हणा.',
     }[lang];
-  }
-
-  if (nextTargetField === 'priority') {
-    return {
-      en: 'How urgent is this issue — Low, Medium, High, or Critical? You can say "skip" to keep the policy default.',
-      hi: 'यह समस्या कितनी अत्यावश्यक है — Low, Medium, High या Critical? नीति का डिफ़ॉल्ट रखने के लिए "छोड़ें" कहें।',
-      mr: 'ही समस्या किती तातडीची आहे — Low, Medium, High की Critical? धोरणाचा डीफॉल्ट ठेवण्यासाठी "सोडा" म्हणा.',
+  } else if (nextTargetField === 'priority') {
+    const minNote = defaultPriority
+      ? {
+          en: ` (policy minimum is ${defaultPriority})`,
+          hi: ` (नीति की न्यूनतम प्राथमिकता ${defaultPriority} है)`,
+          mr: ` (धोरणानुसार किमान प्राथमिकता ${defaultPriority} आहे)`,
+        }[lang]
+      : '';
+    body = {
+      en: `How urgent is this issue — Low, Medium, High, or Critical${minNote}? You can say "skip" to keep the default.`,
+      hi: `यह समस्या कितनी अत्यावश्यक है — Low, Medium, High या Critical${minNote}? डिफ़ॉल्ट रखने के लिए "छोड़ें" कहें।`,
+      mr: `ही समस्या किती तातडीची आहे — Low, Medium, High की Critical${minNote}? डीफॉल्ट ठेवण्यासाठी "सोडा" म्हणा.`,
     }[lang];
-  }
-
-  if (nextQuestionItem) {
+  } else if (nextQuestionItem) {
     const hint = formatConstraintHint(nextQuestionItem, lang);
     const suffix = hint ? ` (${hint})` : '';
-    return {
+    body = {
       en: `${nextQuestionItem.prompt}${suffix} — or let me know if you don't know so we can skip it.`,
       hi: `${nextQuestionItem.prompt}${suffix} — यदि जानकारी उपलब्ध न हो तो आप "नहीं पता" कह सकते हैं।`,
       mr: `${nextQuestionItem.prompt}${suffix} — माहिती उपलब्ध नसल्यास "माहित नाही" असे सांगू शकता.`,
     }[lang];
-  }
-
-  if (gaveUpCoreFields) {
-    return {
-      en: 'No problem — I have saved everything you shared in the Grievance Draft Details panel. Please complete any remaining required fields manually in the draft card before submitting.',
-      hi: 'कोई बात नहीं — आपने जो जानकारी दी है वह नीचे ड्राफ्ट विवरण में सहेजी गई है। सबमिट करने से पहले कृपया शेष आवश्यक फ़ील्ड ड्राफ्ट कार्ड में स्वयं चुनें।',
-      mr: 'हरकत नाही — तुम्ही दिलेली माहिती मसुदा तपशील पॅनेलमध्ये जतन केली आहे. सबमिट करण्यापूर्वी कृपया उर्वरित आवश्यक रकाने मसुदा कार्डमध्ये स्वतः निवडा.',
+  } else if (gaveUpCoreFields) {
+    const missingCore = ['description', 'category', 'locality']
+      .filter((f) => skippedFields.has(f))
+      .map((f) => describeFieldLabel(f, policyQuestions, lang))
+      .join(', ');
+    body = {
+      en: `No problem — I have saved everything you shared in the Grievance Draft Details panel. Please complete ${missingCore} manually in the draft card (or use "Detect Location Automatically") before submitting.`,
+      hi: `कोई बात नहीं — आपने जो जानकारी दी है वह नीचे ड्राफ्ट विवरण में सहेजी गई है। सबमिट करने से पहले कृपया ड्राफ्ट कार्ड में ${missingCore} स्वयं चुनें।`,
+      mr: `हरकत नाही — तुम्ही दिलेली माहिती मसुदा तपशील पॅनेलमध्ये जतन केली आहे. सबमिट करण्यापूर्वी कृपया मसुदा कार्डमध्ये ${missingCore} स्वतः निवडा.`,
+    }[lang];
+  } else if (skippedFields.size > 0 && subcategory && currentLocality && currentTaluka) {
+    body = {
+      en: `Your new draft for ${subcategory} in ${currentLocality}, ${currentTaluka}${currentLandmark ? ` (near ${currentLandmark})` : ''} is ready to review below. You can still add any skipped details in the Draft Card or Tracker later and submit when ready.`,
+      hi: `${currentTaluka} के ${currentLocality}${currentLandmark ? ` (${currentLandmark} के पास)` : ''} में ${subcategory} के लिए आपका नया मसौदा नीचे समीक्षा के लिए तैयार है। आप छोड़े गए विवरण ड्राफ्ट कार्ड या ट्रैकर में बाद में जोड़ सकते हैं और अभी सबमिट कर सकते हैं।`,
+      mr: `${currentTaluka} मधील ${currentLocality}${currentLandmark ? ` (${currentLandmark} जवळ)` : ''} येथील ${subcategory} साठीचा तुमचा नवीन मसुदा खाली तपासण्यासाठी तयार आहे. तुम्ही वगळलेले तपशील नंतर मसुदा कार्ड किंवा ट्रॅकरमध्ये जोडू शकता आणि आता सबमिट करू शकता.`,
+    }[lang];
+  } else {
+    body = {
+      en: `Your new draft for ${subcategory} in ${currentLocality}, ${currentTaluka}${currentLandmark ? ` (near ${currentLandmark})` : ''} is ready to review below.`,
+      hi: `${currentTaluka} के ${currentLocality}${currentLandmark ? ` (${currentLandmark} के पास)` : ''} में ${subcategory} के लिए आपका नया मसौदा नीचे समीक्षा के लिए तैयार है।`,
+      mr: `${currentTaluka} मधील ${currentLocality}${currentLandmark ? ` (${currentLandmark} जवळ)` : ''} येथील ${subcategory} साठीचा तुमचा नवीन मसुदा खाली तपासण्यासाठी तयार आहे.`,
     }[lang];
   }
 
-  if (skippedFields.size > 0 && subcategory && currentLocality && currentTaluka) {
-    return {
-      en: `Your new draft for ${subcategory} in ${currentLocality}, ${currentTaluka} is ready below. You can review, add any skipped details in the Draft Card or Tracker later, and submit when ready.`,
-      hi: `${currentTaluka} के ${currentLocality} में ${subcategory} के लिए आपका नया मसौदा नीचे तैयार है। आप छोड़े गए विवरण ड्राफ्ट कार्ड या ट्रैकर में बाद में जोड़ सकते हैं और अभी सबमिट कर सकते हैं।`,
-      mr: `${currentTaluka} मधील ${currentLocality} येथील ${subcategory} साठीचा तुमचा नवीन मसुदा खाली तयार आहे. तुम्ही वगळलेले तपशील नंतर मसुदा कार्ड किंवा ट्रॅकरमध्ये जोडू शकता आणि आता सबमिट करू शकता.`,
-    }[lang];
-  }
-
-  return {
-    en: `Your new draft for ${subcategory} in ${currentLocality}, ${currentTaluka} is ready to review below.`,
-    hi: `${currentTaluka} के ${currentLocality} में ${subcategory} के लिए आपका नया मसौदा नीचे समीक्षा के लिए तैयार है।`,
-    mr: `${currentTaluka} मधील ${currentLocality} येथील ${subcategory} साठीचा तुमचा नवीन मसुदा खाली तपासण्यासाठी तयार आहे.`,
-  }[lang];
+  return isCompletionQuery && !nextTargetField && prefixes.length > 0
+    ? prefixes.join(' ')
+    : [...prefixes, body].join(' ');
 }

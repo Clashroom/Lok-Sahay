@@ -38,6 +38,7 @@ const HASH_SLOTS = FALLBACK_DIMENSION - CONCEPT_SLOTS;
 const DEFAULT_OLLAMA_EMBED_TIMEOUT_MS = 6_000;
 const TAGS_TIMEOUT_MS = 2_000;
 const HEALTH_CACHE_TTL_MS = 15_000;
+const NEGATIVE_MODEL_CACHE_TTL_MS = 120_000;
 const MAX_INPUT_CHARS = 2_000;
 const MAX_CONCURRENT_EMBEDS = 4;
 
@@ -115,7 +116,8 @@ const waitQueue: Array<() => void> = [];
 let lastHealth: EmbeddingsHealthResult | undefined;
 let lastHealthExpiresAt = 0;
 let inFlightHealth: Promise<EmbeddingsHealthResult> | undefined;
-let cachedOllamaModel: { name: string; checkedAt: number } | null | undefined;
+let cachedOllamaModel: { name: string | null; checkedAt: number; ttlMs: number } | undefined;
+let inFlightModelLookup: Promise<{ base: URL; model: string } | null> | undefined;
 
 async function withEmbedSlot<T>(fn: () => Promise<T>): Promise<T> {
   if (activeConcurrent >= MAX_CONCURRENT_EMBEDS) {
@@ -264,48 +266,58 @@ async function resolveOllamaEmbedModel(): Promise<{ base: URL; model: string } |
     return null;
   }
 
-  if (cachedOllamaModel !== undefined && now - (cachedOllamaModel?.checkedAt ?? 0) < HEALTH_CACHE_TTL_MS) {
-    if (!cachedOllamaModel) return null;
+  if (cachedOllamaModel !== undefined && now - cachedOllamaModel.checkedAt < cachedOllamaModel.ttlMs) {
+    if (!cachedOllamaModel.name) return null;
     if (!explicitModel || cachedOllamaModel.name === explicitModel) {
       return { base, model: cachedOllamaModel.name };
     }
   }
 
-  try {
-    const res = await fetch(new URL('/api/tags', base), {
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(TAGS_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      cachedOllamaModel = null;
-      return null;
-    }
-    const payload = await res.json().catch(() => null);
-    const models = Array.isArray(payload?.models) ? payload.models : [];
-    const names = models
-      .map((entry: unknown) => {
-        if (!entry || typeof entry !== 'object') return null;
-        const name = (entry as { name?: unknown; model?: unknown }).name
-          ?? (entry as { model?: unknown }).model;
-        return typeof name === 'string' ? name : null;
-      })
-      .filter((n: string | null): n is string => Boolean(n));
+  if (inFlightModelLookup) return inFlightModelLookup;
 
-    const match = explicitModel
-      ? names.find((name: string) => name === explicitModel || (!explicitModel.includes(':') && name === `${explicitModel}:latest`))
-      : names.find((name: string) => KNOWN_EMBED_MODEL_RE.test(name));
+  inFlightModelLookup = (async () => {
+    try {
+      const res = await fetch(new URL('/api/tags', base), {
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(TAGS_TIMEOUT_MS),
+      });
+      if (!res.ok) {
+        cachedOllamaModel = { name: null, checkedAt: Date.now(), ttlMs: HEALTH_CACHE_TTL_MS };
+        return null;
+      }
+      const payload = await res.json().catch(() => null);
+      const models = Array.isArray(payload?.models) ? payload.models : [];
+      const names = models
+        .map((entry: unknown) => {
+          if (!entry || typeof entry !== 'object') return null;
+          const name = (entry as { name?: unknown; model?: unknown }).name
+            ?? (entry as { model?: unknown }).model;
+          return typeof name === 'string' ? name : null;
+        })
+        .filter((n: string | null): n is string => Boolean(n));
 
-    if (!match) {
-      cachedOllamaModel = null;
+      const match = explicitModel
+        ? names.find((name: string) => name === explicitModel || (!explicitModel.includes(':') && name === `${explicitModel}:latest`))
+        : names.find((name: string) => KNOWN_EMBED_MODEL_RE.test(name));
+
+      if (!match) {
+        // Ollama is reachable but has no embedding model pulled — cache the miss longer
+        // so cold index builds do not probe /api/tags once per category document.
+        cachedOllamaModel = { name: null, checkedAt: Date.now(), ttlMs: NEGATIVE_MODEL_CACHE_TTL_MS };
+        return null;
+      }
+      cachedOllamaModel = { name: match, checkedAt: Date.now(), ttlMs: HEALTH_CACHE_TTL_MS };
+      return { base, model: match };
+    } catch {
+      cachedOllamaModel = { name: null, checkedAt: Date.now(), ttlMs: HEALTH_CACHE_TTL_MS };
       return null;
+    } finally {
+      inFlightModelLookup = undefined;
     }
-    cachedOllamaModel = { name: match, checkedAt: now };
-    return { base, model: match };
-  } catch {
-    cachedOllamaModel = null;
-    return null;
-  }
+  })();
+
+  return inFlightModelLookup;
 }
 
 function formatOllamaInput(text: string, inputMode: EmbeddingInputMode, model: string): string {

@@ -2592,20 +2592,38 @@ export default function IntakePage() {
                             type="button"
                             onClick={() =>
                               sendChatTurn(
-                                language === 'hi'
-                                  ? 'मुझे नहीं पता, कृपया छोड़ें'
-                                  : language === 'mr'
-                                    ? 'मला माहित नाही, कृपया सोडा'
-                                    : "I don't know, skip this",
+                                state.lastAskedField === 'locality'
+                                  ? language === 'hi'
+                                    ? 'मुझे इलाका नहीं पता'
+                                    : language === 'mr'
+                                      ? 'मला परिसर माहित नाही'
+                                      : "I don't know the locality"
+                                  : language === 'hi'
+                                    ? 'मुझे नहीं पता, कृपया छोड़ें'
+                                    : language === 'mr'
+                                      ? 'मला माहित नाही, कृपया सोडा'
+                                      : "I don't know, skip this",
                               )
                             }
                             className="min-h-[44px] px-3.5 py-2 rounded-full bg-slate-100 border border-slate-300 hover:border-slate-500 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
                           >
-                            {language === 'hi'
-                              ? 'नहीं पता / छोड़ें'
-                              : language === 'mr'
-                                ? 'माहित नाही / सोडा'
-                                : "I don't know / Skip"}
+                            {state.lastAskedField === 'locality'
+                              ? language === 'hi'
+                                ? 'इलाका नहीं पता'
+                                : language === 'mr'
+                                  ? 'परिसर माहित नाही'
+                                  : "I don't know the locality"
+                              : state.lastAskedField === 'category' || state.lastAskedField === 'description'
+                                ? language === 'hi'
+                                  ? 'नहीं पता'
+                                  : language === 'mr'
+                                    ? 'माहित नाही'
+                                    : "I don't know"
+                                : language === 'hi'
+                                  ? 'नहीं पता / छोड़ें'
+                                  : language === 'mr'
+                                    ? 'माहित नाही / सोडा'
+                                    : "I don't know / Skip"}
                           </button>
                         )}
 

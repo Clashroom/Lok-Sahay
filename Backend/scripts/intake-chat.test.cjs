@@ -19,7 +19,7 @@ registerHooks({
   load(url, ctx, next) {
     if (!url.endsWith('.ts')) return next(url, ctx);
     if (url.endsWith('/presidio.ts')) {
-      return { shortCircuit: true, format: 'commonjs', source: 'exports.redactNames = async values => values;' };
+      return { shortCircuit: true, format: 'commonjs', source: 'exports.redactNames = async values => global.mockRedactNames ? global.mockRedactNames(values) : values;' };
     }
     return {
       shortCircuit: true,
@@ -142,7 +142,7 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     assert.equal(turn1.locality, 'Vazirabad');
     assert.equal(turn1.lastAskedField, 'landmark');
     assert.deepEqual(turn1.missingFields, ['landmark', 'access_blocked', 'days_seen']);
-    assert.match(turn1.reply, /Nearest public landmark/);
+    assert.match(turn1.reply, /Nearest public landmark/i);
 
     const turn2 = await callChat({
       text: 'Near Civil Hospital, access is blocked for 5 days',
@@ -236,8 +236,7 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
       ],
     });
     assert.deepEqual(v4Invalid.answers, {});
-    assert.ok(conversationalInputs.at(-1).invalidAnswer);
-    assert.equal(conversationalInputs.at(-1).invalidAnswer.allowedConstraint, '1–100');
+    assert.match(v4Invalid.reply, /1–100/);
     assert.equal(v4Invalid.lastAskedField, 'affected_sites');
 
     // Same 250 IS valid under V2 (1..500)
@@ -324,7 +323,8 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     assert.ok(res.skippedFields.includes('locality'));
     // Under V4 C009, skipping locality moves on to the next unskipped field (landmark) instead of re-asking locality.
     assert.equal(res.lastAskedField, 'landmark');
-    assert.deepEqual(conversationalInputs.at(-1).newlySkippedFields, ['locality']);
+    assert.match(res.reply, /skipped locality/i);
+    assert.match(res.reply, /nearest public landmark/i);
 
     // When remaining policy fields are already answered/skipped, giving up on locality stops questioning.
     const finishedRes = await callChat({
@@ -344,7 +344,8 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     });
     assert.ok(finishedRes.skippedFields.includes('locality'));
     assert.equal(finishedRes.lastAskedField, null);
-    assert.equal(conversationalInputs.at(-1).gaveUpCoreFields, true);
+    assert.match(finishedRes.reply, /Draft Details panel/i);
+    assert.match(finishedRes.reply, /locality/i);
   });
 
   await t.test('resolves localities across talukas even when frontend defaulted taluka to Nanded', async () => {
@@ -476,7 +477,8 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     assert.equal(turn1.categoryId, null);
     assert.deepEqual(turn1.suggestedCategories.map((c) => c.id), ['C009', 'C010']);
     assert.doesNotMatch(turn1.reply, /private detail omitted/i);
-    assert.match(turn1.reply, /I am Lok Sahay/);
+    assert.match(turn1.reply, /Streetlight not working \(C009\)/);
+    assert.doesNotMatch(turn1.reply, /assigned the closest/i);
 
     // Explicit selection fills categoryId automatically.
     const turn2 = await callChat({
@@ -550,7 +552,7 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     assert.equal(s1.categoryId, 'C009');
     assert.equal(s1.locality, 'Shivaji Nagar');
     assert.equal(s1.lastAskedField, 'landmark');
-    assert.equal(s1.reply, 'Next: landmark');
+    assert.match(s1.reply, /nearest public landmark/i);
 
     const s2 = await callChat({
       collectOptionalDetails: true,
@@ -647,5 +649,245 @@ test('adaptive multi-turn policy extraction, questioning, validation, and give-u
     assert.equal(genericFallback.categoryId, 'C028');
     assert.equal(genericFallback.categoryAutoSelected, true);
     assert.equal(genericFallback.requiresHumanReview, true);
+  });
+
+  await t.test('replays the reported 6-turn power-cut transcript cleanly under V4 without looping or dropping locality', async () => {
+    activeSnapshot = v4;
+    const cats = [
+      ...basePayload.categoryOptions,
+      { id: 'C010', category: 'Street Lighting and Electricity', subcategory: 'Exposed wire / electrical hazard', department: 'Electricity Distribution Department', defaultPriority: 'CRITICAL' },
+    ];
+    const locs = [
+      { id: '1', taluka: 'Nanded', locality: 'CIDCO' },
+      { id: '2', taluka: 'Nanded', locality: 'Itwara' },
+      { id: '3', taluka: 'Nanded', locality: 'Shivaji Nagar' },
+      { id: '4', taluka: 'Nanded', locality: 'Taroda' },
+      { id: '5', taluka: 'Nanded', locality: 'Vazirabad' },
+    ];
+
+    mockResponder = (props, params) => {
+      const userMsg = params.messages.at(-1).content;
+      if ('localityPhrase' in props) return { localityPhrase: null, talukaPhrase: null, landmark: null };
+      if ('description' in props) {
+        return userMsg.includes('power cut')
+          ? { action: 'update', description: 'There is a power cut in the citizen\'s area.' }
+          : { action: 'unchanged', description: '' };
+      }
+      if ('priorityMention' in props) {
+        return { landmark: null, access_blocked: null, priorityMention: 'none', cannotProvideFields: [], asksQuestion: userMsg.includes('?') };
+      }
+      return { reply: 'Should not be needed for deterministic status/flow turns.' };
+    };
+
+    const run = async (text, prev, hist) => callChat({
+      collectOptionalDetails: true,
+      categoryOptions: cats,
+      localityOptions: locs,
+      text,
+      knownDetails: prev ? {
+        description: prev.description,
+        categoryId: prev.categoryId ?? undefined,
+        taluka: prev.taluka,
+        locality: prev.locality ?? undefined,
+        landmark: prev.landmark ?? undefined,
+        priority: prev.priority,
+        priorityConfirmed: prev.priorityConfirmed,
+        answers: prev.answers,
+        skippedFields: prev.skippedFields,
+        askedCounts: prev.askedCounts,
+        lastAskedField: prev.lastAskedField ?? undefined,
+      } : { taluka: 'Nanded' },
+      history: hist,
+    });
+
+    const t1 = await run('namahaste', null, []);
+    assert.match(t1.reply, /Namaste! I am Lok Sahay/);
+    assert.equal(t1.lastAskedField, 'description');
+
+    const t2 = await run("there's power cut in my area", t1, [{ role: 'citizen', text: 'namahaste' }, { role: 'assistant', text: t1.reply }]);
+    assert.equal(t2.categoryId, null);
+    assert.equal(t2.lastAskedField, 'category');
+    assert.match(t2.reply, /Streetlight not working \(C009\)/);
+    assert.doesNotMatch(t2.reply, /selected the closest|assigned the closest/i);
+
+    const t3 = await run('go ahead', t2, [{ role: 'citizen', text: "there's power cut in my area" }, { role: 'assistant', text: t2.reply }]);
+    assert.equal(t3.categoryId, 'C009');
+    assert.equal(t3.categoryAutoSelected, true);
+    assert.equal(t3.lastAskedField, 'locality');
+    assert.match(t3.reply, /Streetlight not working/);
+    assert.match(t3.reply, /Which neighborhood or locality in Nanded/);
+
+    const t4 = await run('all done? any more questions left?', t3, [{ role: 'citizen', text: 'go ahead' }, { role: 'assistant', text: t3.reply }]);
+    assert.equal(t4.categoryId, 'C009');
+    assert.equal(t4.lastAskedField, 'locality');
+    assert.match(t4.reply, /Yes — I still have \d+ question/);
+    assert.match(t4.reply, /Which neighborhood or locality in Nanded/);
+
+    const t5 = await run("I don't know, skip this", t4, [{ role: 'citizen', text: 'all done? any more questions left?' }, { role: 'assistant', text: t4.reply }]);
+    assert.ok(t5.skippedFields.includes('locality'));
+    assert.equal(t5.lastAskedField, 'landmark');
+    assert.match(t5.reply, /skipped locality/i);
+    assert.match(t5.reply, /nearest public landmark/i);
+
+    const t6 = await run('do you have any more qestions? yes or not?', t5, [{ role: 'citizen', text: "I don't know, skip this" }, { role: 'assistant', text: t5.reply }]);
+    assert.equal(t6.lastAskedField, 'landmark');
+    assert.match(t6.reply, /Yes — I still have \d+ question/);
+    assert.match(t6.reply, /nearest public landmark/i);
+  });
+
+  await t.test('skips conversational-reply and redundant LLM calls on bare locality replies, avoids mid-chat intros, marks locality required without full address wording, and caches negative embed lookups', async () => {
+    activeSnapshot = v4;
+    const locs = [
+      { id: '1', taluka: 'Nanded', locality: 'CIDCO' },
+      { id: '2', taluka: 'Nanded', locality: 'Itwara' },
+      { id: '3', taluka: 'Nanded', locality: 'Shivaji Nagar' },
+    ];
+    const cats = [
+      ...basePayload.categoryOptions,
+      { id: 'C010', category: 'Street Lighting and Electricity', subcategory: 'Exposed wire / electrical hazard', department: 'Electricity Distribution Department', defaultPriority: 'CRITICAL' },
+    ];
+
+    // Even if a mock LLM returned asksQuestion: true, bare "shivajinagar" must NOT call conversational-reply
+    // or any generative LLM stage at all when lastAskedField is 'locality'.
+    mockResponder = (props) => {
+      if ('localityPhrase' in props) return { localityPhrase: null, talukaPhrase: null, landmark: null };
+      if ('description' in props) return { action: 'unchanged', description: '' };
+      if ('asksQuestion' in props) return { landmark: null, access_blocked: null, asksQuestion: true, cannotProvideFields: [], priorityMention: 'none' };
+      if ('reply' in props) return { reply: 'I am Lok Sahay! Should NEVER be emitted here.' };
+      return {};
+    };
+    const locRes = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: cats,
+      localityOptions: locs,
+      text: 'shivajinagar',
+      knownDetails: {
+        description: 'There is a power cut in my area.',
+        categoryId: 'C009',
+        taluka: 'Nanded',
+        lastAskedField: 'locality',
+        askedCounts: { locality: 1 },
+      },
+      history: [
+        { role: 'citizen', text: "there's power cut in my area" },
+        { role: 'assistant', text: 'Which neighborhood or locality in Nanded is affected?' },
+      ],
+    });
+    assert.equal(locRes.locality, 'Shivaji Nagar');
+    assert.equal(locRes.lastAskedField, 'landmark');
+    assert.equal(llmStages.length, 0);
+    assert.doesNotMatch(locRes.reply, /Lok Sahay|full address|house number/i);
+    assert.match(locRes.reply, /nearest public landmark/i);
+
+    // Mid-chat "hi" must NOT re-introduce Lok Sahay.
+    const midHi = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: cats,
+      localityOptions: locs,
+      text: 'hi',
+      knownDetails: {
+        description: 'There is a power cut in my area.',
+        categoryId: 'C009',
+        taluka: 'Nanded',
+        lastAskedField: 'locality',
+        askedCounts: { locality: 1 },
+      },
+      history: [
+        { role: 'citizen', text: "there's power cut in my area" },
+        { role: 'assistant', text: 'Which neighborhood or locality in Nanded is affected?' },
+      ],
+    });
+    assert.doesNotMatch(midHi.reply, /I am Lok Sahay/i);
+    assert.match(midHi.reply, /required/i);
+    assert.doesNotMatch(midHi.reply, /full address|house number|say "skip"/i);
+    assert.equal(llmStages.length, 0);
+
+    // Completion query while locality is pending must mark next field as required (not skippable).
+    const completionLoc = await callChat({
+      collectOptionalDetails: true,
+      categoryOptions: cats,
+      localityOptions: locs,
+      text: 'all done? any more questions left?',
+      knownDetails: {
+        description: 'There is a power cut in my area.',
+        categoryId: 'C009',
+        taluka: 'Nanded',
+        lastAskedField: 'locality',
+        askedCounts: { locality: 1 },
+      },
+      history: [
+        { role: 'citizen', text: "there's power cut in my area" },
+        { role: 'assistant', text: 'Which neighborhood or locality in Nanded is affected?' },
+      ],
+    });
+    assert.match(completionLoc.reply, /required to submit/i);
+    assert.doesNotMatch(completionLoc.reply, /say "skip"/i);
+    assert.equal(llmStages.length, 0);
+
+    // Canonical catalog locality like "Shivaji Nagar" must survive NER [NAME] redaction,
+    // while non-catalog strings stay masked.
+    global.mockRedactNames = (values) => values.map((v) =>
+      v === 'Shivaji Nagar' || v === 'Test Person' ? '[NAME]' : v,
+    );
+    try {
+      const preserved = await callChat({
+        collectOptionalDetails: true,
+        categoryOptions: cats,
+        localityOptions: locs,
+        text: 'all done?',
+        knownDetails: {
+          description: 'There is a power cut in my area.',
+          categoryId: 'C009',
+          taluka: 'Nanded',
+          locality: 'Shivaji Nagar',
+          lastAskedField: 'landmark',
+          askedCounts: { landmark: 1 },
+        },
+        history: [],
+      });
+      assert.equal(preserved.locality, 'Shivaji Nagar');
+      const masked = await callChat({
+        collectOptionalDetails: true,
+        categoryOptions: cats,
+        localityOptions: locs,
+        text: 'all done?',
+        knownDetails: {
+          description: 'There is a power cut in my area.',
+          categoryId: 'C009',
+          taluka: 'Nanded',
+          locality: 'Test Person',
+          lastAskedField: 'landmark',
+          askedCounts: { landmark: 1 },
+        },
+        history: [],
+      });
+      assert.equal(masked.locality, '[NAME]');
+    } finally {
+      delete global.mockRedactNames;
+    }
+
+    // Negative /api/tags caching in embeddings.ts: 60 sequential embedText() calls must probe /api/tags ONCE.
+    const prevFetch = global.fetch;
+    let tagCalls = 0;
+    global.fetch = async (url) => {
+      if (String(url).endsWith('/api/tags')) {
+        tagCalls++;
+        return Response.json({ models: [{ name: 'qwen3.5:2b' }, { name: 'llama-guard3:1b' }] });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+    try {
+      const embeddings = require('@/lib/embeddings');
+      await embeddings.checkEmbeddingsHealth({ force: true });
+      tagCalls = 0;
+      await embeddings.checkEmbeddingsHealth({ force: true });
+      for (let i = 0; i < 60; i++) {
+        const res = await embeddings.embedText(`sample civic grievance ${i}`, 'document');
+        assert.equal(res.mode, 'lexical-multilingual-fallback');
+      }
+      assert.equal(tagCalls, 1);
+    } finally {
+      global.fetch = prevFetch;
+    }
   });
 });

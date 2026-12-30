@@ -1,4 +1,4 @@
-﻿import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import type { ChatOllama } from '@langchain/ollama';
 import { z } from 'zod';
 import { activePolicy, allegationId as mapAllegation, categoryRows, type Snapshot } from './livePolicy';
@@ -172,9 +172,14 @@ async function getRoutineSemanticIndex(documents: GuideDocument[], sampleModel: 
 
   // Protected categories are NEVER indexed into ordinary semantic retrieval.
   const routineDocs = documents.filter(doc => !isProtectedCategoryRow(doc.row));
+  const embeddedDocs = await Promise.all(
+    routineDocs.map(async doc => ({
+      doc,
+      embedded: await embedText(doc.rawText, 'document'),
+    })),
+  );
   const entries: CachedSemanticIndex['entries'] = [];
-  for (const doc of routineDocs) {
-    const embedded = await embedText(doc.rawText, 'document');
+  for (const { doc, embedded } of embeddedDocs) {
     if (!embedded || embedded.dimension !== sampleModel.dimension || embedded.modelId !== sampleModel.modelId) {
       return null;
     }
