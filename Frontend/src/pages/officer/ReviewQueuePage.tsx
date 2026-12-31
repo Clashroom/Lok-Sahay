@@ -10,6 +10,7 @@ import {
   ArrowPathIcon,
 } from '@heroicons/react/24/outline';
 import OfficerLayout from '../../components/layout/OfficerLayout';
+import { prioritizeRain } from '../../lib/rainTriage';
 import {
   AiSuggestionLabel,
   ConfidenceMeter,
@@ -65,9 +66,9 @@ export default function ReviewQueuePage() {
       typeof row.ai_confidence === 'number' && row.ai_confidence < 0.75;
     const isReopened = (row: HistoryCaseRow) => row.status === 'Reopened';
 
-    const needsReview = openOrReview.filter(
+    const needsReview = prioritizeRain(openOrReview.filter(
       (row) => row.road_check?.good === false || isSensitive(row) || isLowConf(row) || isReopened(row) || row.status === 'Submitted' || row.status === 'Received'
-    );
+    ));
 
     if (activeTab === 'sensitive') return needsReview.filter(isSensitive);
     if (activeTab === 'low_confidence') return needsReview.filter(isLowConf);

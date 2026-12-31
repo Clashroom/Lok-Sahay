@@ -14,6 +14,8 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import OfficerLayout from '../../components/layout/OfficerLayout';
+import RainOutlook from '../../components/officer/RainOutlook';
+import { prioritizeRain } from '../../lib/rainTriage';
 import OfficerDemoDialog from '../../components/officer/OfficerDemoDialog';
 import { useApp } from '../../context/AppContext';
 import { officerTranslations } from '../../config/officerI18n';
@@ -193,8 +195,10 @@ export default function OfficerDashboardPage() {
       const primaryCase = allCases.find(
         (c) => c.grievance_id === (inc.primary_id ?? inc.member_ids[0]),
       );
+      const rainCase = allCases.find(c => c.sla_risk?.rain?.urgent && inc.member_ids.includes(c.grievance_id));
       return {
         grievance_id: inc.incident_id,
+        sla_risk: (rainCase ?? primaryCase)?.sla_risk,
         submission_date: primaryCase?.submission_date ?? new Date().toISOString().slice(0, 10),
         sla_started_at: primaryCase?.sla_started_at,
         category_id: inc.category_id,
@@ -236,7 +240,7 @@ export default function OfficerDashboardPage() {
       (row) => !hiddenMemberIds.has(row.grievance_id.toUpperCase()),
     );
     const combined = [...approvedClusterRows, ...standalone];
-    return combined.filter((row) => {
+    return prioritizeRain(combined.filter((row) => {
       if (selectedDept !== 'ALL' && row.department_id !== selectedDept && !row.parallel_only) return false;
       if (selectedPriority !== 'ALL' && row.priority !== selectedPriority) return false;
       if (selectedStatus !== 'ALL' && row.status !== selectedStatus) return false;
@@ -252,7 +256,7 @@ export default function OfficerDashboardPage() {
         row.broad_location_locality.toLowerCase().includes(q) ||
         row.complaint_text.toLowerCase().includes(q)
       );
-    });
+    }));
   }, [allCases, approvedClusterRows, hiddenMemberIds, searchQuery, selectedDept, selectedPriority, selectedStatus, sensitiveOnly]);
 
   const activeFilterCount =
@@ -354,6 +358,7 @@ export default function OfficerDashboardPage() {
             duplicate={!cluster && Boolean(row.incident_id)}
             compact
           />
+          <RainOutlook risk={row.sla_risk} compact />
         </div>
         );
       },

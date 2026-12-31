@@ -5,7 +5,8 @@ import { workflowOf } from './portal';
 import { restricted } from './caseAccess';
 import { deriveMemoryOutcome } from './caseAgents';
 import { loadScopedHotspotAnalytics } from './incidentAnalytics';
-import { SLA_RISK_RULE_VERSION, scoreSlaRisk } from './slaRisk';
+import { scoreCases } from './caseRisk';
+import { SLA_RISK_RULE_VERSION } from './slaRisk';
 import {
   RECURRENCE_RULE_VERSION,
   detectPossibleRecurrence,
@@ -71,27 +72,11 @@ async function collectDesiredAlerts(now: Date): Promise<DesiredAlert[]> {
         orderBy: { timestamp: 'asc' },
       })
     : [];
-  const eventsByTicket = new Map<string, Array<{ action: string; createdAt: Date }>>();
-  for (const ev of eventRows) {
-    const list = eventsByTicket.get(ev.target) ?? [];
-    list.push({ action: ev.action, createdAt: ev.timestamp });
-    eventsByTicket.set(ev.target, list);
-  }
+  const risks = await scoreCases(eligibleOpen, eventRows, now);
 
-  // 1. EARLY_HIGH_RISK alerts (strictly scoped by ticket ID + department, zero narrative/PII)
+  // 1. EARLY_HIGH_RISK alerts (no narrative/PII)
   for (const row of eligibleOpen) {
-    const risk = scoreSlaRisk(
-      {
-        id: row.id,
-        status: row.status,
-        priority: row.priority,
-        submittedAt: row.slaStartedAt ?? row.submittedAt,
-        dueAt: row.dueAt,
-        assignedTo: row.assignee,
-      },
-      eventsByTicket.get(row.id) ?? [],
-      now,
-    );
+    const risk = risks.get(row.id)!;
     if (risk.band === 'HIGH' && !risk.breached) {
       desired.push({
         eventKey: `EARLY_HIGH_RISK::${row.id}::${SLA_RISK_RULE_VERSION}`,

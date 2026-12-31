@@ -2,6 +2,10 @@
 
 ### *Aapli Samasya • Aamcha Prayas (आपली समस्या • आमचा प्रयास)*
 
+**Rain-aware SLA triage:** A newly blocked drain can need attention before its deadline is close. Lok Sahay checks [Open-Meteo](https://open-meteo.com/) at the town centre of each affected Nanded taluka. For blocked drains, flooding, sewer overflow, collapsed culverts and drain backflow, **5 mm over six hours or 2 mm in any one hour** adds 45 risk points (capped at 100). Officers see the forecast, HIGH risk and a dispatch recommendation. This is a local triage rule, not a flood warning. It does not change official priority, deadlines or breach status.
+
+The free non-commercial API needs no key. Forecasts are cached for 15 minutes per taluka per server process. No complaint text, addresses or citizen coordinates are sent. Missing forecasts fall back to standard scoring. Run the offline checks from the backend with `node --test scripts/rain-risk.test.cjs`.
+
 **Agentic AI for Intelligent Grievance Redressal — District & Municipal Office Edition**
 
 [![Domain](https://img.shields.io/badge/Theme-Agentic_AI_for_Public_Governance-138808?style=for-the-badge)](https://github.com/Clashroom/Lok-Sahay)

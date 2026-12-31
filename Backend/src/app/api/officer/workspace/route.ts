@@ -8,7 +8,9 @@ import { duplicateWindowDays } from '@/lib/caseAgents';
 import { hiddenIncidentIds, reviewerIds, routineCases, staffCaseScope } from '@/lib/caseAccess';
 import { workflowOf, caseView, failure, recordEvent, session } from '@/lib/portal';
 import { encryptWorkflow } from '@/lib/protectedWorkflow';
-import { scoreSlaRisk, summarizeIncidentSlaRisk, type SlaRiskResult } from '@/lib/slaRisk';
+import { summarizeIncidentSlaRisk, type SlaRiskResult } from '@/lib/slaRisk';
+import { scoreCases } from '@/lib/caseRisk';
+import { weatherEpoch } from '@/lib/rainForecast';
 
 export async function GET(request: NextRequest) {
   const user = await session(request);
@@ -16,7 +18,7 @@ export async function GET(request: NextRequest) {
   try {
     const scope = await staffCaseScope(prisma, user);
     if (!scope) return failure('Staff session required', 403);
-    if (request.nextUrl.searchParams.has('revision')) return await grievanceRevision(scope.readWhere);
+    if (request.nextUrl.searchParams.has('revision')) return await grievanceRevision(scope.readWhere, weatherEpoch());
     const ticketId = request.nextUrl.searchParams.get('ticketId');
     if (ticketId) {
       // A case tab can outlive a handoff or a collaborator's access. Do not reload the whole desk.
@@ -28,7 +30,13 @@ export async function GET(request: NextRequest) {
       if (row.incidentId && (await hiddenIncidentIds(prisma, scope.where, [row.incidentId])).has(row.incidentId)) {
         row.incidentId = null;
       }
+      const work = await prisma.portalEvent.findMany({
+        where: { kind: 'case', target: row.id },
+        select: { target: true, action: true, timestamp: true },
+      });
+      const risks = await scoreCases([row], work);
       return NextResponse.json({ data: {
+        sla_risk: risks.get(row.id),
         ...await caseView(row, true, true), attachments: row.attachments,
         parallel_only: !scope.reviewer && user.role !== 'admin' && row.departmentId !== user.department_id,
       } }, { headers: { 'Cache-Control': 'private, no-store' } });
@@ -62,34 +70,8 @@ export async function GET(request: NextRequest) {
       return { rows, events, incidentRecords, rawProposals };
     }, { isolationLevel: 'RepeatableRead' });
 
-    const eventsByTicket = new Map<string, Array<{ action: string; createdAt: Date }>>();
-    for (const ev of events) {
-      if (ev.kind !== 'case') continue;
-      const list = eventsByTicket.get(ev.target) ?? [];
-      list.push({ action: ev.action, createdAt: ev.timestamp });
-      eventsByTicket.set(ev.target, list);
-    }
-    const riskNow = new Date();
-    const riskById = new Map<string, SlaRiskResult>();
-    const dueById = new Map<string, Date>();
-    for (const row of rows) {
-      dueById.set(row.id, row.dueAt);
-      riskById.set(
-        row.id,
-        scoreSlaRisk(
-          {
-            id: row.id,
-            status: row.status,
-            priority: row.priority,
-            submittedAt: row.slaStartedAt ?? row.submittedAt,
-            dueAt: row.dueAt,
-            assignedTo: row.assignee,
-          },
-          eventsByTicket.get(row.id) ?? [],
-          riskNow,
-        ),
-      );
-    }
+    const riskById = await scoreCases(rows, events);
+    const dueById = new Map(rows.map(row => [row.id, row.dueAt]));
 
     const grievances = await Promise.all(
       rows.map(async row => ({

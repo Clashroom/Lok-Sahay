@@ -234,7 +234,7 @@ export async function refreshOfficerCase(id: string, signal: AbortSignal) {
     // Never let an older response undo a local save or restore a previous session's data.
     if (signal.aborted || workspace !== current || getCaseById(id) !== previous) return false;
     workspace.grievances = workspace.grievances.map(row =>
-      row === previous ? { ...latest, sla_risk: previous.sla_risk } : row);
+      row === previous ? latest : row);
     return true;
   } catch (error) {
     if (!signal.aborted && current === workspace && error instanceof ApiError && [403, 404].includes(error.status)) {

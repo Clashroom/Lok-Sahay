@@ -161,6 +161,7 @@ export type ResolveIncidentResult =
 export type SlaRiskBand = 'NONE' | 'LOW' | 'WATCH' | 'HIGH' | 'BREACHED';
 
 export interface SlaRiskAssessment {
+  rain?: { totalMm: number; peakMm: number; urgent: boolean } | null;
   ruleVersion: string;
   score: number;
   band: SlaRiskBand;

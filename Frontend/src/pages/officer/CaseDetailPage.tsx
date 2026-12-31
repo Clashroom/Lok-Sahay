@@ -30,6 +30,7 @@ import {
 import { CIVIC_EASE } from '../../lib/motion';
 import CaseMemory from '../../components/officer/CaseMemory';
 import OfficerLayout from '../../components/layout/OfficerLayout';
+import RainOutlook from '../../components/officer/RainOutlook';
 import AdminLayout from '../../components/layout/AdminLayout';
 import {
   AiSuggestionLabel,
@@ -659,9 +660,10 @@ export default function CaseDetailPage() {
                       <span aria-hidden="true" className="opacity-40">•</span>
                       <span className="font-mono tabular-nums">{caseRow.sla_risk.score} pts</span>
                     </div>
+                    <RainOutlook risk={caseRow.sla_risk} />
                     {caseRow.sla_risk.suggestedAction && (
                       <p
-                        className="text-[11px] text-slate-600 leading-snug line-clamp-2"
+                        className="text-[11px] text-slate-600 leading-snug"
                         title={caseRow.sla_risk.suggestedAction}
                       >
                         <strong className="text-slate-800">Next:</strong>{' '}

@@ -1,4 +1,6 @@
-export const SLA_RISK_RULE_VERSION = 'sla-risk-v1';
+import type { RainForecast } from './rainForecast';
+
+export const SLA_RISK_RULE_VERSION = 'sla-risk-v2';
 
 export type SlaRiskBand = 'NONE' | 'LOW' | 'WATCH' | 'HIGH' | 'BREACHED';
 
@@ -6,6 +8,7 @@ export type SlaRiskReasonCode =
   | 'RESOLVED_OR_CLOSED'
   | 'INVALID_SLA_INTERVAL'
   | 'SLA_BREACHED'
+  | 'RAIN_FLOOD_RISK'
   | 'ELAPSED_50_TO_80_PCT'
   | 'ELAPSED_80_TO_100_PCT'
   | 'UNASSIGNED_AFTER_25PCT'
@@ -19,6 +22,7 @@ export interface SlaRiskTicketInput {
   submittedAt: Date | string;
   dueAt: Date | string | null | undefined;
   assignedTo?: string | null;
+  rain?: RainForecast | null;
 }
 
 export interface SlaRiskEventInput {
@@ -27,6 +31,7 @@ export interface SlaRiskEventInput {
 }
 
 export interface SlaRiskResult {
+  rain?: RainForecast | null;
   ruleVersion: typeof SLA_RISK_RULE_VERSION;
   score: number;
   band: SlaRiskBand;
@@ -199,6 +204,12 @@ export function scoreSlaRisk(
     reasons.push('Case was reopened by citizen');
   }
 
+  if (ticket.rain?.urgent) {
+    score = Math.min(100, score + 45);
+    reasonCodes.push('RAIN_FLOOD_RISK');
+    reasons.push(`Flood risk: Open-Meteo forecasts ${ticket.rain.totalMm} mm over six hours (peak ${ticket.rain.peakMm} mm/h)`);
+  }
+
   const breached = nowMs >= dueMs;
   if (breached) {
     reasonCodes.unshift('SLA_BREACHED');
@@ -215,15 +226,17 @@ export function scoreSlaRisk(
 
   const suggestedAction = breached
     ? 'Escalate immediately, assign a duty officer, and log a concrete repair update.'
-    : unassigned && elapsedFraction >= 0.25
-      ? 'Assign a duty officer immediately.'
-      : status === 'REOPENED'
-        ? 'Inspect the reopened issue and record corrective repair action.'
-        : idleFraction >= 0.25
-          ? 'Record a field inspection or progress update.'
-          : band === 'HIGH' || band === 'WATCH'
-            ? 'Prioritize repair completion before the SLA deadline.'
-            : 'Continue tracking against the scheduled SLA deadline.';
+    : ticket.rain?.urgent
+      ? 'Dispatch a crew now to inspect the site, reduce flood risk and report progress.'
+      : unassigned && elapsedFraction >= 0.25
+        ? 'Assign a duty officer immediately.'
+        : status === 'REOPENED'
+          ? 'Inspect the reopened issue and record corrective repair action.'
+          : idleFraction >= 0.25
+            ? 'Record a field inspection or progress update.'
+            : band === 'HIGH' || band === 'WATCH'
+              ? 'Prioritize repair completion before the SLA deadline.'
+              : 'Continue tracking against the scheduled SLA deadline.';
 
   const reasonSummary = reasons.length > 0 ? reasons.join('. ') + '.' : 'On track within SLA.';
   const timingSummary = breached
@@ -232,6 +245,7 @@ export function scoreSlaRisk(
   const explanation = `${officialPriority} priority · ${band} risk (score ${score}). ${reasonSummary} ${timingSummary} ${suggestedAction}`;
 
   return {
+    rain: ticket.rain,
     ruleVersion: SLA_RISK_RULE_VERSION,
     score,
     band,
