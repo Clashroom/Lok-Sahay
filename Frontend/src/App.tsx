@@ -29,7 +29,7 @@ const AlertsPage = lazy(() => import('./pages/officer/AlertsPage'));
 const ProfileDetailsPage = lazy(() => import('./pages/officer/ProfileDetailsPage'));
 const ChangePasswordPage = lazy(() => import('./pages/officer/ChangePasswordPage'));
 const AdminActionNeededPage = lazy(() => import('./pages/admin/AdminActionNeededPage'));
-const AdminAgentPage = lazy(() => import('./pages/admin/AdminAgentPage'));
+// const AdminAgentPage = lazy(() => import('./pages/admin/AdminAgentPage'));
 const AdminPolicyPage = lazy(() => import('./pages/admin/AdminPolicyPage'));
 const AdminAuditPage = lazy(() => import('./pages/admin/AdminAuditPage'));
 const AdminTracesPage = lazy(() => import('./pages/admin/AdminTracesPage'));
@@ -202,7 +202,7 @@ export default function App() {
 
                 <Route path="/admin" element={<AdminActionNeededPage />} />
                 <Route path="/admin/action-needed" element={<AdminActionNeededPage />} />
-                <Route path="/admin/agent" element={<AdminAgentPage />} />
+                {/* <Route path="/admin/agent" element={<AdminAgentPage />} /> */}
                 <Route path="/admin/policy" element={<AdminPolicyPage />} />
                 <Route path="/admin/ccid" element={<AdminCCIDPage />} />
                 <Route path="/admin/audit" element={<AdminAuditPage />} />

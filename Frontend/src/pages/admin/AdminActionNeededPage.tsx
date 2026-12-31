@@ -5,7 +5,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   ArrowRight,
-  MessageSquareText,
+  // MessageSquareText,
   PhoneCall,
   RefreshCw,
   Search,
@@ -311,10 +311,10 @@ export default function AdminActionNeededPage() {
       <AdminLayout
         title="Action Needed"
         subtitle="Cases requiring administrative oversight, conflict resolution, or citizen callback follow-up"
-        actions={ENABLE_BACKEND_API && <Link to="/admin/agent"
+        /* actions={ENABLE_BACKEND_API && <Link to="/admin/agent"
           className="inline-flex items-center gap-2 rounded-xl bg-[#0B2545] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#16355C]">
           <MessageSquareText size={17}/> Action agent
-        </Link>}
+        </Link>} */
       >
         {/* KPI Summary Strip — matches Officer Dashboard */}
         <section

@@ -1,3 +1,9 @@
+// Action agent is paused. Keep the route valid without loading or running any commands.
+export async function POST() {
+  return Response.json({ error: { message: 'Action agent is disabled.' } }, { status: 404 });
+}
+
+/*
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseCommand, suggestCommand } from '@/lib/adminAgent';
@@ -91,3 +97,4 @@ export async function POST(request: NextRequest) {
     return failure('Could not verify the result. Check case status and audit before retrying.');
   }
 }
+*/

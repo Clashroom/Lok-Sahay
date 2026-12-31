@@ -31,7 +31,13 @@ test('only explicit, valid commands can mutate cases directly', async () => {
   assert.deepEqual(await parseCommand('Assign D003 @OFF-D003-01'), { kind: 'assign', departmentId: 'D003', officer: 'OFF-D003-01' });
 });
 
-test('real portal: automatic owner, admin writes, audit chain, mock delivery and access boundaries', async t => {
+test('paused action agent rejects commands before reading the request', async () => {
+  const { POST } = require('../src/app/api/admin/agent/route.ts');
+  const response = await POST({ json: () => assert.fail('Disabled agent read the command') });
+  assert.equal(response.status, 404);
+});
+
+test('real portal: automatic owner and paused admin agent', async t => {
   assert.equal(process.env.N8N_WEBHOOK_URL, 'mock', 'Run against the development mock webhook only');
   const phoneHash = digest(randomUUID());
   const citizen = await prisma.citizen.create({ data: { phoneHash, phoneMasked: 'TEST' } });
@@ -62,6 +68,11 @@ test('real portal: automatic owner, admin writes, audit chain, mock delivery and
   ids.push(restricted.id);
   assert.equal(restricted.status, 'PENDING_REVIEW');
   await post('admin/agent', { ticket: restricted.id, message: 'assign', requestId: randomUUID() }, admin, 404);
+  await act('assign to D003', 404, randomUUID(), officer);
+  await act('assign to D003', 404);
+  assert.deepEqual(await read(), filed);
+  // Restore these mutation checks when the action agent is enabled again.
+  /*
   await act('assign to D003', 403, randomUUID(), officer);
   await act('assign to D003 @OFF-NANDED-01', 400);
   await act('assign GRV26AAAAA to D003', 400);
@@ -93,6 +104,7 @@ test('real portal: automatic owner, admin writes, audit chain, mock delivery and
   assert.ok(audit.some(e => e.action === 'AUTO_ASSIGN'));
   assert.ok(audit.some(e => e.action === 'TRIGGER_WEBHOOK'));
   assert.ok(audit.every(e => e.integrity === 'verified'));
+  */
 });
 
 test('private one-use pairing, linked OTP and notification audience with simulated WhatsApp transport', async t => {

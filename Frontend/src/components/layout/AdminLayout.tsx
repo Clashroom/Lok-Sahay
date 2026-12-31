@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import {
   ExclamationCircleIcon,
-  ChatBubbleLeftRightIcon,
+  // ChatBubbleLeftRightIcon,
   ShieldCheckIcon,
   ClipboardDocumentListIcon,
   LockClosedIcon,
@@ -107,7 +107,7 @@ export default function AdminLayout({
       matchPrefixes: ['/admin', '/admin/action-needed'],
       icon: ExclamationCircleIcon,
     },
-    ...(ENABLE_BACKEND_API ? [{ label: 'Action agent', to: '/admin/agent', icon: ChatBubbleLeftRightIcon }] : []),
+    // ...(ENABLE_BACKEND_API ? [{ label: 'Action agent', to: '/admin/agent', icon: ChatBubbleLeftRightIcon }] : []),
     { label: 'CCID', to: '/admin/ccid', icon: LockClosedIcon, badge: ccidPending },
     { label: ol.nav.policyViewer, to: '/admin/policy', icon: ShieldCheckIcon },
     { label: ol.nav.auditLog, to: '/admin/audit', icon: ClipboardDocumentListIcon },
