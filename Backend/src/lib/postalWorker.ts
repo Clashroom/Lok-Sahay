@@ -442,8 +442,8 @@ export async function runPostalWorkerTick(): Promise<void> {
       nextPurgeAt = Date.now() + PURGE_INTERVAL_MS;
       await purgeRetainedPostalImages();
     }
-  } catch {
-    console.error('[PostalWorker] Tick failed. Check PostgreSQL and migrations.');
+  } catch (error) {
+    console.error('[PostalWorker] Tick failed.', error);
   } finally {
     running = false;
   }

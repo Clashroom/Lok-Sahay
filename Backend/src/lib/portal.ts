@@ -44,6 +44,7 @@ export async function caseView(row: Grievance, full = true, staff = false) {
   // Anonymous routing sets row.sensitive even for ordinary civic categories.
   const hideCategory = publicAnonymous && (!category || isProtectedCategoryRow(category));
   const workflow = full ? protectedWorkflowOf(row) : {};
+  if (!staff || row.categoryId !== 'C001') delete workflow.road_check;
   if (row.sensitive || row.identityHiding || row.protectedFiling) {
     if (Array.isArray(workflow.priority_audit)) workflow.priority_audit = workflow.priority_audit.map(entry =>
       entry && typeof entry === 'object' && !Array.isArray(entry) ? { ...entry, actor: 'Restricted' } : entry);

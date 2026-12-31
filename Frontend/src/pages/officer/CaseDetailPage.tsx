@@ -233,6 +233,8 @@ export default function CaseDetailPage() {
   const [reassignAssignee, setReassignAssignee] = useState<string | null>(null);
 
   const [uploadedAttachments, setUploadedAttachments] = useState<Array<{ id: string; name: string }> | null>(null);
+  const [pair, setPair] = useState({before:'', after:''});
+  const [checking, setChecking] = useState(false);
   const [evidenceUploading, setEvidenceUploading] = useState(false);
   useEffect(() => {
     if (!ENABLE_BACKEND_API || saving || sendingInfo || evidenceUploading || !decodedId) return;
@@ -394,7 +396,18 @@ export default function CaseDetailPage() {
   };
 
   const activeAttachments = uploadedAttachments ?? caseRow.attachments ?? [];
-  const hasResolutionEvidence = caseRow.evidence_mode === 'officer_note' ||
+  const road = caseRow.category_id === 'C001';
+  const photos = activeAttachments.filter(f => /\.(jpe?g|png|webp|gif)$/i.test(f.name));
+  const officerPhotos = photos.filter(f => f.name.startsWith('officer-'));
+  const originals = photos.filter(f => !f.name.startsWith('officer-'));
+  const beforeOptions = originals.length ? originals : officerPhotos;
+  const check = caseRow.road_check;
+  const before = beforeOptions.find(f => f.id === pair.before)?.id || beforeOptions.find(f => f.id === check?.before)?.id || beforeOptions[0]?.id;
+  const afterOptions = officerPhotos.filter(f => f.id !== before);
+  const after = afterOptions.find(f => f.id === pair.after)?.id || afterOptions.find(f => f.id === check?.after)?.id || afterOptions.at(-1)?.id;
+  const currentCheck = check && check.key === JSON.stringify(activeAttachments.map(f=>f.id).sort()) &&
+    check.before === before && check.after === after ? check : null;
+  const hasResolutionEvidence = road ? currentCheck?.good === true : caseRow.evidence_mode === 'officer_note' ||
     (caseRow.evidence_mode === 'before_after'
       ? activeAttachments.filter(file => /^officer-.*\.(jpe?g|png|webp|gif)$/i.test(file.name)).length >= 2
       : activeAttachments.length > 0);
@@ -1212,7 +1225,8 @@ export default function CaseDetailPage() {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-xs text-slate-700">
-                          {caseRow.evidence_mode === 'officer_note'
+                          {road ? 'Use the original complaint photo or upload a before photo, then upload a fresh after photo. Keep camera timestamps and show the same landmarks.'
+                            : caseRow.evidence_mode === 'officer_note'
                             ? 'The resolution summary is your required work note. Supporting files are optional.'
                             : caseRow.evidence_mode === 'before_after'
                               ? 'Upload two distinct officer photos (before and after) and enter a resolution summary.'
@@ -1324,7 +1338,7 @@ export default function CaseDetailPage() {
                             >
                               <FileText className="w-3.5 h-3.5 text-[#0B2545] shrink-0" aria-hidden="true" />
                               <span className="truncate">{file.name}</span>
-                              {!isTerminalStatus && (
+                              {!isTerminalStatus && (!road || file.name.startsWith('officer-')) && (
                                 <button
                                   type="button"
                                   aria-label={`Remove ${file.name}`}
@@ -1341,7 +1355,50 @@ export default function CaseDetailPage() {
                         </div>
                       )}
 
-                      {!hasResolutionEvidence && !isTerminalStatus && (
+                      {road && (
+                        <section className="space-y-3 rounded-xl border border-slate-200 p-4 text-sm">
+                          <strong>Road repair verification</strong>
+                          {(['before','after'] as const).map(role => (
+                            <label key={role} className="block capitalize">{role} photo
+                              <select className="ml-2 rounded border p-1" disabled={evidenceUploading || isTerminalStatus}
+                                value={(role === 'before' ? before : after) || ''}
+                                onChange={e => setPair({...pair,[role]:e.target.value})}>
+                                {!(role === 'before' ? before : after) && <option value="">Upload photo</option>}
+                                {(role === 'before' ? beforeOptions : afterOptions).map(f =>
+                                  <option key={f.id} value={f.id}>{f.name}</option>)}
+                              </select>
+                            </label>
+                          ))}
+                          {!isTerminalStatus && <button type="button" className="rounded-lg bg-slate-800 px-3 py-2 text-white disabled:opacity-50"
+                            disabled={!before || !after || evidenceUploading || saving}
+                            onClick={async () => {
+                              setChecking(true);
+                              setEvidenceUploading(true);
+                              try {
+                                await api('officer/road-check', {id:caseRow.grievance_id,before,after});
+                                if (!await refreshOfficerCase(caseRow.grievance_id, AbortSignal.timeout(15000))) throw new Error('Refresh to see the check result.');
+                                setUploadedAttachments(null);
+                                setRefreshTick(t=>t+1);
+                                setActionBanner(null);
+                              } catch (err) {
+                                setActionBanner({type:'error',text:err instanceof Error ? err.message : 'Verification failed. Retry.'});
+                              } finally { setChecking(false); setEvidenceUploading(false); }
+                            }}>{checking ? 'Comparing photos…' : 'Check road photos'}</button>}
+                          <div role="status" className="space-y-1">
+                            {currentCheck ? <>
+                              <strong className={currentCheck.good ? 'text-green-800' : 'text-orange-800'}>
+                                {currentCheck.good ? 'Good — review before resolving' : 'Needs more evidence — sent to human review'}
+                              </strong>
+                              <p>Matched: {currentCheck.matched}</p><p>Changed: {currentCheck.changed}</p>
+                              <p>Concerns: {currentCheck.concerns.join(' ') || 'None flagged'}</p>
+                              <p>Uncertain: {currentCheck.uncertain.join(' ') || 'None flagged'}</p>
+                              <p>{currentCheck.location} {currentCheck.timing}</p>
+                            </> : 'Resolution requires a Good result for the selected photos.'}
+                          </div>
+                          <p className="text-xs">AI cannot prove a repair or misconduct. Check the evidence yourself.</p>
+                        </section>
+                      )}
+                      {!road && !hasResolutionEvidence && !isTerminalStatus && (
                         <p
                           role="status"
                           className="text-xs font-semibold text-[#9A3412] bg-orange-50 border border-orange-200 rounded-xl px-3 py-2"

@@ -154,7 +154,7 @@ export async function POST(request: NextRequest) {
 
       const now = new Date().toISOString();
       for (const member of members) {
-        const problem = await resolutionProblem(tx, member.id, workflowOf(member), maskedResolution);
+        const problem = await resolutionProblem(tx, member.id, workflowOf(member), maskedResolution, member.categoryId);
         if (problem) return failure(problem, 409);
       }
       const resolvedIds: string[] = [];

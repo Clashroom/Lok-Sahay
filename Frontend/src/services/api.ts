@@ -30,7 +30,7 @@ export async function api<T>(path: string, body?: unknown, method = body ? 'POST
   const normalizedPath = path.replace(/^\/+/, '');
   const response = await fetch(`${API_BASE_URL}/${normalizedPath}`, {
     method, credentials: 'same-origin', cache: 'no-store',
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(normalizedPath === 'officer/road-check' ? 135000 : 30000),
     ...(body instanceof FormData ? { body } : body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   const payload = await response.json().catch(() => null);

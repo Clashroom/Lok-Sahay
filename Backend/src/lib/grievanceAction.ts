@@ -360,6 +360,7 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
             timestamp: now,
           });
           patch.categoryId = decision.categoryId;
+          if (decision.categoryId !== row.categoryId) delete workflow.road_check;
           patch.departmentId = decision.departmentId;
           patch.priority = decision.priority;
           patch.sensitive = decision.sensitive;
@@ -385,7 +386,7 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
         }
         case 'RESOLVE_CASE':
           if (row.parallelDepartmentIds.length) return failure('Complete all parallel tasks before resolution.', 409);
-          const problem = await resolutionProblem(tx, row.id, workflow, input.resolutionText);
+          const problem = await resolutionProblem(tx, row.id, workflow, input.resolutionText, row.categoryId);
           if (problem) return failure(problem, 409);
           // Strictly single-ticket resolution.
           patch.status = 'RESOLVED';
@@ -402,6 +403,7 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
           workflow.closure_feedback = { resolved: confirmed, timestamp: now, comment: detail };
           workflow.citizen_feedback = confirmed ? 'Satisfied' : 'Not satisfied';
           if (!confirmed) {
+            delete workflow.road_check;
             workflow.resolution_date = null;
           }
           break;

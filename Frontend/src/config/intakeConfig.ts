@@ -162,7 +162,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     chatRecommendedBadge: 'Recommended',
     formTabLabel: 'Form (3-Step Wizard)',
     chatGreeting:
-      'Namaskar! Tell me about the civic issue you are facing in Nanded district. You can type or record a voice note — I will suggest the category, department, and draft details for you to review.',
+      'Namaskar! What happened, and where in Nanded district? I’ll fill in a draft for you to review.',
     chatPlaceholder: 'Describe what happened and where in Nanded...',
     chatSendBtn: 'Send',
     chatThinking: 'Reviewing your complaint and matching category policy...',
@@ -228,7 +228,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     chatRecommendedBadge: 'सुझावित',
     formTabLabel: 'फ़ॉर्म (3-चरणीय विज़ार्ड)',
     chatGreeting:
-      'नमस्कार! नांदेड़ जिले में अपनी नागरिक समस्या बताएं। आप लिख सकते हैं या आवाज रिकॉर्ड कर सकते हैं — मैं आपकी समीक्षा के लिए श्रेणी, विभाग और ड्राफ्ट विवरण सुझाऊँगा।',
+      'नमस्कार! नांदेड़ जिले में क्या हुआ और कहाँ? मैं आपकी समीक्षा के लिए शिकायत का मसौदा भरूँगा।',
     chatPlaceholder: 'समस्या क्या है और नांदेड़ में कहाँ है लिखें...',
     chatSendBtn: 'भेजें',
     chatThinking: 'आपकी शिकायत का विश्लेषण और श्रेणी नीति का मिलान हो रहा है...',
@@ -294,7 +294,7 @@ export const intakePhase2Copy: Record<Language, IntakePhase2Copy> = {
     chatRecommendedBadge: 'शिफारस केलेले',
     formTabLabel: 'फॉर्म (३-टप्प्यांचा विझार्ड)',
     chatGreeting:
-      'नमस्कार! नांदेड जिल्ह्यातील तुमची नागरी समस्या सांगा. तुम्ही टाईप करू शकता किंवा आवाज रेकॉर्ड करू शकता — मी तुमच्या तपासणीसाठी प्रकार, विभाग आणि मसुदा तपशील सुचवेन.',
+      'नमस्कार! नांदेड जिल्ह्यात काय झाले आणि कुठे? तुमच्या तपासणीसाठी मी तक्रारीचा मसुदा भरेन.',
     chatPlaceholder: 'समस्या काय आहे आणि नांदेडमध्ये कुठे आहे ते लिहा...',
     chatSendBtn: 'पाठवा',
     chatThinking: 'तुमच्या तक्रारीचे विश्लेषण आणि श्रेणी धोरण तपासले जात आहे...',
