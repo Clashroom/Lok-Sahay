@@ -53,8 +53,9 @@ export function sessionInput(request: Request, body: unknown, audio: boolean) {
   if (audio) return 'Voice request · audio private';
   const sample = demoInput(request, body);
   if (sample) return sample;
-  const data = body as { history?: unknown; language?: unknown } | null;
-  const turn = Array.isArray(data?.history) && data.history.length ? 'Follow-up' : 'Chat request';
+  const data = body as { history?: unknown; hasHistory?: boolean; language?: unknown } | null;
+  const followUp = data?.hasHistory === true || (Array.isArray(data?.history) && data.history.length > 0);
+  const turn = followUp ? 'Follow-up' : 'Chat request';
   const language = data?.language === 'hi' ? 'Hindi' : data?.language === 'mr' ? 'Marathi'
     : data?.language === 'en' ? 'English' : undefined;
   return [turn, language, 'message private'].filter(Boolean).join(' · ');

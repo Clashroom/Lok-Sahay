@@ -260,6 +260,10 @@ export interface InfoRequestNote {
 export interface HistoryCaseRow {
   follow_up?: PolicyQuestion[];
   evidence_mode?: string;
+  road_check?: {
+    good: boolean; matched: string; changed: string; location?: string; timing?: string;
+    concerns: string[]; uncertain: string[]; key: string; before: string; after: string;
+  };
   policy_review?: boolean;
   policy_deadline?: string;
   parallel_branches?: import('../services/caseWorkflowExtras').ParallelDepartmentBranch[];

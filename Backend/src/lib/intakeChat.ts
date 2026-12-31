@@ -983,7 +983,6 @@ export function buildDeterministicReply(params: {
   department?: string;
   defaultPriority?: PriorityLevel;
   suggestedCategories?: CategoryOptionLite[];
-  sampleLocalities?: string[];
   currentTaluka?: string;
   currentLocality?: string;
   currentLandmark?: string;
@@ -1008,7 +1007,6 @@ export function buildDeterministicReply(params: {
     department,
     defaultPriority,
     suggestedCategories = [],
-    sampleLocalities = [],
     currentTaluka,
     currentLocality,
     currentLandmark,
@@ -1134,7 +1132,7 @@ export function buildDeterministicReply(params: {
     if (suggestedCategories.length > 0) {
       const options = suggestedCategories.slice(0, 3).map((c) => `${c.subcategory} (${c.id})`).join(', ');
       body = {
-        en: `I could not find an exact category for this wording. Closest options in the active policy are: ${options}. Reply with one of them, or say "skip" and I'll pick the closest routine category.`,
+        en: `Which category fits your new draft? ${options}.`,
         hi: `इस विवरण के लिए सटीक श्रेणी नहीं मिली। सक्रिय नीति में निकटतम विकल्प हैं: ${options}। इनमें से कोई एक चुनें, या "छोड़ें" कहें तो मैं निकटतम सामान्य श्रेणी चुन लूँगा।`,
         mr: `या वर्णनासाठी अचूक श्रेणी सापडली नाही. सक्रिय धोरणातील जवळचे पर्याय आहेत: ${options}. यापैकी एक निवडा, किंवा "सोडा" म्हणा म्हणजे मी जवळची सामान्य श्रेणी निवडीन.`,
       }[lang];
@@ -1146,26 +1144,17 @@ export function buildDeterministicReply(params: {
       }[lang];
     }
   } else if (nextTargetField === 'locality' || (!currentLocality && !skippedFields.has('locality'))) {
-    if (sampleLocalities.length > 0) {
-      const examples = sampleLocalities.slice(0, 5).join(', ');
-      const area = currentTaluka || 'Nanded';
-      body = {
-        en: `Which neighborhood or locality in ${area} is affected (for example: ${examples})? This is required to route your complaint — please share only the area name.`,
-        hi: `${area} में कौन-सा मोहल्ला या क्षेत्र प्रभावित है (उदाहरण: ${examples})? शिकायत भेजने के लिए यह आवश्यक है — कृपया केवल क्षेत्र का नाम बताएँ।`,
-        mr: `${area} मधील कोणता परिसर किंवा वस्ती प्रभावित आहे (उदाहरण: ${examples})? तक्रार पाठवण्यासाठी हे आवश्यक आहे — कृपया फक्त परिसराचे नाव सांगा.`,
-      }[lang];
-    } else {
-      body = {
-        en: 'I have started a new draft. Which neighborhood or locality is affected? This is required to route your complaint — please share only the area name.',
-        hi: 'मैंने नया मसौदा शुरू किया है। कौन-सा मोहल्ला या क्षेत्र प्रभावित है? शिकायत भेजने के लिए यह आवश्यक है — कृपया केवल क्षेत्र का नाम बताएँ।',
-        mr: 'मी नवीन मसुदा सुरू केला आहे. कोणता परिसर किंवा वस्ती प्रभावित आहे? तक्रार पाठवण्यासाठी हे आवश्यक आहे — कृपया फक्त परिसराचे नाव सांगा.',
-      }[lang];
-    }
+    const area = currentTaluka || 'Nanded';
+    body = {
+      en: `Which neighborhood or locality in ${area} is affected? Only the area name is required.`,
+      hi: `${area} में कौन-सा क्षेत्र प्रभावित है? केवल क्षेत्र का नाम बताएँ।`,
+      mr: `${area} मधील कोणता परिसर प्रभावित आहे? फक्त परिसराचे नाव सांगा.`,
+    }[lang];
   } else if (nextTargetField === 'landmark') {
     body = {
-      en: 'To help the field team locate the spot, what is the nearest public landmark (such as a hospital, school, or bus stop)? You can say "skip" if you are unsure.',
-      hi: 'टीम को स्थान ढूंढने में मदद के लिए सबसे पास का सार्वजनिक स्थल (जैसे अस्पताल, स्कूल या बस स्टॉप) बताएं। पता न हो तो "छोड़ें" कहें।',
-      mr: 'अधिकाऱ्यांना ठिकाण शोधण्यासाठी जवळचे सार्वजनिक ठिकाण (जसे रुग्णालय, शाळा किंवा बस थांबा) सांगा. माहित नसल्यास "सोडा" म्हणा.',
+      en: 'What is the nearest public landmark, such as a school or bus stop?',
+      hi: 'सबसे पास का सार्वजनिक स्थल कौन-सा है, जैसे स्कूल या बस स्टॉप?',
+      mr: 'जवळचे सार्वजनिक ठिकाण कोणते, जसे शाळा किंवा बस थांबा?',
     }[lang];
   } else if (nextTargetField === 'priority') {
     const minNote = defaultPriority
@@ -1183,11 +1172,7 @@ export function buildDeterministicReply(params: {
   } else if (nextQuestionItem) {
     const hint = formatConstraintHint(nextQuestionItem, lang);
     const suffix = hint ? ` (${hint})` : '';
-    body = {
-      en: `${nextQuestionItem.prompt}${suffix} — or let me know if you don't know so we can skip it.`,
-      hi: `${nextQuestionItem.prompt}${suffix} — यदि जानकारी उपलब्ध न हो तो आप "नहीं पता" कह सकते हैं।`,
-      mr: `${nextQuestionItem.prompt}${suffix} — माहिती उपलब्ध नसल्यास "माहित नाही" असे सांगू शकता.`,
-    }[lang];
+    body = `${nextQuestionItem.prompt}${suffix}`;
   } else if (gaveUpCoreFields) {
     const missingCore = ['description', 'category', 'locality']
       .filter((f) => skippedFields.has(f))

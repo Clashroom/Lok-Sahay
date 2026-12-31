@@ -66,7 +66,7 @@ export default function ReviewQueuePage() {
     const isReopened = (row: HistoryCaseRow) => row.status === 'Reopened';
 
     const needsReview = openOrReview.filter(
-      (row) => isSensitive(row) || isLowConf(row) || isReopened(row) || row.status === 'Submitted' || row.status === 'Received'
+      (row) => row.road_check?.good === false || isSensitive(row) || isLowConf(row) || isReopened(row) || row.status === 'Submitted' || row.status === 'Received'
     );
 
     if (activeTab === 'sensitive') return needsReview.filter(isSensitive);
@@ -81,6 +81,7 @@ export default function ReviewQueuePage() {
     );
     const needsReview = openOrReview.filter(
       (row) =>
+        row.road_check?.good === false ||
         row.sensitive ||
         row.identity_hiding ||
         (typeof row.ai_confidence === 'number' && row.ai_confidence < 0.75) ||
@@ -436,6 +437,7 @@ export default function ReviewQueuePage() {
                           ))}
                         </div>
 
+                        {row.road_check?.good === false && <p className="text-sm text-orange-900">Road evidence needs human review: {[...row.road_check.concerns, ...row.road_check.uncertain].join(' ')}</p>}
                         {(row.review_reason || row.ai_rationale) && (
                           <p className="text-xs font-medium text-amber-900">
                             Review reason:{' '}

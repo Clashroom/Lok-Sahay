@@ -213,7 +213,6 @@ export default function IntakePage() {
     setLandmark,
     selectCategory,
     setAnswers,
-    setPriority,
     setAnonymous,
     setAttachmentNames,
     setContactPhone,
@@ -295,7 +294,6 @@ export default function IntakePage() {
   const [chatInput, setChatInput] = useState('');
   const [chatThinking, setChatThinking] = useState(false);
   const [chatFallbackVisible, setChatFallbackVisible] = useState(false);
-  const [chatSafetyFlagged, setChatSafetyFlagged] = useState(false);
   const [chatVoiceOpen, setChatVoiceOpen] = useState(false);
 
   // Category search state (shared across Chat Draft Card & Form Step 2)
@@ -674,7 +672,6 @@ export default function IntakePage() {
         signal,
       });
       if (data.protectedFiling) setAnonymous(true);
-      if (data.requiresHumanReview) setChatSafetyFlagged(true);
       setDetectedLanguage(data.language);
       setVoicePreviewText(maskPiiInText(data.text).maskedText);
       setAsrMeta(data);
@@ -797,7 +794,7 @@ export default function IntakePage() {
   // Chat Message Submission + Assistant Triage Turn
   const sendChatTurn = (rawText: string) => {
     const trimmed = rawText.trim();
-    if (!trimmed) return;
+    if (!trimmed || chatThinking) return;
 
     const { maskedText, hadPii } = maskPiiInText(trimmed);
     const detectedLang = state.detectedLanguage || language;
@@ -830,7 +827,15 @@ export default function IntakePage() {
     }, INTAKE_FEATURE_FLAGS.CHAT_TIMEOUT_MS);
 
     chatThinkTimerRef.current = setTimeout(async () => {
-      let replyText = '';
+      const finishChat = (text: string) => {
+        if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
+        setChatThinking(false);
+        setChatFallbackVisible(false);
+        setChatMessages(prev => [...prev, {
+          id: `msg-a-${Date.now()}`, sender: 'assistant', text,
+          timestamp: formatTimeStamp(), detectedLang,
+        }]);
+      };
       try {
         if (!ENABLE_BACKEND_API) throw new Error('Chat requires the local backend.');
         const response = await fetch(`${API_BASE_URL}/chat`, {
@@ -841,8 +846,7 @@ export default function IntakePage() {
             text: maskedText,
             excludeTelemetry: privateDraft,
             language: detectedLang,
-            context: maskPiiInText(state.description).maskedText,
-            collectOptionalDetails: true,
+            collectOptionalDetails: false,
             categoryOptions: categories.map((category) => ({
               id: category.category_id,
               category: category.category,
@@ -865,10 +869,7 @@ export default function IntakePage() {
               askedCounts: state.askedCounts,
               lastAskedField: state.lastAskedField ?? undefined,
             },
-            history: state.chatMessages.slice(-32).map((message) => ({
-              role: message.sender,
-              text: message.text.slice(0, 800),
-            })),
+            hasHistory: state.chatMessages.length > 0,
           }),
         });
         const payload = await response.json().catch(() => null) as {
@@ -921,15 +922,21 @@ export default function IntakePage() {
             retryable?: boolean;
           };
         } | null;
-        if (response.status === 503 && payload?.error?.code === 'PRIVACY_SERVICE_UNAVAILABLE') {
-          const msg = payload.error.message || PRIVACY_UNAVAILABLE_MESSAGE;
-          setPrivacyError(msg);
-          throw new Error(msg);
+        if (response.status === 503 && payload?.error?.retryable && payload.data?.reply) {
+          if (payload.error.code === 'PRIVACY_SERVICE_UNAVAILABLE') {
+            setPrivacyError(payload.data.reply);
+          }
+          setChatInput(current => current || maskedText);
+          return finishChat(payload.data.reply);
         }
         if (!response.ok || !payload?.data?.reply) {
           throw new Error('Chat model response was unavailable.');
         }
 
+        setPrivacyError(null);
+        if (payload.data.manualOnly && !payload.data.protectedFiling) {
+          return finishChat(payload.data.reply);
+        }
         const categoryId = payload.data.categoryId ?? '';
         const aiCategory = categoryId
           ? categories.find((category) => category.category_id === categoryId)
@@ -972,7 +979,7 @@ export default function IntakePage() {
         );
 
         const assistantReply = payload.data.reply.trim();
-        replyText = assistantReply.startsWith('{') || assistantReply.startsWith('[')
+        const replyText = assistantReply.startsWith('{') || assistantReply.startsWith('[')
           || /(?:^|\s)\{\s*"(?:type|message|error)"\s*:/i.test(assistantReply)
           ? {
               en: 'Your new draft is being prepared. Please review the details below.',
@@ -981,28 +988,15 @@ export default function IntakePage() {
             }[detectedLang]
           : assistantReply;
         if (payload.data.protectedFiling) setAnonymous(true);
-        setChatSafetyFlagged(Boolean(payload.data.safetyFlagged || payload.data.manualOnly));
+        finishChat(replyText);
       } catch {
-        replyText = {
+        setChatInput(current => current || maskedText);
+        finishChat({
           en: 'The chat assistant is temporarily unavailable. Please retry in a moment or continue with the complaint form.',
           hi: 'चैट सहायक अभी उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर कोशिश करें या शिकायत फ़ॉर्म से आगे बढ़ें।',
           mr: 'चॅट सहाय्यक सध्या उपलब्ध नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा किंवा तक्रार फॉर्ममधून पुढे जा.',
-        }[detectedLang];
+        }[detectedLang]);
       }
-
-      if (chatTimeoutGuardRef.current) clearTimeout(chatTimeoutGuardRef.current);
-      setChatThinking(false);
-      setChatFallbackVisible(false);
-
-      const assistantMsg: IntakeChatMessage = {
-        id: `msg-a-${Date.now()}`,
-        sender: 'assistant',
-        text: replyText,
-        timestamp: formatTimeStamp(),
-        detectedLang,
-      };
-
-      setChatMessages((prev) => [...prev, assistantMsg]);
     }, INTAKE_FEATURE_FLAGS.CHAT_THINKING_MS);
   };
 
@@ -2516,20 +2510,6 @@ export default function IntakePage() {
                         </motion.div>
                       ))}
 
-                      {chatSafetyFlagged && (
-                        <motion.p
-                          key="chat-safety-flagged"
-                          role="status"
-                          initial={prefersReduced ? false : { opacity: 0, y: 4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
-                          transition={{ duration: 0.18, ease: CIVIC_EASE }}
-                          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950"
-                        >
-                          This message needs staff review. The chat cannot change routing or close a case.
-                        </motion.p>
-                      )}
-
                       {chatThinking && (
                         <motion.div
                           key="chat-thinking-indicator"
@@ -2551,7 +2531,9 @@ export default function IntakePage() {
                             {chatFallbackVisible && (
                               <button
                                 type="button"
-                                onClick={() => setMode('form')}
+                                onClick={() => ENABLE_THREE_STEP_FORM
+                                  ? setMode('form')
+                                  : draftCardRef.current?.scrollIntoView({ block: 'start' })}
                                 className="text-xs font-bold text-[#C2410C] underline underline-offset-2"
                               >
                                 {p2.chatFallbackLink}
@@ -2604,17 +2586,6 @@ export default function IntakePage() {
                           {optLeft > 0 && (
                             <span className="rounded-full bg-slate-100 text-slate-700 px-2.5 py-0.5">
                               {optLeft} optional left
-                            </span>
-                          )}
-                          {chatActiveSlot && (
-                            <span
-                              className={
-                                chatActiveSlot.importance === 'optional'
-                                  ? 'rounded-full bg-slate-100 text-slate-600 px-2.5 py-0.5'
-                                  : 'rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5'
-                              }
-                            >
-                              Next: {chatActiveSlot.importance === 'optional' ? 'Optional' : 'Required'}
                             </span>
                           )}
                         </div>
@@ -2704,7 +2675,6 @@ export default function IntakePage() {
                                 key={cat.id}
                                 type="button"
                                 onClick={() => {
-                                  selectCategory(cat.id);
                                   setStepErrors((errs) => ({ ...errs, category: undefined }));
                                   sendChatTurn(`${cat.subcategory} (${cat.id})`);
                                 }}
@@ -2748,14 +2718,13 @@ export default function IntakePage() {
                           ))
                         )}
 
-                        {!chatNextQuestion && !state.locality && !state.skippedFields.includes('locality') && state.lastAskedField !== 'category' && (
+                        {state.lastAskedField === 'locality' && !state.locality && (
                           <>
                             {quickChatLocalities.map((loc) => (
                               <button
                                 key={loc}
                                 type="button"
                                 onClick={() => {
-                                  setLocality(loc);
                                   setStepErrors((errs) => ({ ...errs, locality: undefined }));
                                   sendChatTurn(`${state.taluka} — ${loc}`);
                                 }}
@@ -2815,25 +2784,6 @@ export default function IntakePage() {
                           );
                         })()}
 
-                        {!chatNextQuestion &&
-                          !state.lastAskedField &&
-                          state.locality &&
-                          state.chatMessages.length > 0 &&
-                          state.chatMessages.length < 4 &&
-                          p2.chatQuickUrgencyChips.map((chip) => (
-                            <button
-                              key={chip.id}
-                              type="button"
-                              onClick={() => {
-                                setPriority(chip.priority);
-                                sendChatTurn(chip.text);
-                              }}
-                              className="min-h-[44px] px-3.5 py-2 rounded-full bg-white border border-slate-300 hover:border-[#C2410C] text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
-                            >
-                              {chip.label}
-                            </button>
-                          ))}
-
                         {chatDraftReadiness !== 'collecting' &&
                           !chatActiveSlot &&
                           !chatNextQuestion &&
@@ -2890,7 +2840,8 @@ export default function IntakePage() {
                         type="text"
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
-                        placeholder={chatNextQuestion?.prompt ?? p2.chatPlaceholder}
+                        maxLength={2000}
+                        placeholder={chatNextQuestion?.prompt ?? chatActiveSlot?.prompt ?? p2.chatPlaceholder}
                         className="flex-1 min-w-0 min-h-[44px] bg-white border border-slate-300 rounded-xl px-3 sm:px-3.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#0B2545] focus:ring-4 focus:ring-[#0B2545]/10"
                       />
                       <button

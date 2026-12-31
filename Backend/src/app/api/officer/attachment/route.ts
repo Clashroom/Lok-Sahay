@@ -95,6 +95,9 @@ export async function DELETE(request: NextRequest) {
         },
       });
       if (!attachment) return null;
+      if (!attachment.name.startsWith('officer-') && await tx.grievance.findFirst({
+        where: { id: attachment.grievanceId, categoryId: 'C001' }, select: { id: true },
+      })) return null;
 
       if (attachment.storageKey) {
         const bytes = await readAttachmentBlob(attachment.storageKey);

@@ -157,9 +157,15 @@ export default function IncidentClusterActions({
   }, [primaryCase, extrasTick]);
 
   const requiresBeforeAfter = incident.member_ids.some(
-    id => getCaseById(id)?.evidence_mode === 'before_after',
+    id => getCaseById(id)?.category_id !== 'C001' && getCaseById(id)?.evidence_mode === 'before_after',
   );
-  const hasEvidence = requiresBeforeAfter
+  const pendingRoad = incident.member_ids.some(id => {
+    const item = getCaseById(id);
+    return item?.category_id === 'C001' && (!item.road_check?.good ||
+      item.road_check.key !== JSON.stringify((item.attachments ?? []).map(f => f.id).sort()));
+  });
+  const allRoad = incident.member_ids.length > 0 && incident.member_ids.every(id => getCaseById(id)?.category_id === 'C001');
+  const hasEvidence = pendingRoad ? false : allRoad ? true : requiresBeforeAfter
     ? attachments.filter(isImageEvidence).length >= 2
     : attachments.length > 0;
   const isAlreadyResolved = incident.status === 'Resolved';
@@ -338,6 +344,7 @@ export default function IncidentClusterActions({
     try {
       let uploadedFirst: AttachedEvidence[] = [];
       for (const mid of incident.member_ids) {
+        if (getCaseById(mid)?.category_id === 'C001') continue;
         const formData = new FormData();
         formData.append('grievanceId', mid);
         for (const file of valid) formData.append('files', file);
@@ -832,7 +839,7 @@ export default function IncidentClusterActions({
             className="space-y-4"
           >
             <p className="text-xs text-slate-700">
-              {requiresBeforeAfter
+              {allRoad ? 'Verify photos on each road ticket and enter a repair summary to resolve' : requiresBeforeAfter
                 ? 'Upload two distinct before-and-after photos and enter a verified repair summary to resolve'
                 : 'Upload at least one proof photo/document and enter a verified repair summary to resolve'}{' '}
               all {memberCount} member ticket(s).
@@ -859,7 +866,7 @@ export default function IncidentClusterActions({
               type="file"
               multiple
               accept="image/jpeg,image/png,image/webp,image/gif,.pdf,.doc,.docx,.txt"
-              disabled={isAlreadyResolved || uploading}
+              disabled={allRoad || isAlreadyResolved || uploading}
               onChange={(e) => {
                 const picked = Array.from(e.target.files ?? []);
                 e.target.value = '';
@@ -900,7 +907,7 @@ export default function IncidentClusterActions({
                 role="status"
                 className="text-xs font-semibold text-[#9A3412] bg-orange-50 border border-orange-200 rounded-xl px-3 py-2"
               >
-                {requiresBeforeAfter
+                {pendingRoad ? 'Open each road ticket and verify its repair photos before resolving this incident.' : requiresBeforeAfter
                   ? 'Upload two distinct before-and-after photos to enable resolving this cluster.'
                   : 'Upload at least 1 evidence photo or document to enable resolving this cluster.'}
               </p>
@@ -909,7 +916,7 @@ export default function IncidentClusterActions({
             <div className="flex flex-wrap gap-2.5">
               <button
                 type="button"
-                disabled={isAlreadyResolved || uploading}
+                disabled={allRoad || isAlreadyResolved || uploading}
                 onClick={() => fileInputRef.current?.click()}
                 className="min-h-[44px] px-4 rounded-xl border border-[#0B2545] bg-white hover:bg-slate-50 text-[#0B2545] text-sm font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
