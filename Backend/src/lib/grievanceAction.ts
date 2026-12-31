@@ -386,7 +386,7 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
         }
         case 'RESOLVE_CASE':
           if (row.parallelDepartmentIds.length) return failure('Complete all parallel tasks before resolution.', 409);
-          const problem = await resolutionProblem(tx, row.id, workflow, input.resolutionText, row.categoryId);
+          const problem = await resolutionProblem(tx, row.id, workflow, input.resolutionText, row);
           if (problem) return failure(problem, 409);
           // Strictly single-ticket resolution.
           patch.status = 'RESOLVED';
@@ -430,6 +430,9 @@ export async function executeGrievanceAction(request: NextRequest, body: Record<
         if (typeof patch.departmentId === 'string' && row.parallelDepartmentIds.includes(patch.departmentId)) {
           return failure('Complete or remove the destination’s parallel task before transferring ownership.', 409);
         }
+        // Routing history can reset after administrative release; retain the exemption.
+        workflow.department_transferred = true;
+        delete workflow.road_check;
         // A transfer must not leave the new department linked to the old department's incident.
         if (row.incidentId) leftIncidentId = row.incidentId;
         patch.incidentId = null;

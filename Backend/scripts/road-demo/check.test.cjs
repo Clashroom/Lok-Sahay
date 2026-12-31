@@ -8,6 +8,20 @@ const {compareRoad} = require('../../src/lib/roadVision.ts');
 const {resolutionProblem,evidenceKey} = require('../../src/lib/policyEvidence.ts');
 const before = fs.readFileSync(__dirname+'/before.jpg');
 const after = fs.readFileSync(__dirname+'/after.jpg');
+
+test('only untransferred potholes at Public Works or the Road Inspection Cell trigger verification', () => {
+  const {requiresRoadVerification} = require('../../src/lib/roadPolicy.ts');
+  const row = {categoryId:'C001',departmentId:'D001',previousDepartmentId:null};
+  const current = {...row,departmentId:'D021',descriptionMasked:'Deep potholes near the school gate'};
+  assert.equal(requiresRoadVerification(current,{}),true);
+  assert.equal(requiresRoadVerification({...current,previousDepartmentId:'D005'},{}),false);
+  assert.equal(requiresRoadVerification({...current,departmentId:'D005'},{}),false);
+  for (const descriptionMasked of ['Pot-hole near gate','रस्त्यावर खड्डे आहेत','सड़क पर गड्ढा है']) {
+    assert.equal(requiresRoadVerification({...row,descriptionMasked},{}),true);
+    assert.equal(requiresRoadVerification({...row,descriptionMasked},{department_transferred:true}),false);
+  }
+  assert.equal(requiresRoadVerification({...row,descriptionMasked:'Broken footpath and cracked road'},{}),false);
+});
 const complaint = JSON.stringify({complaint:'Large pothole by yellow gate',taluka:'Nanded',locality:'Nanded',filed:'2026-10-01T08:00:00Z'});
 
 test('real Ollama: plausible repair versus reused original', {skip:process.env.ROAD_LIVE!=='1'}, async()=>{
@@ -48,7 +62,12 @@ test('only roads require a current Good check; non-road resolution never calls O
   const fetch=t.mock.method(global,'fetch',()=>{throw Error('unexpected network request')});
   const files=[{id:'a'},{id:'b'}];
   const tx={attachment:{findMany:async()=>files}};
-  const resolve=(category,check)=>resolutionProblem(tx,'case',{evidence_mode:'officer_note',road_check:check},'Work done',category);
+  const resolve=(category,check)=>resolutionProblem(tx,'case',{evidence_mode:'officer_note',road_check:check},'Work done',{descriptionMasked:'Pothole near gate',categoryId:category,departmentId:'D001',previousDepartmentId:null});
+  for (const [departmentId,previousDepartmentId] of [['D002',null],['D002','D001'],['D001','D002']]) {
+    const routing={descriptionMasked:'Pothole near gate',categoryId:'C001',departmentId,previousDepartmentId};
+    assert.equal(await resolutionProblem(tx,'case',{evidence_mode:'before_after'},'Done',routing),undefined);
+    assert.match(await resolutionProblem(tx,'case',{},'',routing),/work note/);
+  }
   const check={good:true,key:evidenceKey(files)};
   assert.equal(await resolve('C002'),undefined);
   assert.ok(await resolve('C001'));
@@ -62,11 +81,12 @@ test('only roads require a current Good check; non-road resolution never calls O
 test('officer endpoint scopes by stored category, rejects forged verdicts and queues reuse', async t=>{
   process.env.LOK_DATA_KEY='ab'.repeat(32);
   const {encryptField}=require('../../src/lib/dataProtection.ts');
-  const row={id:'R',categoryId:'C002',status:'ASSIGNED',workflow:{},attachments:
+  const row={id:'R',departmentId:'D001',previousDepartmentId:null,categoryId:'C002',status:'ASSIGNED',workflow:{},attachments:
     ['a','b'].map(id=>({id,grievanceId:'R',name:id==='a'?'evidence-1.jpg':'officer-b.jpg',content:encryptField(before,'R:file:'+id)}))};
   const db={
     grievance:{
-      findFirst:async({where})=>where.categoryId===row.categoryId?row:null,
+      findFirst:async({where})=>where.categoryId===row.categoryId &&
+        where.departmentId.in.includes(row.departmentId) && where.previousDepartmentId===row.previousDepartmentId ? row : null,
       update:async({data})=>Object.assign(row,data)
     },
     $transaction:fn=>fn(db),$queryRaw:async()=>[],
@@ -81,6 +101,15 @@ test('officer endpoint scopes by stored category, rejects forged verdicts and qu
   const send=(extra={})=>POST({json:async()=>({id:'R',before:'a',after:'b',...extra})});
   assert.equal((await send()).status,409);
   row.categoryId='C001';
+  row.descriptionMasked='Road markings faded';
+  assert.equal((await send()).status,409);
+  row.descriptionMasked='Pothole by yellow gate';
+  row.departmentId='D002';
+  assert.equal((await send()).status,409);
+  row.departmentId='D021';
+  row.previousDepartmentId='D002';
+  assert.equal((await send()).status,409);
+  row.previousDepartmentId=null;
   assert.equal((await send({good:true})).status,400);
   assert.equal((await send()).status,200);
   assert.equal(row.workflow.road_check.good,false);

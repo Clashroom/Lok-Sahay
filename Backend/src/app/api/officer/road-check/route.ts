@@ -6,6 +6,7 @@ import { failure, recordEvent, session, workflowOf } from '@/lib/portal';
 import { encryptWorkflow } from '@/lib/protectedWorkflow';
 import { readAttachmentBlob } from '@/lib/attachmentStorage';
 import { decryptField } from '@/lib/dataProtection';
+import { requiresRoadVerification, roadVerificationScope } from '@/lib/roadPolicy';
 import { compareRoad } from '@/lib/roadVision';
 import { evidenceKey } from '@/lib/policyEvidence';
 import type { Attachment } from '@prisma/client';
@@ -24,9 +25,9 @@ export async function POST(request: NextRequest) {
   const parsed = z.object({id:z.string(),before:z.string(),after:z.string()}).strict().safeParse(await request.json().catch(()=>null));
   if (!parsed.success) return failure('Select before and after photos.',400);
   const {id,before,after} = parsed.data;
-  const where = { AND:[scope.where], id, categoryId:'C001', routingLocked:false, escalationHold:null };
+  const where = { AND:[scope.where], id, ...roadVerificationScope, routingLocked:false, escalationHold:null };
   const row = await prisma.grievance.findFirst({where,include:{attachments:true}});
-  if (!row || ['RESOLVED','CLOSED'].includes(row.status)) return failure('Open road case required.',409);
+  if (!row || !requiresRoadVerification(row, workflowOf(row)) || ['RESOLVED','CLOSED'].includes(row.status)) return failure('Open, untransferred pothole case required.',409);
   const photos = row.attachments.filter(f=>/\.(jpe?g|png|webp|gif)$/i.test(f.name));
   const original = photos.find(f=>f.id===before);
   const repair = photos.find(f=>f.id===after && f.name.startsWith('officer-'));
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
     const latestScope = await staffCaseScope(tx,user);
     if (!latestScope) return failure('Staff session required',403);
     const current = await tx.grievance.findFirst({where:{...where,AND:[latestScope.where]},include:{attachments:{select:{id:true}}}});
-    if (!current || current.slaCycle!==row.slaCycle || current.status!==row.status ||
+    if (!current || !requiresRoadVerification(current, workflowOf(current)) || current.slaCycle!==row.slaCycle || current.status!==row.status ||
         current.descriptionMasked!==row.descriptionMasked || current.locality!==row.locality ||
         current.taluka!==row.taluka || evidenceKey(current.attachments)!==key)
       return failure('Case changed. Refresh and verify again.',409);

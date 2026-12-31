@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       const risks = await scoreCases([row], work);
       return NextResponse.json({ data: {
         sla_risk: risks.get(row.id),
-        ...await caseView(row, true, true), attachments: row.attachments,
+        ...await caseView(row, true, true, !scope.reviewer && user.role !== 'admin' && row.departmentId !== user.department_id), attachments: row.attachments,
         parallel_only: !scope.reviewer && user.role !== 'admin' && row.departmentId !== user.department_id,
       } }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
 
     const grievances = await Promise.all(
       rows.map(async row => ({
-        ...await caseView(row, true, true),
+        ...await caseView(row, true, true, !scope.reviewer && user.role !== 'admin' && row.departmentId !== user.department_id),
         parallel_only: !scope.reviewer && user.role !== 'admin' && row.departmentId !== user.department_id,
         sla_risk: riskById.get(row.id),
         attachments: row.attachments,

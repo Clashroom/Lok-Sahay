@@ -6,6 +6,7 @@ import { readLandmark } from './dataProtection';
 import { decryptWorkflow } from './protectedWorkflow';
 import { originalPolicy } from './livePolicy';
 import { isProtectedCategoryRow } from './policyAgent';
+import { requiresRoadVerification } from './roadPolicy';
 export { recordEvent } from './audit';
 
 export function failure(message: string, status = 503) {
@@ -34,7 +35,7 @@ const statuses = {
   IN_PROGRESS: 'In Progress', RESOLVED: 'Resolved', CLOSED: 'Closed', REOPENED: 'Reopened',
 };
 
-export async function caseView(row: Grievance, full = true, staff = false) {
+export async function caseView(row: Grievance, full = true, staff = false, parallelOnly = false) {
   const legacy = (row.workflow as Prisma.JsonObject)?.policy_version;
   const category = /^C03[123]$/.test(row.categoryId) && (!legacy || legacy === 'phase2-v1' || legacy === 'V1')
     ? (await originalPolicy()).categories.find(c => c.category_id === row.categoryId)
@@ -44,7 +45,10 @@ export async function caseView(row: Grievance, full = true, staff = false) {
   // Anonymous routing sets row.sensitive even for ordinary civic categories.
   const hideCategory = publicAnonymous && (!category || isProtectedCategoryRow(category));
   const workflow = full ? protectedWorkflowOf(row) : {};
-  if (!staff || row.categoryId !== 'C001') delete workflow.road_check;
+  const roadVerification = !parallelOnly && requiresRoadVerification(row, workflow);
+  delete workflow.department_transferred;
+  if (!staff || !roadVerification) delete workflow.road_check;
+  if (staff && row.categoryId === 'C001' && !roadVerification) workflow.evidence_mode = 'officer_note';
   if (row.sensitive || row.identityHiding || row.protectedFiling) {
     if (Array.isArray(workflow.priority_audit)) workflow.priority_audit = workflow.priority_audit.map(entry =>
       entry && typeof entry === 'object' && !Array.isArray(entry) ? { ...entry, actor: 'Restricted' } : entry);
@@ -98,6 +102,7 @@ export async function caseView(row: Grievance, full = true, staff = false) {
     : undefined;
   return {
     ...workflow,
+    road_verification_required: staff ? roadVerification : undefined,
     timeline_events: full
       ? (!staff && Array.isArray(workflow.timeline_events)
           ? workflow.timeline_events.map(event => {
