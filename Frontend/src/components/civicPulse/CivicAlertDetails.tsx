@@ -32,7 +32,7 @@ export default function CivicAlertDetails({
   onBack,
 }: CivicAlertDetailsProps) {
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex flex-col h-full min-h-0 pl-4 sm:pl-6">
       <button
         type="button"
         onClick={onBack}

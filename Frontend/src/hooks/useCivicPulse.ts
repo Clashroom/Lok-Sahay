@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchPublicCivicPulse, getCachedCivicPulse } from '../services/civicPulseService';
 import type { CivicPulseData } from '../types/civicPulse';
 
-const POLL_INTERVAL_MS = 60_000;
+const POLL_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 export interface UseCivicPulseState {
   data: CivicPulseData | null;

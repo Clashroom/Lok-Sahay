@@ -73,7 +73,7 @@ export default function CivicAlertsList({
         <ul
           ref={listRef}
           onScroll={handleScroll}
-          className="civic-pulse-scroll overflow-y-auto pr-2 -mr-1 max-h-[160px] space-y-0.5"
+          className="civic-pulse-scroll overflow-y-auto pr-2 -mr-1 max-h-[120px] space-y-0.5"
         >
           {alerts.map((alert, idx) => (
             <motion.li

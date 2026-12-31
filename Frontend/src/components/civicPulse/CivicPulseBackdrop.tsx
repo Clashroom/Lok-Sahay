@@ -23,9 +23,9 @@ export default function CivicPulseBackdrop({ onClick }: CivicPulseBackdropProps)
       transition={{ duration: prefersReduced ? 0 : 0.3, ease: CIVIC_EASE }}
       className="fixed inset-0 z-[75]"
       style={{
-        backdropFilter: 'blur(10px)',
-        WebkitBackdropFilter: 'blur(10px)',
-        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+        backdropFilter: 'blur(5px)',
+        WebkitBackdropFilter: 'blur(5px)',
+        backgroundColor: 'rgba(255, 255, 255, 0.04)',
       }}
     />
   );

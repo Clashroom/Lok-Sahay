@@ -18,10 +18,21 @@ export default function CivicPulse() {
   const { language } = useApp();
   const copy = CIVIC_PULSE_COPY[language];
   const [open, setOpen] = useState(false);
+  const [anchorCenterY, setAnchorCenterY] = useState<number | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const savedScrollYRef = useRef<number | null>(null);
 
   const pulse = useCivicPulse(open);
+
+  const handleOpen = useCallback(() => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect && rect.height > 0) {
+      setAnchorCenterY(rect.top + rect.height / 2);
+    } else {
+      setAnchorCenterY(null);
+    }
+    setOpen(true);
+  }, []);
 
   const handleClose = useCallback(() => {
     setOpen(false);
@@ -70,7 +81,7 @@ export default function CivicPulse() {
         <CivicPulseHandle
           ref={triggerRef}
           open={open}
-          onClick={() => setOpen(true)}
+          onClick={handleOpen}
           ariaLabel={copy.openLabel}
         />
       </div>
@@ -90,6 +101,7 @@ export default function CivicPulse() {
                   nowMs={pulse.nowMs}
                   language={language}
                   copy={copy}
+                  anchorCenterY={anchorCenterY}
                   onClose={handleClose}
                   onRetry={pulse.retry}
                 />

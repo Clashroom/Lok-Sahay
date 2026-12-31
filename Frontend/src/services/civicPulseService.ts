@@ -1,7 +1,7 @@
 import { API_BASE_URL, ENABLE_BACKEND_API } from '../config/siteConfig';
 import type { CivicPulseData } from '../types/civicPulse';
 
-const CACHE_TTL_MS = 30_000;
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 let memoryCache: { data: CivicPulseData; fetchedAt: number } | null = null;
 
 export function getCachedCivicPulse(): CivicPulseData | null {

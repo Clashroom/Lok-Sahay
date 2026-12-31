@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronDoubleRightIcon } from '@heroicons/react/24/outline';
 import { CIVIC_EASE } from '../../lib/motion';
+import monumentsSkyline from '../../assets/monuments-silhouette-navy.png';
 import type { Language } from '../../context/AppContext';
 import type { CivicPulseData, PublicCivicAlert } from '../../types/civicPulse';
 import { formatRelativeUpdated, type CivicPulseStrings } from '../../config/civicPulseI18n';
@@ -18,6 +19,7 @@ export interface CivicPulseDrawerProps {
   nowMs: number;
   language: Language;
   copy: CivicPulseStrings;
+  anchorCenterY: number | null;
   onClose: () => void;
   onRetry: () => void;
 }
@@ -49,6 +51,7 @@ export default function CivicPulseDrawer({
   nowMs,
   language,
   copy,
+  anchorCenterY,
   onClose,
   onRetry,
 }: CivicPulseDrawerProps) {
@@ -65,6 +68,9 @@ export default function CivicPulseDrawer({
     if (typeof window === 'undefined') return { width: 520, height: 500, isMobile: false };
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+    const maxSymHeight = anchorCenterY !== null
+      ? Math.max(360, Math.floor(2 * Math.min(anchorCenterY - 12, vh - anchorCenterY - 12)))
+      : vh - 28;
     if (vw < 768) {
       return {
         width: Math.min(440, vw - 8),
@@ -75,29 +81,34 @@ export default function CivicPulseDrawer({
     if (vw < 1024) {
       return {
         width: Math.round(Math.min(550, Math.max(460, vw * 0.48))),
-        height: Math.min(560, vh - 28),
+        height: Math.min(560, maxSymHeight),
         isMobile: false,
       };
     }
     return {
       width: Math.round(Math.min(580, Math.max(490, vw * 0.35))),
-      height: Math.round(Math.min(560, Math.max(490, vh * 0.64))),
+      height: Math.min(Math.round(Math.min(560, Math.max(490, vh * 0.64))), maxSymHeight),
       isMobile: false,
     };
   });
   const [liveSize, setLiveSize] = useState({ width: targetSize.width, height: targetSize.height });
 
-  // Measure target responsive box cleanly.
+  // Measure target responsive box cleanly and cap symmetrically around the handle center Y.
   useEffect(() => {
     const el = sizerRef.current;
     if (!el) return;
     const measure = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
+        const isMobile = window.innerWidth < 768;
+        const vh = window.innerHeight;
+        const maxSymHeight = !isMobile && anchorCenterY !== null
+          ? Math.max(360, Math.floor(2 * Math.min(anchorCenterY - 12, vh - anchorCenterY - 12)))
+          : vh - 28;
         setTargetSize({
           width: Math.round(rect.width),
-          height: Math.round(rect.height),
-          isMobile: window.innerWidth < 768,
+          height: Math.min(Math.round(rect.height), maxSymHeight),
+          isMobile,
         });
       }
     };
@@ -109,7 +120,7 @@ export default function CivicPulseDrawer({
       ro.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, []);
+  }, [anchorCenterY]);
 
   // Track the live animating box so the SVG polygon stroke matches every frame.
   useEffect(() => {
@@ -214,12 +225,17 @@ export default function CivicPulseDrawer({
 
   const showInner = (prefersReduced || containerReady) && !isClosing;
 
+  const centerTopStyle = !targetSize.isMobile && anchorCenterY !== null
+    ? { top: `${anchorCenterY}px` }
+    : undefined;
+
   return (
     <>
       {/* Hidden responsive sizer measuring final target dimensions */}
       <div
         ref={sizerRef}
         aria-hidden="true"
+        style={centerTopStyle}
         className="fixed right-0 top-1/2 -translate-y-1/2 pointer-events-none invisible w-[calc(100vw-8px)] max-w-[440px] h-[min(560px,calc(100dvh-28px))] md:w-[clamp(460px,48vw,550px)] md:max-w-none lg:w-[clamp(490px,35vw,580px)] lg:h-[clamp(490px,64vh,560px)]"
       />
 
@@ -230,6 +246,7 @@ export default function CivicPulseDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={copy.dialogLabel}
+        style={centerTopStyle}
         initial={
           prefersReduced
             ? { width: targetSize.width, height: targetSize.height, opacity: 1 }
@@ -250,7 +267,7 @@ export default function CivicPulseDrawer({
         onClick={(e) => e.stopPropagation()}
         className="fixed right-0 top-1/2 -translate-y-1/2 z-[80] overflow-hidden focus:outline-none focus-visible:outline-none select-text"
       >
-        {/* White pentagonal fill + uniform 2px saffron outline covering 100% of the live container */}
+        {/* White pentagonal fill + subtle bottom monument skyline (20%) + uniform 2px saffron outline */}
         <svg
           aria-hidden="true"
           viewBox={`0 0 ${svgW} ${svgH}`}
@@ -258,7 +275,24 @@ export default function CivicPulseDrawer({
           className="absolute inset-0 w-full h-full pointer-events-none"
           style={{ filter: 'drop-shadow(-6px 8px 24px rgba(11, 37, 69, 0.08))' }}
         >
+          <defs>
+            <clipPath id="civic-pulse-panel-clip">
+              <polygon points={fillPoints} />
+            </clipPath>
+          </defs>
           <polygon points={fillPoints} fill="#FFFFFF" />
+          <g clipPath="url(#civic-pulse-panel-clip)">
+            <image
+              href={monumentsSkyline}
+              x={Math.max(0, finalTipW - 36)}
+              y={Math.max(0, svgH - 86)}
+              width={Math.max(1, svgW - Math.max(0, finalTipW - 36))}
+              height={86}
+              preserveAspectRatio="xMidYMax slice"
+              opacity={showInner ? 0.2 : 0}
+              style={{ filter: 'grayscale(100%)', transition: 'opacity 180ms ease' }}
+            />
+          </g>
           <polyline
             points={strokePoints}
             fill="none"
@@ -301,7 +335,7 @@ export default function CivicPulseDrawer({
               {/* Safe rectangular content area strictly bounded inside [finalTipW, right: 0] */}
               <div
                 style={{ left: `${finalTipW}px`, paddingRight: 'calc(1.75rem + env(safe-area-inset-right, 0px))' }}
-                className="absolute right-0 inset-y-0 flex flex-col pt-5 pb-4 pl-1.5 sm:pt-6 sm:pb-5 sm:pl-2"
+                className="absolute right-0 inset-y-0 flex flex-col pt-5 pb-12 sm:pt-6 sm:pb-14 pl-1.5 sm:pl-2"
               >
                 <div className="flex-1 min-h-0 flex flex-col">
                   <AnimatePresence mode="wait" initial={false}>
@@ -358,22 +392,23 @@ export default function CivicPulseDrawer({
                     )}
                   </AnimatePresence>
                 </div>
-
-                {/* Bottom-right dynamic last updated timestamp */}
-                {(updatedText || statusSuffix) && (
-                  <motion.p
-                    role="status"
-                    aria-live="polite"
-                    initial={prefersReduced ? false : { opacity: 0, y: 3 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: prefersReduced ? 0 : 0.16, delay: prefersReduced ? 0 : 0.1, ease: CIVIC_EASE }}
-                    className="mt-auto pt-2 text-right text-[12px] sm:text-[13px] text-[#475569] leading-none"
-                  >
-                    {updatedText}
-                    {statusSuffix}
-                  </motion.p>
-                )}
               </div>
+
+              {/* Bottom-right dynamic last updated timestamp anchored cleanly near the bottom edge */}
+              {(updatedText || statusSuffix) && (
+                <motion.p
+                  role="status"
+                  aria-live="polite"
+                  initial={prefersReduced ? false : { opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: prefersReduced ? 0 : 0.16, delay: prefersReduced ? 0 : 0.1, ease: CIVIC_EASE }}
+                  style={{ paddingRight: 'calc(1.5rem + env(safe-area-inset-right, 0px))' }}
+                  className="pointer-events-none absolute bottom-3.5 sm:bottom-4 right-0 z-20 text-right text-[11px] sm:text-[12px] font-semibold text-[#0B2545] leading-none"
+                >
+                  {updatedText}
+                  {statusSuffix}
+                </motion.p>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
