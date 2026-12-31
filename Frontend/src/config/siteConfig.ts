@@ -3,7 +3,7 @@ export type SiteFontSize = 'sm' | 'md' | 'lg';
 export type AppMode = 'local' | 'connected' | 'preview';
 
 const rawAppMode = (import.meta.env.VITE_APP_MODE ?? '').trim().toLowerCase();
-const isLoopbackHost =
+export const isLoopbackHost =
   typeof location !== 'undefined' &&
   ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 

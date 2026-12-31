@@ -1,4 +1,4 @@
-import { API_BASE_URL, ENABLE_BACKEND_API } from '../config/siteConfig';
+import { API_BASE_URL, ENABLE_BACKEND_API, isLoopbackHost } from '../config/siteConfig';
 import type { CivicPulseData } from '../types/civicPulse';
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -32,6 +32,12 @@ export async function fetchPublicCivicPulse(options?: {
   }
 
   const data = payload.data as CivicPulseData;
+  // Keep the public feed labeled; only simplify fixture titles on localhost.
+  if (import.meta.env.DEV && isLoopbackHost) {
+    data.alerts = data.alerts.map(alert => alert.id.startsWith('ADV-LOCAL-')
+      ? { ...alert, title: alert.title.replace(/^Demo · /, '') }
+      : alert);
+  }
   memoryCache = { data, fetchedAt: Date.now() };
   return data;
 }

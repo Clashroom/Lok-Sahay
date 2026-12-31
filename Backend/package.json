@@ -22,6 +22,7 @@
     "db:migrate": "prisma migrate dev",
     "db:migrate-attachments": "node scripts/migrate-attachment-storage.cjs",
     "db:seed": "prisma db seed",
+    "db:seed-alerts": "node scripts/seed-civic-pulse-demo.mjs --alerts-only",
     "db:seed-staff": "prisma db seed -- --staff-only"
   },
   "prisma": {
